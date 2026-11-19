@@ -1,14 +1,20 @@
-# Dashboard and event API
+# Ralph Dashboard and event API
 
-Run `ralph dashboard --open` inside a configured project. The HTTP server binds to 127.0.0.1; the npm package includes built React/TypeScript/React Flow assets and ELK. No frontend development server is required by users. Developers edit `ui/src` and run `npm run build:ui`.
+Run `ralph dashboard --open` inside a configured Git project. The npm package includes the built dashboard, which serves on `127.0.0.1`. Developers can edit `ui/src` and run `npm run build:ui`.
+
+![Ralph Dashboard with two finished sessions and an open node inspector](../public/graph-dashboard.png)
+
+*Ralph 0.4.0 running example sessions with a mock provider.*
 
 ## Interaction
 
-Find and switch sessions in the sidebar. Completed sessions keep their last graph. Scroll over the graph to zoom at the pointer, drag the background to pan, and use the zoom controls to fit the whole graph. The sidebar footer switches between light and dark themes. Open **이전 그래프 보기** in the run menu to inspect graph history.
+Search and switch between running, waiting, and finished sessions in the sidebar. Finished sessions keep their last graph. Use `ralph dashboard --all --open` to include registered local Git projects. Each session's records stay in its originating repository's Git state directory.
 
-The sidebar separates running, waiting, and finished sessions. Use `ralph dashboard --all --open` to see sessions across registered local Git projects. Sessions remain in their originating repository's Git state directory.
+Scroll over the graph to zoom around the pointer, drag the background to pan, and use the zoom controls to fit the whole graph. Open **View earlier graphs** (**이전 그래프 보기**) in the run menu to inspect graph history.
 
-Select a node to see its work, reports, and recorded activity. The **보고** button collects node results and notices that need attention. **사용량·한도** shows reported balances or limits and opens detailed model usage. The dashboard includes Galmuri11 as a local web font.
+Select a node to see its work, model, verification results, reports, and recorded activity. **Reports** (**보고**) collects updates and notices from sessions on the dashboard. **Usage & limits** (**사용량·한도**) shows limits or balances when the provider reports them and opens the detailed model usage and connection list.
+
+Use **Settings** (**설정**) to switch between Korean and English, choose a theme, and turn alerts for reports that need attention on or off. The dashboard bundles the Galmuri11 font.
 
 In **설정 → 쉬운 한국어**, the dashboard uses an available, enabled Codex Luna model to simplify node titles, work descriptions, checks, and activity. It sends short display text in batches and reuses unchanged explanations during the dashboard session. Model IDs, graph instructions, and activity evidence retain their original values. If the model is unavailable, the dashboard displays the original text.
 

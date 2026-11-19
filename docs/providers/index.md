@@ -47,12 +47,13 @@ For another compatible endpoint, add an explicit connection with adapter `openai
 
 The candidate model pool is data, not code. The router reads only the Ed25519-signed `assets/catalog-v2.json` (with `assets/catalog-v2.sig` and the public trust anchor in `src/catalog-key.ts`), filtered by configured connection adapter, capability and expiry in `src/router.ts`. Inspect it with `ralph catalog show`, `ralph catalog diff` and `ralph catalog update`; `npm run catalog:audit` verifies the v2 signature, the trust anchor, the six official evidence hosts and that the legacy `assets/catalog.json`/`catalog.sig` pair stays byte-identical to the frozen v0.2 channel.
 
-Catalog version 6 (checked 2026-09-27, expires 2027-03-27) lists only the newest model of each tier; superseded ids are removed instead of kept as silent fallbacks. A cached catalog is used only when it is strictly newer than the bundled one, so a stale cache can never shadow the signature-verified artifact shipped with the package.
+Ralph 0.4.0 bundles catalog version 7 and trusts the signing key introduced in this release. Ralph uses a signature-verified cache when its catalog version is newer than the one bundled with the package.
 
 | Adapter | Candidate models | Vision | Effort strings |
 |---|---|---|---|
 | codex-builtin | gpt-6-astra, gpt-6-sol, gpt-6-luna | no | low, medium, high |
-| openai-api | gpt-6-astra, gpt-6-sol, gpt-6-luna | yes | low, medium, high |
+| codex-builtin | gpt-6.2-sol | no | low, medium, high, xhigh, max, ultra |
+| openai-api | gpt-6-astra, gpt-6-sol, gpt-6-luna, gpt-6.2-sol | yes | low, medium, high |
 | claude-code-builtin | claude-opus-5-5, claude-fable-5-1 | yes | low, medium, high |
 | anthropic-api | claude-opus-5-5, claude-fable-5-1 | yes | low, medium, high |
 | gemini-cli-builtin | gemini-3.8-flash | yes | low, medium, high |
@@ -61,9 +62,9 @@ Catalog version 6 (checked 2026-09-27, expires 2027-03-27) lists only the newest
 | zai-general-api | glm-5.3, glm-5.3-flash | glm-5.3 no, flash yes | low, high, max |
 | zai-coding-plan | glm-5.3, glm-5.3-flash | glm-5.3 no, flash yes | low, high, max |
 
-Every entry is `qualityTier: "unrated"` with null scores and cites one official provider page from an allow-listed host (`learn.chatgpt.com`, `developers.openai.com`, `platform.claude.com`, `ai.google.dev`, `api-docs.deepseek.com`, `docs.z.ai`). Entries expire after six months, so an unrefreshed catalog drops models instead of routing to them forever. No measured benchmark value is published for these models; adding one requires provenance recorded in `gateway/measurements.ts`, never an estimate.
+Each entry cites an official provider page and remains `unrated` until comparable quality measurements are available. Entries expire after six months. Add benchmark results with the provenance defined in `gateway/measurements.ts`.
 
-Model admission is deliberately narrow. `claude-haiku-4-5` is excluded: it is the only current Claude limited to 200K context, and the credible criticism against it is specifically about autonomous coding-agent work, which is exactly this project's workload. `deepseek-v4-pro` is excluded because DeepSeek rerouted that id to `deepseek-flash` on 2026-09-14, so it no longer names a distinct model. Claude Mythos 5.1 (invite-only) and Gemini Pro previews are excluded because they are not generally available. `gemini-3.8-flash` is kept as the only generally available Gemini, but it is also the entry with the weakest reliability signal (reports of elevated latency and `MODEL_CAPACITY_EXHAUSTED` errors) and is not live-verified. `gpt-6-sol` carries mixed community sentiment and is therefore a candidate, not a default; it is the one model with a live certificate.
+The table describes candidates bundled with Ralph 0.4.0. Use `ralph catalog status` to check the active version and the dashboard's connection list to see which models are configured for use. The separate Gemini subscription connection uses eligible Gemini models exposed through Antigravity.
 
 ## Assignment
 
@@ -83,9 +84,11 @@ Worker context overflow uses a bounded evidence-backed prompt retaining the full
 
 Support statuses are `verified`, `experimental`, `compatible`, `unavailable`. Installation and authentication alone never grant `verified`. The probe can report verification only when a packaged evidence record matches the installed CLI version, platform, Node.js major version and freshness window. Records come from release reports; README, CLI and dashboard share this data. Mock tests exercise error handling and usage normalization separately.
 
+For 0.4.0, the [provider checks](../project/evidence/live-provider-current.json) passed with Codex CLI 0.170.0, GPT-6.2 Sol, macOS, and Node.js 26.7.0. The [live graph trial](../project/evidence/live-functional.json) exercised two isolated workers, integration, final review, and Git delivery in the same environment. The OpenAI API entry for GPT-6.2 Sol has its own connection and support status.
+
 The 0.3.3 campaign verified Codex CLI 0.155.1, gpt-6-sol, Windows and Node.js 24.11.1. Four [transport checks](../project/evidence/history/live-provider-f6f34178620c218f38cf31bc441ed797f8e050c0a443c0ebdcc190f89bba5e86.json) passed, and the [natural-language graph trial](../project/evidence/history/live-functional-a4a5d31ce0f206e6fa0d70ad7590e45143b07abc55a9311cd9c4445786ff4695.json) completed a generated four-node graph in eight model calls through verified branch delivery, with two isolated workers, independent reviews, integration, final validation and an external oracle. Transport reuse proves unchanged source files, requests, dependency lock and environment; original dates and results are preserved. Windows sandbox sessions receive an exact-worktree, process-scoped Git trust setting without changing global Git configuration or sandbox permissions. Earlier comparison and failed trials remain in the [campaign review](../project/release-campaign-2026-09-05.md).
 
-The 0.3.0 certificate named `gpt-5.6-luna` and the 0.3.0 catalog no longer offers that id, so it was archived under `docs/project/evidence/history` ([archived certificate](../project/evidence/history/live-provider-d2ad9eff2ebac61aa17eda5e027520b1a5d65829ed24e7078a85bef1c5f2446f.json)) rather than reused. Regenerate a certificate with `npm run provider:evidence -- --live --model <id>` whenever the offered model, CLI version or environment changes; support is never transferred to a different model id, CLI version or platform by analogy. Every other 0.3.1 candidate, including `gemini-3.8-flash` and the API transports, is protocol-tested only.
+The [archived 0.3.0 certificate](../project/evidence/history/live-provider-d2ad9eff2ebac61aa17eda5e027520b1a5d65829ed24e7078a85bef1c5f2446f.json) covers `gpt-5.6-luna` in its recorded environment. Regenerate a certificate with `npm run provider:evidence -- --live --model <id>` when the offered model, CLI version, or environment changes.
 
 Earlier beta records for Codex CLI 0.153.1 and gpt-5.4-mini are preserved as [historical smoke evidence](evidence/codex-windows.json), including the [initial failed check](evidence/codex-windows-initial.json). They are not used to establish current model availability or stable support.
 
