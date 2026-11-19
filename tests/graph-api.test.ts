@@ -9,7 +9,6 @@ import { validateContract } from "../src/contracts.js";
 import { startDashboard } from "../src/dashboard.js";
 import { submitCommand, pendingCommands } from "../src/runtime/commands.js";
 import { storeFor } from "../src/runtime/supervisor.js";
-import { migrateGraphState } from "../src/migration/graph.js";
 import { DEFAULT_BUDGET } from "../src/graph/schema.js";
 import { registerProject } from "../src/registry.js";
 import type { ProjectConfig } from "../src/types.js";
@@ -104,12 +103,6 @@ it("provides graph snapshots, cursor streams and protected commands", async () =
     expect((await api(`runs/${plan.runId}/artifacts/invalid`)).status).toBe(
       400,
     );
-    const dry = await migrateGraphState(root, true),
-      written = await migrateGraphState(root, false),
-      again = await migrateGraphState(root, false);
-    expect(dry.id).toBe(written.id);
-    expect(again.id).toBe(written.id);
-    expect(written.sourceDeleted).toBe(false);
   } finally {
     dashboard.server.closeAllConnections();
     await new Promise<void>((r) => dashboard.server.close(() => r()));

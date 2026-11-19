@@ -1,5 +1,11 @@
-import { expect, it } from "vitest";
-import { antigravityWindows } from "../src/providers/antigravity-capacity.js";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
+import { expect, it, vi } from "vitest";
+import {
+  antigravityWindows,
+  readAntigravityCapacity,
+} from "../src/providers/antigravity-capacity.js";
 
 it("reads official quota fractions and reset times without inventing balances", () => {
   const now = Date.parse("2026-11-17T00:00:00Z");
@@ -16,7 +22,9 @@ it("reads official quota fractions and reset times without inventing balances", 
         "3p-5h": { remaining_fraction: 0.5, reset_in_seconds: 900 },
         "3p-weekly": { remaining_fraction: 0.8 },
         credits: { remaining_amount: 7 },
-        "broken-fraction": { remaining_fraction: 101 },
+        "gemini-fraction-out-of-range": { remaining_fraction: 101 },
+        "gemini-negative-fraction": { remaining_fraction: -0.2 },
+        "gemini-not-finite": { remaining_fraction: Infinity },
       },
       now,
     ),
@@ -39,4 +47,51 @@ it("reads official quota fractions and reset times without inventing balances", 
       durationMinutes: 10080,
     },
   ]);
+});
+
+it.skipIf(process.platform !== "darwin" && process.platform !== "linux")(
+  "captures Gemini quota through the CLI terminal hook without sending a model request",
+  async () => {
+    const bin = await mkdtemp(join(tmpdir(), "ralph-fake-agy-"));
+    try {
+      await writeFile(join(bin, "agy"), `#!/usr/bin/env node
+const { spawnSync } = require("node:child_process");
+const [flag, mode, settingsFlag, rawSettings] = process.argv.slice(2);
+if (flag !== "--mode" || mode !== "plan" || settingsFlag !== "--settings" ||
+    process.argv.length !== 6 || !process.stdin.isTTY || process.env.GEMINI_API_KEY) process.exit(1);
+const { statusLine } = JSON.parse(rawSettings);
+if (!statusLine.enabled || statusLine.type !== "command") process.exit(1);
+const result = spawnSync(statusLine.command, { shell: true, input: JSON.stringify({
+  product: "antigravity",
+  quota: {
+    "gemini-5h": { remaining_fraction: 0.31 },
+    "gemini-weekly": { remaining_fraction: 0.62 },
+    "gemini-argon-wtu-weekly": { remaining_fraction: 0.75 },
+    "3p-5h": { remaining_fraction: 0.91 },
+  },
+}) });
+if (result.status !== 0) process.exit(1);
+process.stdin.resume();
+`, { mode: 0o755 });
+      vi.stubEnv("PATH", bin + delimiter + process.env.PATH);
+      vi.stubEnv("GEMINI_API_KEY", "fixture-key");
+      await expect(readAntigravityCapacity()).resolves.toMatchObject({
+        kind: "subscription", status: "exact",
+        windows: [
+          { label: "gemini-5h", remainingPercent: 31, durationMinutes: 300 },
+          { label: "gemini-weekly", remainingPercent: 62, durationMinutes: 10080 },
+          { label: "gemini-argon-wtu-weekly", remainingPercent: 75, durationMinutes: 10080 },
+        ],
+      });
+    } finally {
+      vi.unstubAllEnvs();
+      await rm(bin, { recursive: true, force: true });
+    }
+  },
+);
+
+it.runIf(process.platform === "win32")("keeps Gemini quota unavailable without a supported terminal hook", async () => {
+  const result = await readAntigravityCapacity();
+  expect(result.status).toBe("unavailable");
+  expect(result.windows).toBeUndefined();
 });

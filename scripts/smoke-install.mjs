@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import assert from "node:assert/strict";
 import { mkdtemp, readdir, stat, writeFile, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -59,19 +60,28 @@ const cli = join(
   "dist",
   "cli.js",
 );
-const version = await exec(process.execPath, [cli, "--version"], {
-  cwd: project,
-});
-if (version.stdout.trim() !== expectedVersion)
-  throw new Error("설치된 binary 버전이 올바르지 않습니다.");
-await exec(process.execPath, [cli, "init", "--project", project, "--json"], {
+const cliOptions = {
   cwd: temp,
+  timeout: 35_000,
   env: {
     ...process.env,
     RALPH_CONFIG_HOME: join(temp, "ralph-config"),
     RALPH_CATALOG_URL: "http://127.0.0.1:1/catalog.json",
   },
+};
+const ralph = (...args) =>
+  exec(process.execPath, [cli, ...args, "--project", project], cliOptions);
+const ralphWithInput = (input, ...args) => {
+  const pending = ralph(...args);
+  pending.child.stdin.end(input);
+  return pending;
+};
+const version = await exec(process.execPath, [cli, "--version"], {
+  cwd: project,
 });
+if (version.stdout.trim() !== expectedVersion)
+  throw new Error("설치된 binary 버전이 올바르지 않습니다.");
+await ralph("init", "--json");
 await stat(join(project, ".git", "ralph", "config.json"));
 for (const forbidden of [".ralph", ".antigravity", "PROMPT.md"]) {
   try {
@@ -127,3 +137,50 @@ const state = await library.startRun(library.approvePlan(plan));
 if (state.status !== "completed") throw new Error(`Installed graph failed: ${state.message}`);
 if ((await readFile(join(project, "ralph-smoke.txt"), "utf8")).trim() !== "ok") throw new Error("Installed artifact mismatch");
 console.log("OK: Installed public API completed, verified and integrated a mock graph without model calls");
+
+// Exercise a fresh write through the installed CLI and its detached supervisor.
+const git = async (...args) => (await exec("git", args, { cwd: project })).stdout.trim();
+await git("rm", "ralph-smoke.txt");
+await git("commit", "-m", "Restore the clean fixture for the CLI run");
+const cliBase = await git("rev-parse", "HEAD");
+const request = "Create a verified smoke artifact";
+await assert.rejects(ralph("run", "--yes", request), { code: 10 });
+const contextPath = join(temp, "context.json");
+await writeFile(contextPath, JSON.stringify({ summary: "The host requested a smoke artifact." }));
+const planned = JSON.parse((await ralph("plan", request, "--mode", "single", "--host-context", contextPath, "--json")).stdout);
+assert.equal(planned.context.hostStatus, "provided");
+assert.equal(planned.context.sources.find((row) => row.kind === "host")?.content, "The host requested a smoke artifact.");
+assert.deepEqual(planned.graph.nodes.map((node) => node.kind), ["worker", "integrate", "validate"]);
+await assert.rejects(ralph("run", "--plan", planned.runId), (error) => {
+  assert.equal(error.code, 10);
+  assert.equal(JSON.parse(error.stdout).status, "awaiting_input");
+  return true;
+});
+assert.equal(await git("rev-parse", "HEAD"), cliBase);
+await assert.rejects(readFile(join(project, "ralph-smoke.txt")), { code: "ENOENT" });
+const transcript = (await ralph("run", "--plan", planned.runId, "--yes", "--events", "ndjson")).stdout
+  .trim().split(/\r?\n/).map((row) => JSON.parse(row));
+const completed = transcript.pop();
+assert.equal(completed.status, "completed");
+assert.ok(transcript.some((event) => event.type === "evidence.saved"));
+assert.ok(transcript.every((event, i) => i === 0 || event.seq === transcript[i - 1].seq + 1));
+assert.equal(JSON.parse((await ralph("status", planned.runId, "--json")).stdout).status, "completed");
+assert.match((await ralph("graph", "show", planned.runId, "--format", "mermaid")).stdout, /work --> integrate/);
+const detail = JSON.parse((await ralph("explain", planned.runId, "--node", "work")).stdout);
+assert.equal(detail.state.status, "completed");
+assert.ok(detail.state.result.evidenceIds.length > 0);
+assert.equal((await readFile(join(project, "ralph-smoke.txt"), "utf8")).trim(), "ok");
+assert.equal(await git("rev-list", "--count", `${cliBase}..HEAD`), "1");
+assert.equal(await git("status", "--porcelain"), "");
+console.log("OK: Installed CLI plans, requires exact approval, streams events, and delivers verified changes");
+
+const afterWrite = await git("rev-parse", "HEAD");
+const answerPlan = JSON.parse((await ralphWithInput("Explain the completed fixture", "plan", "--stdin", "--mode", "answer", "--json")).stdout);
+assert.equal(answerPlan.context.hostStatus, "unavailable");
+assert.deepEqual(answerPlan.graph.nodes.map((node) => node.kind), ["read"]);
+const answer = JSON.parse((await ralphWithInput(JSON.stringify(answerPlan), "run", "--plan-stdin", "--yes")).stdout);
+assert.equal(answer.status, "completed");
+assert.equal(answer.nodes.answer.result.summary, "The fixture produces a verified artifact.");
+assert.equal(await git("rev-parse", "HEAD"), afterWrite);
+assert.equal(await git("status", "--porcelain"), "");
+console.log("OK: Installed CLI accepts request and plan JSON from stdin and keeps read-only answers out of Git");

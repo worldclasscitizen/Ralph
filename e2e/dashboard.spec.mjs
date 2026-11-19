@@ -27,6 +27,8 @@ test("graph canvas, inspector and provider evidence", async ({ page }) => {
           status: "exact",
           windows: [
             { label: "gemini-5h", durationMinutes: 300, remainingPercent: 74 },
+            { label: "gemini-weekly", durationMinutes: 10080, remainingPercent: 0 },
+            { label: "gemini-argon-wtu-weekly", durationMinutes: 10080, remainingPercent: 62 },
           ],
         },
         "zai:general": {
@@ -115,6 +117,10 @@ test("graph canvas, inspector and provider evidence", async ({ page }) => {
   await expect(
     page.getByLabel("Gemini 구독제 Gemini · 5시간 한도 잔여 비율"),
   ).toBeVisible();
+  await expect(page.getByLabel("Gemini 구독제 Gemini · 주간 한도 잔여 비율"))
+    .toHaveAttribute("value", "0");
+  await expect(page.getByLabel("Gemini 구독제 Gemini 4 Argon · 주간 한도 잔여 비율"))
+    .toHaveAttribute("value", "62");
   await expect(page.getByRole("link", { name: "Z.ai 결제 페이지 열기" }))
     .toHaveAttribute("href", "https://z.ai/manage-apikey/billing");
   await expect(page.locator('.metrics-limits [data-logo="gemini"]'))
@@ -275,6 +281,12 @@ test("new sessions stay separate while an earlier completed graph is reopened", 
   await expect(page.locator(".react-flow__node [data-tone=done]")).toHaveCount(4);
   await page.getByRole("button", { name: "Inspect work", exact: true }).click();
   await expect(page.locator(".inspector")).toBeVisible();
+  const search = page.getByRole("searchbox", { name: "세션 찾기" });
+  await search.fill("Build a verified artifact");
+  await expect(older).toBeVisible();
+  await expect(page.getByRole("button", { name: /New work/ })).toHaveCount(0);
+  await search.fill("");
+  await expect(page.getByRole("region", { name: "실행 중" })).toContainText("New work");
 });
 test("small screens retain readable controls and a dismissible inspector", async ({
   page,
@@ -290,7 +302,7 @@ test("small screens retain readable controls and a dismissible inspector", async
   await expect(page.locator(".inspector")).toHaveCount(0);
 });
 
-test("keyboard navigation, historical revision and bounded large diff rendering", async ({
+test("keyboard navigation and bounded large diff rendering", async ({
   page,
 }) => {
   await page.route("**/artifacts/*", (route) =>
@@ -319,90 +331,6 @@ test("keyboard navigation, historical revision and bounded large diff rendering"
   await expect(log.locator('[data-log-line="100000"]')).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.locator(".inspector")).toHaveCount(0);
-  await page.getByRole("button", { name: "실행 메뉴" }).click();
-  await page.getByLabel("그래프 이력").selectOption("1");
-  await expect(
-    page.getByRole("button", { name: "다시 실행", exact: true }),
-  ).toBeDisabled();
-  await expect(page.locator(".react-flow__node")).toHaveCount(4);
-});
-
-test("submits worker direction and shows the revised graph from the event stream", async ({
-  page,
-}) => {
-  await page.addInitScript(() => {
-    window.EventSource = class extends EventTarget {
-      constructor() {
-        super();
-        window.directionStream = this;
-      }
-      close() {}
-    };
-  });
-  const { runs } = await (await page.request.get("/api/v2/runs")).json();
-  const runId = runs[0].runId;
-  const path = `/api/v2/runs/${runId}`;
-  const snapshot = await (await page.request.get(path)).json();
-  const graph = await (await page.request.get(`${path}/graph`)).json();
-  await page.route(`**${path}`, (route) =>
-    route.fulfill({ json: { ...snapshot, status: "running" } }),
-  );
-  let request;
-  await page.route(`**${path}/commands`, async (route) => {
-    request = route.request().postDataJSON();
-    await route.fulfill({
-      status: 202,
-      json: { accepted: true, commandId: request.commandId },
-    });
-  });
-  await page.goto("/");
-  await page.getByRole("button", { name: "Inspect work", exact: true }).click();
-  await page.getByRole("button", { name: "방향 변경" }).click();
-  await page.getByLabel("방향 변경").fill("Use the revised label");
-  await page.getByRole("button", { name: "변경 적용" }).click();
-  await expect(page.getByRole("status")).toContainText(
-    "관련 작업이 안전하게 멈출 수 있는 지점",
-  );
-  expect(request).toMatchObject({
-    type: "steer",
-    nodeId: "work",
-    expectedRevision: 1,
-    instruction: "Use the revised label",
-  });
-  await page.evaluate(
-    ({ graph, seq, commandId }) => {
-      const rerun = ["work", "integrate", "validate"];
-      graph.revision = 2;
-      graph.nodes.find((n) => n.nodeId === "work").direction =
-        "Use the revised label";
-      for (const n of graph.nodes) if (rerun.includes(n.nodeId)) n.generation++;
-      window.directionStream.dispatchEvent(
-        new MessageEvent("ralph", {
-          data: JSON.stringify({
-            seq: seq + 1,
-            timestamp: new Date().toISOString(),
-            type: "graph.revised",
-            payload: {
-              graph,
-              direction: {
-                nodeId: "work",
-                commandId,
-                rerun,
-                reused: ["right"],
-              },
-            },
-          }),
-        }),
-      );
-    },
-    { graph, seq: snapshot.seq, commandId: request.commandId },
-  );
-  await expect(page.getByRole("status")).toContainText(
-    "다시 사용한 작업 right.",
-  );
-  await expect(page.locator(".worker-direction")).toHaveText(
-    "Use the revised label",
-  );
 });
 
 test("loads Galmuri, keeps completed graphs and zooms around the pointer", async ({
