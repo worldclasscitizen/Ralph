@@ -103,9 +103,13 @@ test("graph canvas, inspector and provider evidence", async ({ page }) => {
   await expect(usageButton).toHaveText("사용량·한도");
   const quotaMeter = page.getByLabel("Codex 구독제 5시간 한도 잔여 비율");
   const quotaText = page.getByText("47% 남음", { exact: true });
-  const meter = await quotaMeter.boundingBox();
-  const percent = await quotaText.boundingBox();
-  expect(meter.y - percent.y - percent.height).toBeCloseTo(2, 0);
+  await expect.poll(async () => {
+    const [meter, percent] = await Promise.all([
+      quotaMeter.boundingBox(),
+      quotaText.boundingBox(),
+    ]);
+    return meter && percent ? meter.y - percent.y - percent.height : NaN;
+  }).toBeCloseTo(2, 0);
   await expect(page.getByText("주간 한도", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "모델별 사용 내역 보기" }).click();
   await expect(
