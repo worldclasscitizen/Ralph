@@ -15,7 +15,7 @@ let text = "";
 if (request.nodeId === "answer") {
   text = "The fixture produces a verified artifact.";
 } else if (request.role === "contractPlanner") {
-  text = JSON.stringify({
+  const contract = {
     taskType: "backend_core",
     goal: "Create a smoke artifact",
     include: ["ralph-smoke.txt"],
@@ -30,12 +30,21 @@ if (request.nodeId === "answer") {
     attachments: [],
     constraints: [],
     executionProfile: "balanced",
-  });
+    riskTier: "T1",
+    riskReason: "Writes a single local fixture file.",
+  };
+  const automatic = request.prompt.includes("\nRequest JSON Schema:\n");
+  text = JSON.stringify(automatic
+    ? (process.argv.includes("--fixture-auto-answer")
+      ? { intent: "answer", answer: "영수증을 확인하고 매장에 차액 정정을 문의하세요." }
+      : { intent: "change", contract })
+    : contract);
 } else if (request.nodeId === "contract-critic") {
   text = JSON.stringify({
     status: "pass",
     issues: [],
-    evidence: ["The mock contract is bounded and verifiable."],
+    riskTier: "T1",
+    riskReason: "The checked change is confined to the fixture.",
   });
 } else if (request.role === "critic" || request.role === "adjudicator") {
   const base = rubric("공통 rubric:");

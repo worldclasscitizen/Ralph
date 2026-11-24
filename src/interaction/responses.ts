@@ -11,6 +11,7 @@ import {
   type ClarificationRequest,
 } from "./clarification.js";
 import type { ExecutionPlan } from "./approval.js";
+import type { ContextSnapshot } from "../context/snapshot.js";
 import { RalphError } from "../util.js";
 interface ResponseReceipt {
   answerDigest: string;
@@ -69,7 +70,8 @@ export async function submitResponse(
     );
   const context = JSON.parse(
     await readFile(join(store.directory, "context.json"), "utf8"),
-  );
+  ) as ContextSnapshot;
+  const host = context.sources?.find((source) => source.kind === "host");
   const temporary = join(store.directory, `response-${randomUUID()}.tmp`);
   await durableWrite(
     temporary,
@@ -92,10 +94,18 @@ export async function submitResponse(
       path,
       join(store.directory, `question-${questionId}-answered.json`),
     );
+    const clarification = question.questions.map(({ id, prompt }) => ({
+      question: prompt,
+      answer: answers[id],
+    }));
     const plan = await planRun(
       projectRoot,
-      `${context.request}\nClarification answers: ${JSON.stringify(answers)}`,
-      { runId },
+      `${context.request}\nClarification answers: ${JSON.stringify(clarification)}`,
+      {
+        runId,
+        mode: context.requestedMode,
+        ...(host ? { host: { summary: host.content } } : {}),
+      },
     );
     await durableWrite(
       receiptPath,

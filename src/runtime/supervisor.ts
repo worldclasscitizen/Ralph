@@ -326,22 +326,38 @@ export async function startRun(
           : outcome;
       }
       if (node.kind === "read") {
-        const r = routesFor(plan.config, plan.contract, "contractPlanner");
-        const outcome = await gateway.invoke(
-          r.routes,
-          {
-            runId: plan.runId,
-            nodeId: node.nodeId,
-            role: "contractPlanner",
-            projectRoot: plan.projectRoot,
-            prompt: `Read-only response. Do not modify files. ${plan.context.request}\nContext: ${JSON.stringify(plan.context.sources)}`,
-          },
-          signal,
-          undefined,
-          r.hardPin,
-        );
+        let summary: string;
+        const answer = plan.preparedAnswer;
+        if (answer) {
+          await store.append({
+            type: "route.selected",
+            payload: {
+              nodeId: node.nodeId,
+              connectionId: answer.connectionId,
+              modelId: answer.modelId,
+              reason: "Answer prepared during request planning",
+            },
+          }, plan.graph.revision);
+          summary = redact(answer.text);
+        } else {
+          const r = routesFor(plan.config, plan.contract, "contractPlanner");
+          const outcome = await gateway.invoke(
+            r.routes,
+            {
+              runId: plan.runId,
+              nodeId: node.nodeId,
+              role: "contractPlanner",
+              projectRoot: plan.projectRoot,
+              prompt: `Read-only response. Do not modify files. ${plan.context.request}\nContext: ${JSON.stringify(plan.context.sources)}`,
+            },
+            signal,
+            undefined,
+            r.hardPin,
+          );
+          summary = redact(outcome.result.text);
+        }
         const artifactId = await store.putArtifact({
-          summary: redact(outcome.result.text),
+          summary,
         });
         return {
           nodeId: node.nodeId,
@@ -350,7 +366,7 @@ export async function startRun(
           outcome: "completed",
           artifactIds: [artifactId],
           evidenceIds: [],
-          summary: redact(outcome.result.text),
+          summary,
         };
       }
       if (node.kind === "integrate") {

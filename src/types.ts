@@ -9,7 +9,8 @@ export const TASK_TYPES = [
 
 export type TaskType = (typeof TASK_TYPES)[number];
 export type ExecutionProfile = "balanced" | "quality" | "fast" | "budget";
-export type RiskTier = "T0" | "T1" | "T2" | "T3";
+export const RISK_TIERS = ["T0", "T1", "T2", "T3"] as const;
+export type RiskTier = (typeof RISK_TIERS)[number];
 export type SessionPolicy = "fresh" | "continue";
 export type RouteMode = "adaptive" | "fixed";
 export type AgentRole =
@@ -35,6 +36,7 @@ export interface TaskContract {
   executionProfile: ExecutionProfile;
   projectRoot: string;
   riskTier?: RiskTier;
+  riskReason?: string;
   modelOverride?: string;
   initialRouteDecision?: RouteDecision;
   routeSnapshot?: ProjectConfig["routes"];

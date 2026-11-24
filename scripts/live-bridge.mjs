@@ -11,8 +11,12 @@ const gates = ["worker_execution_failed", "deterministic_verifier_failed", "secr
 try {
   if (mode === "mock") {
     let text;
-    if (request.nodeId === "contract-planner") text = JSON.stringify(task);
-    else if (request.nodeId === "contract-critic") text = JSON.stringify({ status: "pass", issues: [] });
+    const risk = { riskTier: "T1", riskReason: "Reversible changes to local, independent utility functions." };
+    if (request.nodeId === "contract-planner") {
+      const contract = { ...task, ...risk };
+      text = JSON.stringify(request.prompt.includes("\nRequest JSON Schema:\n") ? { intent: "change", contract } : contract);
+    }
+    else if (request.nodeId === "contract-critic") text = JSON.stringify({ status: "pass", issues: [], ...risk });
     else if (request.nodeId === "graph-planner") text = JSON.stringify({ ...graphFor(task), runId: request.runId });
     else if (request.role === "worker") {
       for (const file of request.writePaths ?? Object.keys(solutions)) if (solutions[file]) await writeFile(join(request.projectRoot, file), solutions[file]);

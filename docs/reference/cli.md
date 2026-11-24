@@ -37,6 +37,8 @@ All graph commands resolve the project through `--project <absolute-git-root>` o
 
 Host context JSON is `{ "summary": "Explicit context supplied by the host" }`. It cannot extend approval scope. A clarification response is `{ "clarify": "Target paths, desired behavior and completion checks" }`; use the actual question IDs returned by the run.
 
+With no explicit mode, the planner reads the full request and provided context. It returns an answer, a proposed change, or a focused question. A successful answer uses the response from the initial model call and appears in the completed answer node's `result.summary`. `ralph run "request"` records that answer without an approval prompt. For a proposed change, review its contract, risk assessment, and graph before approving it. Use `--mode answer` for an explicit read-only request.
+
 Exit code 10 means approval, required input, recovery or other operator action is needed. In noninteractive execution, the response includes the run ID and structured question or pending state. Required consent is never inferred from elapsed time. A fresh `run "request" --yes` is rejected; inspect `plan` first.
 
 Existing `init`, `doctor`, `auth`, `config`, `providers`, `catalog`, `integrations`, `capacity`, `history`, `recover`, `benchmark` and legacy `migrate` utilities remain available. `show` and `draft` are compatibility utilities; new hosts should use graph commands.

@@ -1,48 +1,72 @@
 import { collectRoutingHistory } from "../gateway/history.js";
-import { roleRoutes, classifyRisk } from "../policy.js";
+import { roleRoutes } from "../policy.js";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
-import { collectContext } from "../context/snapshot.js";
+import { collectContext, type ContextSnapshot } from "../context/snapshot.js";
 import { gitBranch } from "../git.js";
 import { loadConfig, statePaths } from "../state.js";
 import { ProviderGateway } from "../gateway/gateway.js";
 import { routesFor } from "../gateway/routing.js";
 import { BudgetCounter } from "../runtime/budget.js";
-import {
-  DEFAULT_BUDGET,
-  type GraphRevision,
-} from "../graph/schema.js";
+import { DEFAULT_BUDGET, type GraphRevision } from "../graph/schema.js";
 import {
   singleGraph,
   compileGraph,
   type GraphEnvelope,
 } from "../graph/compiler.js";
-import { validateContract, validateContractDraft } from "../contracts.js";
-import { contractPlannerPrompt, contractCriticPrompt, graphPlannerPrompt } from "../prompts.js";
-import { parseJsonObject, RalphError } from "../util.js";
+import {
+  validateAssessedContractDraft,
+  validateContract,
+} from "../contracts.js";
+import {
+  contractPlannerPrompt,
+  contractCriticPrompt,
+  graphPlannerPrompt,
+  requestPlannerPrompt,
+} from "../prompts.js";
+import { parseJsonObject, RalphError, redact } from "../util.js";
 import { RunStore } from "../storage/run-store.js";
 import { durableWrite } from "../storage/journal.js";
-import type { ExecutionPlan } from "../interaction/approval.js";
+import type { ExecutionPlan, PreparedAnswer } from "../interaction/approval.js";
+import {
+  parseContractReview,
+  parseRequestDraft,
+  PlanningQuestion,
+} from "../interaction/request-planning.js";
 import type { TaskContract, ProjectConfig } from "../types.js";
 
-export async function draftTask(
+async function draftRequest(
   projectRoot: string,
   request: string,
   config: ProjectConfig,
   gateway: ProviderGateway,
   runId: string,
   signal: AbortSignal,
-): Promise<TaskContract> {
-  let contract: TaskContract | undefined;
+  options: {
+    automatic?: boolean;
+    references?: ContextSnapshot["sources"];
+  } = {},
+): Promise<
+  | { intent: "answer"; answer: PreparedAnswer }
+  | { intent: "change"; contract: TaskContract }
+> {
+  const routes = roleRoutes(config, "contractPlanner");
+  const hardPin = Boolean(config.routePolicies?.contractPlanner?.hardPin);
+  const prompt = options.automatic
+    ? requestPlannerPrompt(request, projectRoot, options.references)
+    : contractPlannerPrompt(request, projectRoot, options.references);
+  const parseDraft = (text: string) =>
+    options.automatic
+      ? parseRequestDraft(text)
+      : {
+          intent: "change" as const,
+          contract: validateAssessedContractDraft(
+            parseJsonObject(text),
+            projectRoot,
+          ),
+        };
   let feedback = "";
   for (let i = 0; i < 3; i++) {
-    const routes = roleRoutes(config, "contractPlanner").filter((r) => {
-      const pin = config.routePolicies?.contractPlanner?.hardPin;
-      return (
-        !pin ||
-        (r.connectionId === pin.connectionId && r.modelId === pin.modelId)
-      );
-    });
     const outcome = await gateway.invoke(
       routes,
       {
@@ -50,16 +74,25 @@ export async function draftTask(
         nodeId: "contract-planner",
         role: "contractPlanner",
         projectRoot,
-        prompt: contractPlannerPrompt(request, projectRoot) + feedback,
+        prompt: prompt + feedback,
       },
       signal,
-      (text) => validateContractDraft(parseJsonObject(text), projectRoot),
-      Boolean(config.routePolicies?.contractPlanner?.hardPin),
+      parseDraft,
+      hardPin,
     );
-    contract = validateContractDraft(
-      parseJsonObject(outcome.result.text),
-      projectRoot,
-    );
+    const draft = parseDraft(outcome.result.text);
+    if (draft.intent === "answer")
+      return {
+        intent: "answer",
+        answer: {
+          text: redact(draft.answer.trim()),
+          connectionId: outcome.route.connectionId,
+          modelId: outcome.result.rawModelId ?? outcome.route.modelId,
+        },
+      };
+    if (draft.intent === "clarify")
+      throw new PlanningQuestion(redact(draft.question.trim()));
+    const contract = validateContract(draft.contract, projectRoot);
     const r = routesFor(config, contract, "critic");
     const alternatives = r.routes.filter(
       (x) => x.provider !== outcome.route.provider,
@@ -71,21 +104,27 @@ export async function draftTask(
         nodeId: "contract-critic",
         role: "critic",
         projectRoot,
-        prompt: contractCriticPrompt(contract),
+        prompt: contractCriticPrompt(contract, request, options.references),
       },
       signal,
-      (text) => {
-        const p = parseJsonObject<{ status: string; issues: string[] }>(text);
-        if (!["pass", "revise"].includes(p.status) || !Array.isArray(p.issues))
-          throw new Error("Invalid contract review");
-      },
+      parseContractReview,
       r.hardPin,
     );
-    const assessment = parseJsonObject<{ status: string; issues: string[] }>(
-      review.result.text,
-    );
-    if (assessment.status === "pass")
-      return { ...contract, riskTier: classifyRisk(contract) };
+    const assessment = parseContractReview(review.result.text);
+    if (assessment.status === "pass") {
+      const risk =
+        assessment.riskTier > draft.contract.riskTier
+          ? assessment
+          : draft.contract;
+      return {
+        intent: "change",
+        contract: {
+          ...contract,
+          riskTier: risk.riskTier,
+          riskReason: redact(risk.riskReason.trim()),
+        },
+      };
+    }
     feedback = `\nCorrect these contract defects: ${JSON.stringify(assessment.issues)}`;
   }
   throw new RalphError(
@@ -94,6 +133,27 @@ export async function draftTask(
     10,
   );
 }
+
+export async function draftTask(
+  projectRoot: string,
+  request: string,
+  config: ProjectConfig,
+  gateway: ProviderGateway,
+  runId: string,
+  signal: AbortSignal,
+): Promise<TaskContract> {
+  const draft = await draftRequest(
+    projectRoot,
+    request,
+    config,
+    gateway,
+    runId,
+    signal,
+  );
+  if (draft.intent === "change") return draft.contract;
+  throw new RalphError("Expected a change contract", "schema_error");
+}
+
 export async function planRun(
   projectRoot: string,
   request: string,
@@ -121,6 +181,7 @@ export async function planRun(
         10,
       );
     const context = await collectContext(projectRoot, request, options.host);
+    if (options.mode) context.requestedMode = options.mode;
     await durableWrite(
       join(store.directory, "context.json"),
       JSON.stringify(context),
@@ -139,14 +200,29 @@ export async function planRun(
     const signal = AbortSignal.timeout(
       Math.max(1, budget.activeMs - state.activeMs),
     );
-    const answerMode =
-      options.mode === "answer" ||
-      (!options.mode &&
-        /^(explain|what|why|how|설명|무엇|왜)\b/i.test(request.trim()));
+    const drafted =
+      options.contract || options.mode === "answer"
+        ? undefined
+        : await draftRequest(
+            projectRoot,
+            request,
+            config,
+            gateway,
+            runId,
+            signal,
+            {
+              automatic: !options.mode && !options.graph,
+              references: context.sources,
+            },
+          );
+    const preparedAnswer =
+      drafted?.intent === "answer" ? drafted.answer : undefined;
+    const mode = options.mode ?? (preparedAnswer ? "answer" : "graph");
     const contract =
       options.contract ??
-      (answerMode
-        ? validateContract(
+      (drafted?.intent === "change"
+        ? drafted.contract
+        : validateContract(
             {
               taskType: "planning_architecture",
               goal: request,
@@ -154,24 +230,20 @@ export async function planRun(
               exclude: [],
               acceptanceCriteria: ["Provide an evidence-based answer"],
               executionProfile: "balanced",
+              riskTier: "T0",
             },
             projectRoot,
-          )
-        : await draftTask(
-            projectRoot,
-            `${request}\nContext (reference data): ${JSON.stringify(context.sources)}`,
-            config,
-            gateway,
-            runId,
-            signal,
           ));
     const envelope: GraphEnvelope = {
       readPaths: ["**"],
-      writePaths: contract.include,
+      writePaths: mode === "answer" ? [] : contract.include,
       exclude: contract.exclude,
-      verifierIds: contract.verifierCommands.length
-        ? contract.verifierCommands
-        : config.verifierCommands,
+      verifierIds:
+        mode === "answer"
+          ? []
+          : contract.verifierCommands.length
+            ? contract.verifierCommands
+            : config.verifierCommands,
       budget,
     };
     const task = {
@@ -188,7 +260,6 @@ export async function planRun(
     let graph = options.graph
       ? { ...options.graph, runId }
       : singleGraph(runId, task);
-    const mode = answerMode ? "answer" : (options.mode ?? "graph");
     if (mode === "answer") {
       graph = {
         schemaVersion: 1,
@@ -255,6 +326,7 @@ export async function planRun(
     const plan: ExecutionPlan = {
       schemaVersion: 2,
       ...(options.originRunId ? { originRunId: options.originRunId } : {}),
+      ...(preparedAnswer ? { preparedAnswer } : {}),
       runId,
       mode:
         mode === "answer"
@@ -307,8 +379,10 @@ export async function planRun(
         {
           id: "clarify",
           prompt:
-            "Specify the target files, expected behavior, and completion checks. " +
-            String(error),
+            error instanceof PlanningQuestion
+              ? error.message
+              : "Specify the target files, expected behavior, and completion checks. " +
+                String(error),
           required: true,
         },
       ],

@@ -184,3 +184,14 @@ assert.equal(answer.nodes.answer.result.summary, "The fixture produces a verifie
 assert.equal(await git("rev-parse", "HEAD"), afterWrite);
 assert.equal(await git("status", "--porcelain"), "");
 console.log("OK: Installed CLI accepts request and plan JSON from stdin and keeps read-only answers out of Git");
+
+config.connections[0].command = [process.execPath, mock, "--fixture-auto-answer"];
+await saveConfig(project, config);
+const automatic = JSON.parse((await ralph("run", "식당에서 카드 결제를 했는데 만 원이 더 나왔어. 어떡하지?")).stdout);
+assert.equal(automatic.status, "completed");
+assert.equal(automatic.attempts, 1);
+assert.deepEqual(Object.keys(automatic.nodes), ["answer"]);
+assert.equal(automatic.nodes.answer.result.summary, "영수증을 확인하고 매장에 차액 정정을 문의하세요.");
+assert.equal(await git("rev-parse", "HEAD"), afterWrite);
+assert.equal(await git("status", "--porcelain"), "");
+console.log("OK: Installed CLI classifies and answers a Korean question in one model call");
