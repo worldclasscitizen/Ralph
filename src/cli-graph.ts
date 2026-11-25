@@ -187,7 +187,7 @@ export async function graphCli(
     if (plan.projectRoot !== root)
       throw new RalphError("Plan project mismatch", "approval_required", 10);
     await registerProject(root);
-    if (command === "plan") {
+    if (command === "plan" || (plan.planOnly && !existing && !planStdin)) {
       output(plan);
       return true;
     }

@@ -731,7 +731,7 @@ export async function* watchRun(
     }
     const state = await store.state();
     if (
-      ["completed", "failed", "cancelled", "paused", "awaiting_input"].includes(
+      ["completed", "failed", "cancelled", "paused", "awaiting_input", "ready"].includes(
         state.status,
       )
     )

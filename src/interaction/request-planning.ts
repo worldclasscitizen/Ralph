@@ -18,7 +18,7 @@ export const RequestDraftSchema = Type.Union([
   ),
   Type.Object(
     {
-      intent: Type.Literal("change"),
+      intent: Type.Union([Type.Literal("plan"), Type.Literal("change")]),
       contract: AssessedTaskContractDraftSchema,
     },
     strict,

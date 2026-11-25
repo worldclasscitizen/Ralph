@@ -28,6 +28,7 @@ export interface ExecutionPlan {
   graph: GraphRevision;
   envelope: GraphEnvelope;
   budget: RunBudget;
+  planOnly?: true;
   preparedAnswer?: PreparedAnswer;
   originRunId?: string;
   approvedHash?: string;

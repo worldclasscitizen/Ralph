@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -117,23 +117,33 @@ it.each([
 });
 
 it.each([
-  ["Explain why the checkbox resets, then fix it.", "T1", "T2", "T2"],
+  ["Explain why the checkbox resets, then fix it.", "T1", "T2", "T2", "change"],
   [
     "이메일 주소를 아는 사람이 다른 회원의 주문 내역을 볼 수 있게 바꿔줘.",
     "T1",
     "T3",
     "T3",
+    "change",
   ],
-  ["권한 안내 페이지의 제목 오탈자만 고쳐줘.", "T0", "T0", "T0"],
+  ["권한 안내 페이지의 제목 오탈자만 고쳐줘.", "T0", "T0", "T0", "change"],
   [
     "확정한 주문에 적용된 금액이 뒤늦게 일괄 변경되도록 바꿔줘.",
     "T3",
     "T1",
     "T3",
+    "change",
+  ],
+  ["상품 필터를 어떻게 구현할지 계획만 만들어줘.", "T1", "T1", "T1", "plan"],
+  [
+    "지금까지 얘기한 기능을 구현하려면 어떻게 해야 해?",
+    "T1",
+    "T1",
+    "T1",
+    "plan",
   ],
 ] as const)(
   "keeps changes pending and conservatively assesses the effects of %s",
-  async (request, draftRisk, reviewRisk, expected) => {
+  async (request, draftRisk, reviewRisk, expected, intent) => {
     const contract = {
       taskType: "backend_core",
       goal: request,
@@ -151,9 +161,10 @@ it.each([
       .mockImplementation(async (call) => {
         switch (call.nodeId) {
           case "contract-planner":
-            return respond({ intent: "change", contract });
+            return respond({ intent, contract });
           case "contract-critic":
             expect(call.prompt).toContain(JSON.stringify(request));
+            expect(call.prompt).toContain(`"intent":"${intent}"`);
             return respond({
               status: "pass",
               issues: [],
@@ -190,9 +201,20 @@ it.each([
       },
     });
     expect(classifyRisk(plan.contract)).toBe(expected satisfies RiskTier);
+    expect(plan.planOnly).toBe(intent === "plan" ? true : undefined);
     expect(plan.preparedAnswer).toBeUndefined();
     expect(plan.approvedHash).toBeUndefined();
     await expect(startRun(plan)).rejects.toThrow(/approve/i);
+    const store = await storeFor(root, plan.runId);
+    expect((await store.state()).status).toBe(
+      intent === "plan" ? "ready" : "awaiting_input",
+    );
+    const persisted = JSON.parse(
+      await readFile(join(store.directory, "plan.json"), "utf8"),
+    );
+    expect(persisted.planOnly).toBe(plan.planOnly);
+    expect(persisted.approvedHash).toBeUndefined();
+    expect(await git(root, ["status", "--porcelain"])).toBe("");
     expect(invoke.mock.calls.map(([call]) => call.nodeId)).toEqual([
       "contract-planner",
       "contract-critic",

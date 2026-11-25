@@ -48,7 +48,7 @@ async function draftRequest(
   } = {},
 ): Promise<
   | { intent: "answer"; answer: PreparedAnswer }
-  | { intent: "change"; contract: TaskContract }
+  | { intent: "plan" | "change"; contract: TaskContract }
 > {
   const routes = roleRoutes(config, "contractPlanner");
   const hardPin = Boolean(config.routePolicies?.contractPlanner?.hardPin);
@@ -104,7 +104,12 @@ async function draftRequest(
         nodeId: "contract-critic",
         role: "critic",
         projectRoot,
-        prompt: contractCriticPrompt(contract, request, options.references),
+        prompt: contractCriticPrompt(
+          contract,
+          request,
+          options.references,
+          draft.intent,
+        ),
       },
       signal,
       parseContractReview,
@@ -117,7 +122,7 @@ async function draftRequest(
           ? assessment
           : draft.contract;
       return {
-        intent: "change",
+        intent: draft.intent,
         contract: {
           ...contract,
           riskTier: risk.riskTier,
@@ -220,7 +225,7 @@ export async function planRun(
     const mode = options.mode ?? (preparedAnswer ? "answer" : "graph");
     const contract =
       options.contract ??
-      (drafted?.intent === "change"
+      (drafted && drafted.intent !== "answer"
         ? drafted.contract
         : validateContract(
             {
@@ -326,6 +331,7 @@ export async function planRun(
     const plan: ExecutionPlan = {
       schemaVersion: 2,
       ...(options.originRunId ? { originRunId: options.originRunId } : {}),
+      ...(drafted?.intent === "plan" ? ({ planOnly: true } as const) : {}),
       ...(preparedAnswer ? { preparedAnswer } : {}),
       runId,
       mode:
@@ -360,8 +366,10 @@ export async function planRun(
       {
         type: "run.status",
         payload: {
-          status: "awaiting_input",
-          message: "Review the execution plan before approval",
+          status: plan.planOnly ? "ready" : "awaiting_input",
+          message: plan.planOnly
+            ? "Plan saved. Review and approve it before starting execution."
+            : "Review the execution plan before approval",
         },
       },
       1,

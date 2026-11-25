@@ -195,3 +195,31 @@ assert.equal(automatic.nodes.answer.result.summary, "영수증을 확인하고 �
 assert.equal(await git("rev-parse", "HEAD"), afterWrite);
 assert.equal(await git("status", "--porcelain"), "");
 console.log("OK: Installed CLI classifies and answers a Korean question in one model call");
+
+await git("rm", "ralph-smoke.txt");
+await git("commit", "-m", "Restore the clean fixture for plan-only verification");
+const planOnlyBase = await git("rev-parse", "HEAD");
+config.connections[0].command = [process.execPath, mock, "--fixture-plan-only"];
+await saveConfig(project, config);
+const planOnly = JSON.parse((await ralph("run", "이 작업을 어떻게 구현할지 계획만 만들어줘. 구현은 나중에 할게.")).stdout);
+assert.equal(planOnly.planOnly, true);
+assert.equal(planOnly.approvedHash, undefined);
+assert.deepEqual(planOnly.graph.nodes.map((node) => node.kind), ["worker", "integrate", "validate"]);
+assert.equal(JSON.parse((await ralph("status", planOnly.runId)).stdout).status, "ready");
+const eventsBefore = (await ralph("logs", planOnly.runId)).stdout.trim().split(/\r?\n/).map((row) => JSON.parse(row));
+assert.deepEqual(eventsBefore.filter((event) => event.type === "invocation.started").map((event) => event.payload.nodeId),
+  ["contract-planner", "contract-critic", "graph-planner"]);
+assert.equal(await git("rev-parse", "HEAD"), planOnlyBase);
+assert.equal(await git("status", "--porcelain"), "");
+await assert.rejects(readFile(join(project, "ralph-smoke.txt")), { code: "ENOENT" });
+await assert.rejects(ralph("run", "--plan", planOnly.runId), { code: 10 });
+const delivered = JSON.parse((await ralph("run", "--plan", planOnly.runId, "--yes")).stdout);
+assert.equal(delivered.runId, planOnly.runId);
+assert.equal(delivered.status, "completed");
+const eventsAfter = (await ralph("logs", planOnly.runId)).stdout.trim().split(/\r?\n/).map((row) => JSON.parse(row));
+assert.deepEqual(eventsAfter.filter((event) => event.type === "invocation.started" &&
+  ["contract-planner", "contract-critic", "graph-planner"].includes(event.payload.nodeId)), eventsBefore.filter((event) =>
+  event.type === "invocation.started"));
+assert.equal((await readFile(join(project, "ralph-smoke.txt"), "utf8")).trim(), "ok");
+assert.equal(await git("rev-list", "--count", `${planOnlyBase}..HEAD`), "1");
+console.log("OK: A plan-only request saves the plan, and later approval runs it without replanning");

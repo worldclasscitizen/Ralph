@@ -9,7 +9,7 @@ All graph commands resolve the project through `--project <absolute-git-root>` o
 | plan "request" --mode answer | Explicit read-only response path |
 | plan "request" --host-context /absolute/context.json | Add explicitly supplied host summary |
 | plan --from-run legacy-id --json | New unapproved plan linked to preserved history |
-| run "request" | Plan, then interactive exact-plan approval |
+| run "request" | Answer, save a requested plan, or ask for approval to run a change |
 | run --plan run-id --yes | Approve and run an already reviewed saved plan |
 | run --plan-stdin --yes | Approve and run reviewed plan JSON on stdin |
 | run --plan run-id --yes --events ndjson | Stream durable execution events |
@@ -37,7 +37,9 @@ All graph commands resolve the project through `--project <absolute-git-root>` o
 
 Host context JSON is `{ "summary": "Explicit context supplied by the host" }`. It cannot extend approval scope. A clarification response is `{ "clarify": "Target paths, desired behavior and completion checks" }`; use the actual question IDs returned by the run.
 
-With no explicit mode, the planner reads the full request and provided context. It returns an answer, a proposed change, or a focused question. A successful answer uses the response from the initial model call and appears in the completed answer node's `result.summary`. `ralph run "request"` records that answer without an approval prompt. For a proposed change, review its contract, risk assessment, and graph before approving it. Use `--mode answer` for an explicit read-only request.
+With no explicit mode, the planner reads the full request and provided context. It returns an answer, a plan for later review, a proposed change, or a focused question. A successful answer uses the response from the initial model call and appears in the completed answer node's `result.summary`. `ralph run "request"` records that answer without an approval prompt. Use `--mode answer` for an explicit read-only request.
+
+If the request asks for a plan only, even `ralph run` saves the proposal, returns `planOnly: true` and its run ID, and exits successfully before approval or execution. The proposal includes scope, dependencies, and verification. `ralph plan` explicitly prepares a result for review. To implement a reviewed plan later, use `ralph run --plan RUN_ID --yes` with the same ID.
 
 Exit code 10 means approval, required input, recovery or other operator action is needed. In noninteractive execution, the response includes the run ID and structured question or pending state. Required consent is never inferred from elapsed time. A fresh `run "request" --yes` is rejected; inspect `plan` first.
 

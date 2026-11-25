@@ -18,7 +18,7 @@ Ralph 0.3 keeps the iterative Loop inside each worker and makes the run supervis
 
 Control stages (planning, clarification and approval) appear in the same event ledger but are separate from the executable work graph. Read-only answer mode contains no worker or integration node. A single-worker change still has integration and validation nodes.
 
-Automatic planning reads the full request and supplied context in the first planner call. Its response schema distinguishes an answer, a proposed change contract, and a focused clarification. The run records a prepared answer in a read node without a second model invocation. Proposed changes go through independent contract review, which checks the original request and the draft for scope and risk. The approval records the higher of the planner and review risk tiers and its reasoning summary.
+Automatic planning reads the full request and supplied context in the first planner call. Its response schema distinguishes an answer, a plan for later review, a proposed change, and a focused clarification. The run records a prepared answer in a read node without a second model invocation. Plans and proposed changes go through independent contract review, which checks the original request and the draft for intent, scope, and risk. The plan records the higher risk tier and its rationale. A plan-only request ends after saving the unapproved graph. Later approval can start execution using the same plan ID.
 
 ## Compilation and scheduling
 
