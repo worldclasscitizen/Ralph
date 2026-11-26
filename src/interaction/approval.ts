@@ -30,6 +30,7 @@ export interface ExecutionPlan {
   budget: RunBudget;
   planOnly?: true;
   preparedAnswer?: PreparedAnswer;
+  research?: true;
   originRunId?: string;
   approvedHash?: string;
   approvedAt?: string;
@@ -40,6 +41,12 @@ export function planHash(plan: ExecutionPlan): string {
 }
 
 function validatePreparedAnswer(plan: ExecutionPlan): void {
+  if (plan.research && (
+    plan.mode !== "answer" ||
+    plan.preparedAnswer !== undefined ||
+    !plan.graph.nodes.some((node) => node.nodeId === "answer")
+  ))
+    throw new RalphError("Invalid read-only research plan", "approval_required", 10);
   if (plan.preparedAnswer === undefined) return;
   const answer = plan.preparedAnswer;
   if (

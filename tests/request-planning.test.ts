@@ -12,8 +12,9 @@ import { singleGraph } from "../src/graph/compiler.js";
 import { planRun } from "../src/nodes/planner.js";
 import { classifyRisk } from "../src/policy.js";
 import { GenericProcessAdapter } from "../src/providers/api.js";
-import { startRun, storeFor } from "../src/runtime/supervisor.js";
-import { saveConfig } from "../src/state.js";
+import { resumeGraphRun, startRun, storeFor } from "../src/runtime/supervisor.js";
+import { pendingComputerUse, submitComputerUse } from "../src/runtime/computer-use.js";
+import { loadConfig, saveConfig } from "../src/state.js";
 import { TASK_TYPES, type ProjectConfig, type RiskTier } from "../src/types.js";
 import { git } from "../src/workspace/manager.js";
 
@@ -114,6 +115,128 @@ it.each([
   expect(invoke).toHaveBeenCalledTimes(1);
   expect(await git(root, ["rev-parse", "HEAD"])).toBe(head);
   expect(await git(root, ["status", "--porcelain"])).toBe("");
+});
+
+it("lets a research agent use its own tools without asking the host", async () => {
+  const invoke = vi.spyOn(GenericProcessAdapter.prototype, "invoke")
+    .mockResolvedValueOnce(respond({ intent: "research", steps: ["Check the listed prices."] }))
+    .mockResolvedValueOnce(respond({ status: "completed", summary: "Verified prices from the public listing." }));
+  const config = await loadConfig(root);
+  config.routes.planning_architecture = [{ ...route, modelId: "research-model", reasoningEffort: "high" }];
+  const plan = await planRun(root, "지금 공개된 가격을 확인해줘.", { config });
+  expect(plan).toMatchObject({ mode: "answer", research: true });
+  expect(plan.graph.nodes.map(({ nodeId, kind }) => ({ nodeId, kind }))).toEqual([
+    { nodeId: "answer", kind: "read" },
+  ]);
+  const store = await storeFor(root, plan.runId);
+  const state = await startRun(approvePlan(plan), { hostComputerUse: true });
+  expect(state).toMatchObject({
+    status: "completed",
+    attempts: 2,
+    nodes: { answer: { result: { summary: "Verified prices from the public listing." } } },
+  });
+  expect(await pendingComputerUse(store)).toEqual([]);
+  expect(invoke.mock.calls.map(([request]) => request.nodeId)).toEqual(["contract-planner", "answer"]);
+  expect(invoke.mock.calls[0]?.[0].model.modelId).toBe(route.modelId);
+  expect(invoke.mock.calls[1]?.[0]).toMatchObject({
+    model: { modelId: "research-model" },
+    writePaths: [],
+  });
+});
+
+it("hands off only the blocked node and combines its findings after independent work", async () => {
+  const invoke = vi.spyOn(GenericProcessAdapter.prototype, "invoke").mockImplementation(async (request) => {
+    switch (request.nodeId) {
+      case "contract-planner":
+        return respond({ intent: "research", steps: ["Check product options", "Find public reviews"] });
+      case "research-1":
+        return respond({ status: "needs_computer_use", reason: "Price requires selecting an option", progress: "Found product A." });
+      case "research-2":
+        return respond({ status: "completed", summary: "Public review for product A." });
+      case "answer":
+        expect(request.prompt).toContain("Observed price for A from the options screen.");
+        expect(request.prompt).toContain("Public review for product A.");
+        return respond({ status: "completed", summary: "Product A. Checked options and reviews." });
+      default:
+        throw new Error(`Unexpected model call for ${request.nodeId}`);
+    }
+  });
+  const plan = await planRun(root, "상품 옵션과 리뷰를 확인해서 추천해줘.");
+  expect(plan.graph.edges).toEqual([
+    { from: "research-1", to: "answer", kind: "artifact" },
+    { from: "research-2", to: "answer", kind: "artifact" },
+  ]);
+  const store = await storeFor(root, plan.runId);
+  const statePromise = startRun(approvePlan(plan), { hostComputerUse: true, signal: AbortSignal.timeout(5_000) });
+  const [handoff] = await vi.waitFor(async () => {
+    const requests = await pendingComputerUse(store);
+    expect(requests).toMatchObject([{
+      nodeId: "research-1", goal: "Check product options",
+      reason: "Price requires selecting an option", progress: "Found product A.",
+    }]);
+    expect((await store.state()).nodes["research-2"]?.status).toBe("completed");
+    expect((await store.state()).nodes.answer?.status).toBe("pending");
+    return requests;
+  });
+  expect(handoff).toBeDefined();
+  const result = { status: "completed", summary: "Observed price for A from the options screen.", modelId: "gui-model-fixture" };
+  await submitComputerUse(store, handoff!.id, result);
+  await submitComputerUse(store, handoff!.id, result);
+  await expect(submitComputerUse(store, handoff!.id, { ...result, summary: "Conflicting report" }))
+    .rejects.toMatchObject({ code: "revision_conflict" });
+  expect(await statePromise).toMatchObject({
+    status: "completed",
+    attempts: 4,
+    nodes: {
+      "research-1": { status: "completed", connectionId: "codex:desktop", modelId: "gui-model-fixture" },
+      answer: { result: { summary: "Product A. Checked options and reviews." } },
+    },
+  });
+  expect(invoke.mock.calls.map(([request]) => request.nodeId)).toEqual([
+    "contract-planner", "research-1", "research-2", "answer",
+  ]);
+  expect(await git(root, ["status", "--porcelain"])).toBe("");
+});
+
+it("records the exact Computer Use blocker and reuses partial findings when resumed", async () => {
+  const invoke = vi.spyOn(GenericProcessAdapter.prototype, "invoke")
+    .mockResolvedValueOnce(respond({ intent: "research", steps: ["Check the displayed option price."] }))
+    .mockResolvedValueOnce(respond({ status: "needs_computer_use", reason: "Option selector requires a browser", progress: "Identified the product listing." }));
+  const plan = await planRun(root, "옵션을 열어 실제 가격을 확인해줘.");
+  const store = await storeFor(root, plan.runId);
+  expect(await startRun(approvePlan(plan))).toMatchObject({
+    status: "awaiting_input",
+    message: expect.stringContaining("Option selector requires a browser"),
+    nodes: { answer: { status: "blocked", failure: { code: "computer_use_unavailable" } } },
+    attempts: 2,
+  });
+  expect(await pendingComputerUse(store)).toEqual([]);
+
+  const blockedResume = resumeGraphRun(root, plan.runId, AbortSignal.timeout(5_000), true);
+  const first = await vi.waitFor(async () => {
+    const [request] = await pendingComputerUse(store);
+    expect(request).toMatchObject({ progress: "Identified the product listing." });
+    return request!;
+  });
+  await submitComputerUse(store, first.id, { status: "unavailable", reason: "Browser disconnected" });
+  expect(await blockedResume).toMatchObject({ status: "awaiting_input", message: expect.stringContaining("Browser disconnected") });
+
+  const completedResume = resumeGraphRun(root, plan.runId, AbortSignal.timeout(5_000), true);
+  const next = await vi.waitFor(async () => {
+    const [request] = await pendingComputerUse(store);
+    expect(request).toMatchObject({ progress: "Identified the product listing." });
+    return request!;
+  });
+  expect(next.id).not.toBe(first.id);
+  const completed = { status: "completed", summary: "Observed an option price of 30,000 KRW." };
+  await expect(submitComputerUse(store, first.id, completed)).rejects.toMatchObject({ code: "revision_conflict" });
+  await submitComputerUse(store, next.id, completed);
+  expect(await completedResume).toMatchObject({
+    status: "completed",
+    attempts: 2,
+    nodes: { answer: { result: { summary: completed.summary } } },
+  });
+  expect(invoke).toHaveBeenCalledTimes(2);
 });
 
 it.each([

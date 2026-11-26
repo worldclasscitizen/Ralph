@@ -12,6 +12,7 @@ import { findGitRoot } from "./git.js";
 import { planRun } from "./nodes/planner.js";
 import { approvePlan, type ExecutionPlan } from "./interaction/approval.js";
 import { startRun, resumeGraphRun, storeFor } from "./runtime/supervisor.js";
+import { pendingComputerUse, submitComputerUse } from "./runtime/computer-use.js";
 import { submitCommand } from "./runtime/commands.js";
 import { listGraphRuns } from "./dashboard/api.js";
 import { aggregateUsage } from "./gateway/metrics.js";
@@ -49,7 +50,7 @@ async function stdin() {
   }
   return text;
 }
-async function detach(root: string, runId: string, resume: boolean) {
+async function detach(root: string, runId: string, resume: boolean, hostComputerUse: boolean) {
   const store = await storeFor(root, runId);
   await mkdir(store.directory, { recursive: true });
   const out = await open(join(store.directory, "runner.log"), "a", 0o600);
@@ -61,6 +62,7 @@ async function detach(root: string, runId: string, resume: boolean) {
         resume ? "__graph-resume" : "__graph-execute",
         "--project",
         root,
+        ...(hostComputerUse ? ["--host-computer-use"] : []),
         runId,
       ],
       { detached: true, stdio: ["ignore", out.fd, out.fd], windowsHide: true },
@@ -84,6 +86,7 @@ export async function graphCli(
     "graph",
     "explain",
     "respond",
+    "computer-use",
     "__graph-execute",
     "__graph-resume",
     "status",
@@ -118,15 +121,17 @@ export async function graphCli(
     return true;
   }
   if (command === "__graph-execute" || command === "__graph-resume") {
+    const hostComputerUse = flag(args, "--host-computer-use");
     const id = args[0]!;
     const store = await storeFor(root, id);
     const state =
       command === "__graph-resume"
-        ? await resumeGraphRun(root, id)
+        ? await resumeGraphRun(root, id, undefined, hostComputerUse)
         : await startRun(
             JSON.parse(
               await readFile(join(store.directory, "plan.json"), "utf8"),
             ),
+            { hostComputerUse },
           );
     output(state);
     return true;
@@ -135,7 +140,8 @@ export async function graphCli(
     const yes = flag(args, "--yes"),
       planStdin = flag(args, "--plan-stdin"),
       requestStdin = flag(args, "--stdin"),
-      contractStdin = flag(args, "--contract-stdin");
+      contractStdin = flag(args, "--contract-stdin"),
+      hostComputerUse = flag(args, "--host-computer-use");
     const legacyId = option(args, "--from-run");
     const hostPath = option(args, "--host-context");
     const host = hostPath
@@ -219,7 +225,7 @@ export async function graphCli(
       JSON.stringify(approved),
     );
     const initialSeq = (await store.state()).seq;
-    await detach(root, plan.runId, false);
+    await detach(root, plan.runId, false, hostComputerUse && plan.research === true);
     let after = 0,
       started = false;
     for (let tick = 0; tick < 10000; tick++) {
@@ -252,6 +258,23 @@ export async function graphCli(
         return true;
       }
     }
+    return true;
+  }
+  if (command === "computer-use") {
+    const requestId = option(args, "--request");
+    const fromStdin = flag(args, "--stdin");
+    const runId = args.shift();
+    if (!runId || args.length || Boolean(requestId) !== fromStdin)
+      throw new RalphError(
+        "Use ralph computer-use <run-id> [--request <id> --stdin]",
+        "invalid_argument",
+        2,
+      );
+    const store = await storeFor(root, runId);
+    if (requestId) {
+      await submitComputerUse(store, requestId, JSON.parse(await stdin()));
+      output({ requestId, accepted: true });
+    } else output(await pendingComputerUse(store));
     return true;
   }
   const runs = await listGraphRuns(root);
@@ -337,7 +360,7 @@ export async function graphCli(
     return true;
   }
   if (command === "resume") {
-    await detach(root, id, true);
+    await detach(root, id, true, flag(args, "--host-computer-use"));
     output({ runId: id, requested: true });
     return true;
   }

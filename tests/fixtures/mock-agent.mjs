@@ -30,8 +30,20 @@ const contract = {
   riskReason: "Writes a single local fixture file.",
 };
 const planOnly = process.argv.includes("--fixture-plan-only");
+const research = process.argv.includes("--fixture-research");
 let text = "";
-if (request.nodeId === "answer") {
+if (research) {
+  const replies = {
+    "contract-planner": { intent: "research", steps: ["Check product options", "Find a public review"] },
+    "research-1": { status: "needs_computer_use", reason: "The option price requires a screen check", progress: "Located product A" },
+    "research-2": { status: "completed", summary: "Public review: 4 out of 5" },
+    answer: { status: "completed", summary: "Product A costs 32,000 KRW and is rated 4 out of 5." },
+  };
+  if (request.nodeId === "answer" &&
+    !["Observed price: 32,000 KRW", "Public review: 4 out of 5"].every((finding) => request.prompt.includes(finding)))
+    throw new Error("The answer needs both supporting reports");
+  text = JSON.stringify(replies[request.nodeId]);
+} else if (request.nodeId === "answer") {
   text = "The fixture produces a verified artifact.";
 } else if (request.nodeId === "graph-planner" && planOnly) {
   const work = {

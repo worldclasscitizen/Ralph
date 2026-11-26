@@ -48,6 +48,7 @@ async function draftRequest(
   } = {},
 ): Promise<
   | { intent: "answer"; answer: PreparedAnswer }
+  | { intent: "research"; steps: string[] }
   | { intent: "plan" | "change"; contract: TaskContract }
 > {
   const routes = roleRoutes(config, "contractPlanner");
@@ -92,6 +93,11 @@ async function draftRequest(
       };
     if (draft.intent === "clarify")
       throw new PlanningQuestion(redact(draft.question.trim()));
+    if (draft.intent === "research")
+      return {
+        intent: draft.intent,
+        steps: [...new Set(draft.steps.map((step) => redact(step.trim())))],
+      };
     const contract = validateContract(draft.contract, projectRoot);
     const r = routesFor(config, contract, "critic");
     const alternatives = r.routes.filter(
@@ -222,10 +228,11 @@ export async function planRun(
           );
     const preparedAnswer =
       drafted?.intent === "answer" ? drafted.answer : undefined;
-    const mode = options.mode ?? (preparedAnswer ? "answer" : "graph");
+    const research = drafted?.intent === "research" ? drafted.steps : undefined;
+    const mode = options.mode ?? (preparedAnswer || research ? "answer" : "graph");
     const contract =
       options.contract ??
-      (drafted && drafted.intent !== "answer"
+      (drafted?.intent === "plan" || drafted?.intent === "change"
         ? drafted.contract
         : validateContract(
             {
@@ -266,22 +273,36 @@ export async function planRun(
       ? { ...options.graph, runId }
       : singleGraph(runId, task);
     if (mode === "answer") {
+      const answerNode = {
+        ...task,
+        nodeId: "answer",
+        generation: 0,
+        kind: "read" as const,
+        writePaths: [],
+        verifierIds: [],
+      };
+      const lookups = research && research.length > 1
+        ? research.map((goal, index) => ({
+            ...answerNode,
+            nodeId: `research-${index + 1}`,
+            goal,
+            acceptanceCriteria: ["Report checked findings and supporting sources."],
+          }))
+        : [];
       graph = {
         schemaVersion: 1,
         runId,
         revision: 1,
         reason: "initial",
-        nodes: [
-          {
-            ...task,
-            nodeId: "answer",
-            generation: 0,
-            kind: "read",
-            writePaths: [],
-            verifierIds: [],
-          },
-        ],
-        edges: [],
+        nodes: [...lookups, {
+          ...answerNode,
+          goal: research?.length === 1 ? research[0]! : answerNode.goal,
+        }],
+        edges: lookups.map((node) => ({
+          from: node.nodeId,
+          to: answerNode.nodeId,
+          kind: "artifact",
+        })),
       };
     } else if (!options.graph && mode !== "single") {
       let feedback = "";
@@ -333,6 +354,7 @@ export async function planRun(
       ...(options.originRunId ? { originRunId: options.originRunId } : {}),
       ...(drafted?.intent === "plan" ? ({ planOnly: true } as const) : {}),
       ...(preparedAnswer ? { preparedAnswer } : {}),
+      ...(research ? { research: true as const } : {}),
       runId,
       mode:
         mode === "answer"

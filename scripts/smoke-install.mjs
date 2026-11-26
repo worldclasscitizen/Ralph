@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { pathToFileURL } from "node:url";
+import { setTimeout as delay } from "node:timers/promises";
 
 const exec = promisify(execFile);
 const npmCli = process.env.npm_execpath;
@@ -127,7 +128,7 @@ await writeFile(mock, await readFile(join(source, "tests/fixtures/mock-agent.mjs
 const config = JSON.parse(await readFile(join(project, ".git/ralph/config.json"), "utf8"));
 const route = { connectionId: "installed-mock", provider: "mock", modelId: "mock-1", displayName: "Installed fixture", score: 0, source: "override" };
 config.connections = [{ id: route.connectionId, adapter: "generic-process", provider: "mock", enabled: true, mode: "process", command: [process.execPath, mock] }];
-config.routes = Object.fromEntries(["backend_core", "critic", "worker", "adjudicator", "contractPlanner"].map(role => [role, [route]]));
+config.routes = Object.fromEntries(["backend_core", "planning_architecture", "critic", "worker", "adjudicator", "contractPlanner"].map(role => [role, [route]]));
 config.routePolicies = {}; config.overrides = {};
 config.verifierCommands = ["node -e \"require('node:assert/strict').equal(require('node:fs').readFileSync('ralph-smoke.txt','utf8').trim(),'ok')\"", "git diff --check"];
 await saveConfig(project, config);
@@ -195,6 +196,43 @@ assert.equal(automatic.nodes.answer.result.summary, "영수증을 확인하고 �
 assert.equal(await git("rev-parse", "HEAD"), afterWrite);
 assert.equal(await git("status", "--porcelain"), "");
 console.log("OK: Installed CLI classifies and answers a Korean question in one model call");
+
+config.connections[0].command = [process.execPath, mock, "--fixture-research"];
+await saveConfig(project, config);
+const research = JSON.parse((await ralph("plan", "상품 옵션의 가격과 공개 리뷰를 확인해줘.")).stdout);
+assert.equal(research.research, true);
+const researching = ralph("run", "--plan", research.runId, "--host-computer-use");
+void researching.catch(() => {});
+try {
+  const deadline = Date.now() + 8_000;
+  let handoff;
+  while (Date.now() < deadline) {
+    const pending = JSON.parse((await ralph("computer-use", research.runId)).stdout);
+    const other = JSON.parse((await ralph("explain", research.runId, "--node", "research-2")).stdout);
+    if (pending.length && other.state?.status === "completed") {
+      [handoff] = pending;
+      break;
+    }
+    await delay(100);
+  }
+  assert.equal(handoff?.nodeId, "research-1");
+  assert.equal(handoff?.progress, "Located product A");
+  await ralphWithInput(
+    JSON.stringify({ status: "completed", summary: "Observed price: 32,000 KRW" }),
+    "computer-use", research.runId, "--request", handoff.id, "--stdin",
+  );
+  const result = JSON.parse((await researching).stdout);
+  assert.equal(result.status, "completed");
+  assert.equal(result.attempts, 4);
+  assert.equal(result.nodes["research-1"].connectionId, "codex:desktop");
+  assert.match(result.nodes.answer.result.summary, /32,000 KRW and is rated 4 out of 5/);
+  assert.equal(await git("rev-parse", "HEAD"), afterWrite);
+} catch (error) {
+  await ralph("stop", research.runId).catch(() => {});
+  await researching.catch(() => {});
+  throw error;
+}
+console.log("OK: Installed CLI hands off one research node to a host fixture while independent work completes");
 
 await git("rm", "ralph-smoke.txt");
 await git("commit", "-m", "Restore the clean fixture for plan-only verification");

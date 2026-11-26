@@ -18,6 +18,16 @@ export const RequestDraftSchema = Type.Union([
   ),
   Type.Object(
     {
+      intent: Type.Literal("research"),
+      steps: Type.Array(Type.String({ pattern: "\\S", maxLength: 2_000 }), {
+        minItems: 1,
+        maxItems: 4,
+      }),
+    },
+    strict,
+  ),
+  Type.Object(
+    {
       intent: Type.Union([Type.Literal("plan"), Type.Literal("change")]),
       contract: AssessedTaskContractDraftSchema,
     },

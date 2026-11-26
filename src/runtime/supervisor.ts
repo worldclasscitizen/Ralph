@@ -28,6 +28,7 @@ import { BudgetCounter } from "./budget.js";
 import { pendingCommands } from "./commands.js";
 import { applyDirection, directionConstraint } from "./direction.js";
 import { recoverFailedNode, reviewerRepairAudit } from "./failure-recovery.js";
+import { executeResearch } from "./research.js";
 import {
   IntegrationConflict,
   WorkspaceManager,
@@ -50,7 +51,7 @@ export async function storeFor(
 }
 export async function startRun(
   approved: ExecutionPlan,
-  options: { signal?: AbortSignal; resume?: boolean } = {},
+  options: { signal?: AbortSignal; resume?: boolean; hostComputerUse?: boolean } = {},
 ): Promise<GraphRunState> {
   assertPlanApproved(approved);
   let plan = structuredClone(approved);
@@ -327,8 +328,14 @@ export async function startRun(
       }
       if (node.kind === "read") {
         let summary: string;
+        const inputs = plan.research ? await dependencies(node, plan) : [];
         const answer = plan.preparedAnswer;
-        if (answer) {
+        if (plan.research) {
+          summary = await executeResearch({
+            plan, node, inputs, gateway, store, signal,
+            hostAvailable: options.hostComputerUse === true,
+          });
+        } else if (answer) {
           await store.append({
             type: "route.selected",
             payload: {
@@ -362,7 +369,9 @@ export async function startRun(
         return {
           nodeId: node.nodeId,
           generation: node.generation,
-          inputDigest: digest(plan.context),
+          inputDigest: plan.research
+            ? digest({ context: plan.context, node, inputs: inputs.map((input) => input.artifactIds) })
+            : digest(plan.context),
           outcome: "completed",
           artifactIds: [artifactId],
           evidenceIds: [],
@@ -616,6 +625,9 @@ export async function startRun(
         break;
       }
       if (Object.values(state.nodes).some((n) => n.status !== "completed")) {
+        const computerUseBlock = Object.values(state.nodes).find(
+          (node) => node.failure?.code === "computer_use_unavailable",
+        );
         const recovery = await recoverFailedNode(store, plan, state, gateway, manager, signal, repairs);
         if (recovery && "graph" in recovery) {
           plan = { ...plan, graph: recovery.graph };
@@ -628,7 +640,7 @@ export async function startRun(
             type: "run.status",
             payload: {
               status: "awaiting_input",
-              message: recovery?.waiting ??
+              message: computerUseBlock?.error ?? recovery?.waiting ??
                 "One or more required nodes are blocked; inspect node evidence",
             },
           },
@@ -710,12 +722,13 @@ export async function resumeGraphRun(
   projectRoot: string,
   runId: string,
   signal?: AbortSignal,
+  hostComputerUse?: boolean,
 ): Promise<GraphRunState> {
   const store = await storeFor(projectRoot, runId);
   const plan = JSON.parse(
     await readFile(join(store.directory, "plan.json"), "utf8"),
   ) as ExecutionPlan;
-  return startRun(plan, { resume: true, signal });
+  return startRun(plan, { resume: true, signal, hostComputerUse });
 }
 export async function* watchRun(
   projectRoot: string,

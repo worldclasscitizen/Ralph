@@ -1279,7 +1279,7 @@ async function commandShow(args: string[]): Promise<void> {
 }
 function help(): void {
   print(
-    `Ralph ${VERSION}\n\n사용법: ralph <command> [options]\n\ninit, doctor, plan, run, graph, explain, respond, draft, status, stop, resume, recover\nusage, capacity, dashboard, history, config, auth, providers\nintegrations, catalog, benchmark, migrate, show, logs\n\n공급자 연동: ralph auth setup — 연동 상태를 보고, 공급자·방식·모델을 고르고, API 키를 저장합니다.\\n\\nGit 저장소 밖에서는 --project /absolute/path/to/project를 사용합니다.`,
+    `Ralph ${VERSION}\n\n사용법: ralph <command> [options]\n\ninit, doctor, plan, run, graph, explain, respond, computer-use, draft, status, stop, resume, recover\nusage, capacity, dashboard, history, config, auth, providers\nintegrations, catalog, benchmark, migrate, show, logs\n\n공급자 연동: ralph auth setup — 연동 상태를 보고, 공급자·방식·모델을 고르고, API 키를 저장합니다.\\n\\nGit 저장소 밖에서는 --project /absolute/path/to/project를 사용합니다.`,
   );
 }
 
