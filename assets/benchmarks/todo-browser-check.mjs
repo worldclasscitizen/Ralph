@@ -91,7 +91,7 @@ try {
       date.setDate(date.getDate() + offset);
       return [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((part) => String(part).padStart(2, "0")).join("-");
     }));
-    const due = desktop.getByRole("form", { name: "할 일 추가" }).getByLabel(/마감일/);
+    const due = desktop.locator("form").filter({ has: add(desktop) }).getByLabel(/마감일/);
     await due.fill(today);
     await addTask(desktop, "오늘 자료 검토");
     await due.fill(tomorrow);
