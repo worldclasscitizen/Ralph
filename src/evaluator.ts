@@ -13,7 +13,7 @@ interface Rubric {
   hardGates: Array<{ id: string; label: string; guidance: string }>;
 }
 
-export async function loadRubric(task: TaskType, playbook?: PlaybookId): Promise<{ base: Rubric; task: Rubric }> {
+export async function loadRubric(task: TaskType, playbook?: PlaybookId, deferUiEvidence = false): Promise<{ base: Rubric; task: Rubric }> {
   const [base, taskRubric] = await Promise.all([
     readFile(join(ASSET_ROOT, "rubrics", "base.json"), "utf8"),
     readFile(join(ASSET_ROOT, "rubrics", `${task}.json`), "utf8"),
@@ -31,6 +31,8 @@ export async function loadRubric(task: TaskType, playbook?: PlaybookId): Promise
     })),
   });
   const specific = addAnchors(JSON.parse(taskRubric) as Rubric);
+  if (deferUiEvidence)
+    specific.hardGates = specific.hardGates.filter(({ id }) => id !== "required_ui_evidence_missing");
   if (playbook) specific.hardGates.push({
     id: "playbook_evidence",
     label: "플레이북에서 요구하는 완료 증거",
@@ -42,9 +44,9 @@ export async function loadRubric(task: TaskType, playbook?: PlaybookId): Promise
 export async function evaluateAssessment(
   task: TaskType,
   assessment: CriticAssessment,
-  options: { workerOk: boolean; verifierOk: boolean; threshold?: number; playbook?: PlaybookId } = { workerOk: true, verifierOk: true },
+  options: { workerOk: boolean; verifierOk: boolean; threshold?: number; playbook?: PlaybookId; deferUiEvidence?: boolean } = { workerOk: true, verifierOk: true },
 ): Promise<EvaluationResult> {
-  const rubric = await loadRubric(task, options.playbook);
+  const rubric = await loadRubric(task, options.playbook, options.deferUiEvidence);
   const criteria = [...rubric.base.criteria, ...rubric.task.criteria];
   const expectedCriterionIds = criteria.map((item) => item.id).sort();
   const actualCriterionIds = assessment.criteria.map((item) => item.id).sort();
@@ -116,8 +118,8 @@ export function readAssessment(text: string): CriticAssessment {
   return value;
 }
 
-export async function assessmentReader(task: TaskType, playbook?: PlaybookId) {
-  const rubric = await loadRubric(task, playbook);
+export async function assessmentReader(task: TaskType, playbook?: PlaybookId, deferUiEvidence = false) {
+  const rubric = await loadRubric(task, playbook, deferUiEvidence);
   const criteria = [...rubric.base.criteria, ...rubric.task.criteria].map((row) => row.id).sort();
   const gates = [...rubric.base.hardGates, ...rubric.task.hardGates].map((row) => row.id).sort();
   return (text: string) => {

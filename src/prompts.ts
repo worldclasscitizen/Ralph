@@ -141,7 +141,8 @@ export async function criticPrompt(
     };
   },
 ): Promise<string> {
-  const rubric = await loadRubric(contract.taskType, evidence.scope?.stage === "integration" ? contract.playbook : undefined);
+  const rubric = await loadRubric(contract.taskType, evidence.scope?.stage === "integration" ? contract.playbook : undefined,
+    evidence.todoBenchmark && evidence.scope?.stage === "worker");
   if (evidence.scope) {
     // Interpret the existing criterion at the approved component boundary. Keep
     // its ID, weight and scoring anchors; unrelated infrastructure is not a requirement.

@@ -228,7 +228,7 @@ export async function runRalphLoop(context: {
     const benchmark = plan.config.benchmarkRouting === "todo";
     const independent = benchmark ? todoCrossReviewRoutes(plan.config, [outcome.route])
       : critic.routes.filter((r) => r.provider !== outcome.route.provider);
-    const readAssessment = await assessmentReader(contract.taskType);
+    const readAssessment = await assessmentReader(contract.taskType, undefined, benchmark);
     const review = await gateway.invoke(
       benchmark || (independent.length && !critic.hardPin) ? independent : critic.routes,
       {
@@ -256,6 +256,7 @@ export async function runRalphLoop(context: {
     let evaluation = await evaluateAssessment(contract.taskType, assessment, {
       workerOk: true,
       verifierOk: verifier.ok,
+      deferUiEvidence: benchmark,
     });
     if (needsBoundaryAdjudication(evaluation)) {
       const r = routesFor(plan.config, contract, "adjudicator");
@@ -286,6 +287,7 @@ export async function runRalphLoop(context: {
       evaluation = await evaluateAssessment(contract.taskType, assessment, {
         workerOk: true,
         verifierOk: verifier.ok,
+        deferUiEvidence: benchmark,
       });
     }
     await git(input.root, ["add", "-A", "--", "."]);

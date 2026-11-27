@@ -3,6 +3,7 @@ import { todoBenchmarkRouting, todoCrossReviewRoutes } from "../src/gateway/benc
 import { attachQualityNodes, BASELINE_NODE, CONVENTION_NODE } from "../src/playbooks.js";
 import { DEFAULT_BUDGET } from "../src/graph/schema.js";
 import { singleGraph, compileGraph } from "../src/graph/compiler.js";
+import { loadRubric } from "../src/evaluator.js";
 import type { ConnectionConfig, ProjectConfig, TaskContract } from "../src/types.js";
 
 const settings = [
@@ -35,6 +36,14 @@ describe("Todo model policy", () => {
     expect(values(todoCrossReviewRoutes(cfg(), [{ connectionId: connections[4]!.id }]))).toEqual(["deepseek-flash"]);
     expect(() => todoCrossReviewRoutes(cfg(connections.slice(0, 1)), [{ connectionId: connections[0]!.id }])).toThrow(/independent/);
   });
+});
+
+it("requires browser evidence at integration instead of an isolated Todo worker", async () => {
+  const worker = await loadRubric("frontend_visual", undefined, true);
+  const integrated = await loadRubric("frontend_visual", "feature");
+  expect(worker.task.hardGates.map(({ id }) => id)).not.toContain("required_ui_evidence_missing");
+  expect(integrated.task.hardGates.map(({ id }) => id)).toContain("required_ui_evidence_missing");
+  expect(worker.task.criteria).toEqual(integrated.task.criteria);
 });
 
 it("places real baseline and convention review at the boundaries they enforce", () => {
