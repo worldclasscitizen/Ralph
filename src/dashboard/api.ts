@@ -9,6 +9,7 @@ import { replay, RunStore } from "../storage/run-store.js";
 import { collectRoutingHistory } from "../gateway/history.js";
 import { wilsonLower } from "../gateway/metrics.js";
 import { aggregateUsage } from "../gateway/metrics.js";
+import { sessionCost } from "../gateway/session-cost.js";
 import { submitCommand, type RunCommand } from "../runtime/commands.js";
 import { RalphError } from "../util.js";
 import { createAdapter } from "../providers/index.js";
@@ -284,7 +285,11 @@ export async function handleGraphApi(
       return true;
     }
     if (parts.length === 5) {
-      json(res, 200, state);
+      json(res, 200, { ...state, sessionCost: sessionCost(rows) });
+      return true;
+    }
+    if (parts[5] === "cost") {
+      json(res, 200, sessionCost(rows));
       return true;
     }
     if (parts[5] === "graph") {

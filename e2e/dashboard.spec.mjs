@@ -560,3 +560,30 @@ test("settings stays over the run and switches language, theme and toggle state"
   await english.getByRole("button", { name: "Language" }).getByText("한국어").click();
   await expect(settings.getByRole("button", { name: "쉬운 한국어 설명" })).toBeEnabled();
 });
+
+test("selected session shows token-based USD estimates and missing usage in a popover", async ({ page }) => {
+  await page.route(/\/api\/v2\/runs\/[^/?]+(\?|$)/, async (route) => {
+    const response = await route.fetch();
+    if (!response.ok()) return route.fulfill({ response });
+    const state = await response.json();
+    await route.fulfill({ response, json: { ...state, sessionCost: {
+      calls: 2, pricedCalls: 1, inFlight: 0, usd: 0.0842,
+      rows: [
+        { connectionId: "openai:codex-login", modelId: "gpt-6.2-sol", calls: 1, pricedCalls: 1, usd: 0.0842 },
+        { connectionId: "google:antigravity-login", modelId: "gemini-4-neon", calls: 1, pricedCalls: 0, usd: null },
+      ],
+    } } });
+  });
+  await page.goto("/");
+  const cost = page.getByRole("button", { name: /API 환산 비용/ });
+  await expect(cost).toContainText("$0.0842");
+  await expect(page.locator("aside")).not.toContainText("$0.0842");
+  await cost.click();
+  const detail = page.getByRole("region", { name: "API 환산 비용" });
+  await expect(detail).toBeVisible();
+  await expect(detail).toContainText("1 / 2건 반영");
+  await expect(detail.getByRole("listitem").filter({ hasText: "gemini-4-neon" })).toContainText("미확인");
+  await detail.getByRole("button", {name:"비용 내역 닫기"}).click();
+  await expect(detail).toHaveCount(0);
+  await expect(cost).toBeFocused();
+});

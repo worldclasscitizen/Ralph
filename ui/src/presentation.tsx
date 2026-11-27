@@ -28,6 +28,8 @@ const iconSizes = {
   "branch-direction": 16,
   close: 17,
   "close-capacity": 16,
+  "cost-chevron": 14,
+  "cost-close": 16,
   run: 14,
   check: 14,
   "check-footer": 15,

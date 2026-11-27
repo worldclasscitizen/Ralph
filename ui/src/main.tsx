@@ -21,9 +21,10 @@ import {
 } from "./presentation";
 import { projectEvent } from "./projection";
 import { useExplanations } from "./explanations";
+import { SessionCostButton, SessionCostPopover } from "./session-cost";
 
 type View = "runs" | "metrics";
-type Panel = "inbox" | "capacity" | "commands";
+type Panel = "inbox" | "capacity" | "commands" | "cost";
 type SessionRow = Row & { runId: string; projectRoot?: string; status: string };
 type Report = {
   id: string;
@@ -317,6 +318,8 @@ function App({ language, setLanguage }: {
           );
           if (event.type === "graph.revised")
             setGraph({ ...event.payload.graph, sessionKey: selection });
+          if (event.type === "invocation.started" || event.type === "invocation.finished")
+            recover();
         });
         stream.onerror = recover;
       })
@@ -693,6 +696,9 @@ function App({ language, setLanguage }: {
               )}
             </div>
           )}
+          {view === "runs" && selectedRun && !selectedRun.legacy && (
+            <SessionCostButton cost={currentRun?.sessionCost} open={panel === "cost"} toggle={() => togglePanel("cost")} />
+          )}
         </header>
         {error && (
           <div className="alert" role="alert">
@@ -855,6 +861,9 @@ function App({ language, setLanguage }: {
             onClose={() => setPanel(undefined)}
             onMetrics={() => changeView("metrics")}
           />
+        )}
+        {panel === "cost" && (
+          <SessionCostPopover cost={currentRun?.sessionCost} close={() => setPanel(undefined)} />
         )}
         {panel === "inbox" && (
           <section className="popover inbox" aria-label={t("보고 센터", "Reports")}>
