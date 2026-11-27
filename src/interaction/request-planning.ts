@@ -19,6 +19,7 @@ export const RequestDraftSchema = Type.Union([
   Type.Object(
     {
       intent: Type.Literal("research"),
+      playbook: Type.Optional(Type.Union(["investigation", "design", "review", "security_review", "ui_verification", "postmortem"].map((id) => Type.Literal(id)))),
       steps: Type.Array(Type.String({ pattern: "\\S", maxLength: 2_000 }), {
         minItems: 1,
         maxItems: 4,

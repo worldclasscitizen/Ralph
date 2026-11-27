@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "name": "ralph-todo-app-v1",
+  "cases": [
+    {
+      "id": "todo-app",
+      "taskType": "frontend_visual",
+      "difficulty": "high",
+      "riskTier": "T1",
+      "routing": "todo",
+      "request": "Todo 앱 벤치마크 · 오늘 할 일. 브라우저에서 사용할 완성된 한국어 Todo 앱을 구현하세요. 의존 패키지 없이 기본 HTML/CSS/ES 모듈과 node:test를 사용합니다. 기존 AGENTS.md의 독립 인터페이스를 지키고 UI와 저장 로직을 독립적으로 작업할 수 있도록 하세요. UI는 흰색에 가까운 중성 배경, 인디고 포인트, 한 줄에 읽기 쉬운 목록, 현재 선택과 완료 상태가 분명한 버튼, 모바일에서 가로 스크롤이 없는 레이아웃으로 구성합니다. 직접 구현한 동작 테스트를 test/todo.test.mjs에 작성하세요.",
+      "acceptanceCriteria": [
+        "Create, rename, complete, reopen, delete and undo deletion. Empty input is rejected and repeated entry of the same trimmed title cannot create duplicate tasks.",
+        "Allow search and the filters 전체 / 오늘 / 예정 / 완료 to combine. Optional due dates participate in today/upcoming using an injected local date; completed items can be reopened.",
+        "State persists after reload and malformed saved data does not crash the app.",
+        "Use responsive layout, labeled inputs, visibly focused keyboard controls, and live status feedback. The input placeholder is 할 일 입력. Item buttons have accessible names 수정, 완료 or 다시 열기, and 삭제. Provide a 삭제 취소 button after deletion.",
+        "A plain HTTP server can serve index.html without a build. node --test exercises adding, filtering, toggling, deleting/undo, and persistence."
+      ],
+      "seedFiles": {
+        "AGENTS.md": "# Todo benchmark project\n\n- Keep state and reversible operations in src/store.mjs. UI DOM code lives in src/app.mjs. CSS lives in styles.css. Never render raw user content as HTML. Use named module exports and plain, descriptive function names.\n- Fixed shared interface. Export createTodoStore(storage, options = {}) from src/store.mjs. options.today is an optional YYYY-MM-DD string for deterministic tests. storage implements getItem and setItem. On initialization load tasks from storage defensively. Each task is { id: string, title: string, done: boolean, due: string | null }.\n- Return { add(title, due?), update(id, { title, due }), toggle(id), remove(id), undo(), list({ status, search } = {}) }. add returns the new task or null when empty/duplicate. update changes title and/or due. Other writes persist immediately. undo restores the latest deleted task once. list returns tasks with status all, today, upcoming, or done and optional search, with today/upcoming showing outstanding tasks. Future dates are greater than today. Search combines with the filter and matches case-insensitively. If today is omitted use the browser's local date. Duplicates are case-insensitive after trimming.\n- Deliver semantic HTML. Use accessible input name and placeholder 할 일 입력, accessible buttons 추가, 수정, 완료, 다시 열기, 삭제 and 삭제 취소. Filters are buttons named 전체, 오늘, 예정, 완료. The search input is named 검색. The edit form must expose the input name 할 일 수정 and button 저장.\n- The only writable paths are index.html, styles.css, src/app.mjs, src/store.mjs and test/todo.test.mjs. Keep the test module using node:test.\n",
+        "index.html": "<!doctype html>\n<html lang=\"ko\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>오늘 할 일</title><link rel=\"stylesheet\" href=\"./styles.css\"><main id=\"app\"></main><script type=\"module\" src=\"./src/app.mjs\"></script></html>\n",
+        "styles.css": "/* The Todo theme is implemented here. */\n",
+        "src/app.mjs": "import { createTodoStore } from './store.mjs';\n// Render the app and bind the controls here.\n",
+        "src/store.mjs": "export function createTodoStore(storage, options = {}) {\n  throw new Error('Implement the Todo store');\n}\n",
+        "test/todo.test.mjs": "import test from 'node:test';\nimport assert from 'node:assert/strict';\nimport { createTodoStore } from '../src/store.mjs';\n\ntest('the store can start', () => {\n  assert.ok(createTodoStore({ getItem: () => null, setItem() {} }));\n});\n"
+      },
+      "verifierCommands": [
+        "git diff --check",
+        "node --test"
+      ],
+      "hiddenVerifierCommands": []
+    }
+  ]
+}

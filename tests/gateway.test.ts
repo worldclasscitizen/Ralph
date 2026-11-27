@@ -62,6 +62,19 @@ function setup(results: AgentResult[], auth = "authenticated") {
   return { gateway, events, budget, adapter, calls: () => calls };
 }
 describe("provider gateway", () => {
+  it("advances the Todo benchmark through unavailable and rejected candidates", async () => {
+    const absent = setup([{ text: "unreachable", exitCode: 0 }], "unauthenticated");
+    const rejected = setup([{ text: "", exitCode: 1,
+      error: { kind: "invalid_request", retryable: false, message: "model unavailable" } }]);
+    const working = setup([{ text: "ok", exitCode: 0 }]);
+    absent.gateway.config.benchmarkRouting = "todo";
+    absent.gateway.adapters.set("rejected", rejected.adapter);
+    absent.gateway.adapters.set("working", working.adapter);
+    const candidates = [route, { ...route, connectionId: "rejected" }, { ...route, connectionId: "working" }];
+    const result = await absent.gateway.invoke(candidates, { ...request, role: "contractPlanner" }, new AbortController().signal);
+    expect(result.route.connectionId).toBe("working");
+    expect([absent.calls(), rejected.calls(), working.calls()]).toEqual([0, 1, 1]);
+  });
   it("retries transient failures and records distinct attempts", async () => {
     const f = setup([
       {

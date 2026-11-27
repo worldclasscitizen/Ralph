@@ -326,6 +326,7 @@ export class AnthropicMessagesAdapter extends NativeApiAdapter {
       inputTokens: 0,
       outputTokens: 0,
       cachedTokens: 0,
+      cacheWriteTokens: 0,
       totalTokens: 0,
     };
     try {
@@ -371,12 +372,13 @@ export class AnthropicMessagesAdapter extends NativeApiAdapter {
         measured &&=
           typeof raw?.input_tokens === "number" &&
           typeof raw?.output_tokens === "number";
-        usage.inputTokens += raw?.input_tokens ?? 0;
+        const cacheRead = raw?.cache_read_input_tokens ?? 0;
+        const cacheWrite = raw?.cache_creation_input_tokens ?? 0;
+        usage.inputTokens += (raw?.input_tokens ?? 0) + cacheRead + cacheWrite;
         usage.outputTokens += raw?.output_tokens ?? 0;
-        usage.cachedTokens +=
-          (raw?.cache_read_input_tokens ?? 0) +
-          (raw?.cache_creation_input_tokens ?? 0);
-        usage.totalTokens += raw?.input_tokens ?? 0;
+        usage.cachedTokens += cacheRead;
+        usage.cacheWriteTokens += cacheWrite;
+        usage.totalTokens += (raw?.input_tokens ?? 0) + cacheRead + cacheWrite;
         usage.totalTokens += raw?.output_tokens ?? 0;
         const content = Array.isArray(body.content)
           ? (body.content as AnthropicBlock[])

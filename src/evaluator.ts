@@ -2,6 +2,8 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { CriticAssessment, EvaluationResult, TaskType } from "./types.js";
+import { PLAYBOOKS, type PlaybookId } from "./playbooks.js";
+import { parseJsonObject } from "./util.js";
 
 const ASSET_ROOT = fileURLToPath(new URL("../assets", import.meta.url));
 const FACTORS = { absent: 0, partial: 0.5, verified: 0.8, complete: 1 } as const;
@@ -11,7 +13,7 @@ interface Rubric {
   hardGates: Array<{ id: string; label: string; guidance: string }>;
 }
 
-export async function loadRubric(task: TaskType): Promise<{ base: Rubric; task: Rubric }> {
+export async function loadRubric(task: TaskType, playbook?: PlaybookId): Promise<{ base: Rubric; task: Rubric }> {
   const [base, taskRubric] = await Promise.all([
     readFile(join(ASSET_ROOT, "rubrics", "base.json"), "utf8"),
     readFile(join(ASSET_ROOT, "rubrics", `${task}.json`), "utf8"),
@@ -28,15 +30,21 @@ export async function loadRubric(task: TaskType): Promise<{ base: Rubric; task: 
       },
     })),
   });
-  return { base: addAnchors(JSON.parse(base) as Rubric), task: addAnchors(JSON.parse(taskRubric) as Rubric) };
+  const specific = addAnchors(JSON.parse(taskRubric) as Rubric);
+  if (playbook) specific.hardGates.push({
+    id: "playbook_evidence",
+    label: "플레이북에서 요구하는 완료 증거",
+    guidance: PLAYBOOKS[playbook] + " Require concrete recorded evidence for this contract. Mark unknown when it cannot be confirmed.",
+  });
+  return { base: addAnchors(JSON.parse(base) as Rubric), task: specific };
 }
 
 export async function evaluateAssessment(
   task: TaskType,
   assessment: CriticAssessment,
-  options: { workerOk: boolean; verifierOk: boolean; threshold?: number } = { workerOk: true, verifierOk: true },
+  options: { workerOk: boolean; verifierOk: boolean; threshold?: number; playbook?: PlaybookId } = { workerOk: true, verifierOk: true },
 ): Promise<EvaluationResult> {
-  const rubric = await loadRubric(task);
+  const rubric = await loadRubric(task, options.playbook);
   const criteria = [...rubric.base.criteria, ...rubric.task.criteria];
   const expectedCriterionIds = criteria.map((item) => item.id).sort();
   const actualCriterionIds = assessment.criteria.map((item) => item.id).sort();
@@ -91,6 +99,35 @@ export function validateAssessment(value: unknown): value is CriticAssessment {
   return input.criteria.every((item) => item && typeof item.id === "string" && ["absent", "partial", "verified", "complete"].includes(item.level) && evidence(item.evidence))
     && input.hardGates.every((item) => item && typeof item.id === "string" && ["pass", "fail", "unknown"].includes(item.status) && evidence(item.evidence))
     && input.findings.every((item) => item && ["low", "medium", "high", "critical"].includes(item.severity) && typeof item.summary === "string" && item.summary.trim().length > 0 && evidence(item.evidence));
+}
+
+export function readAssessment(text: string): CriticAssessment {
+  const value = parseJsonObject<Partial<CriticAssessment> | null>(text);
+  // Some providers emit a single evidence citation as a string. A citation
+  // can be normalized without inventing a missing finding, verdict, or gate.
+  if (value && typeof value === "object") {
+    for (const entries of [value.criteria, value.hardGates, value.findings])
+      if (Array.isArray(entries))
+        for (const row of entries)
+          if (row && typeof row.evidence === "string") row.evidence = [row.evidence];
+  }
+  if (!validateAssessment(value))
+    throw new Error("Invalid critic assessment: criteria, hardGates, and findings must follow the supplied JSON schema");
+  return value;
+}
+
+export async function assessmentReader(task: TaskType, playbook?: PlaybookId) {
+  const rubric = await loadRubric(task, playbook);
+  const criteria = [...rubric.base.criteria, ...rubric.task.criteria].map((row) => row.id).sort();
+  const gates = [...rubric.base.hardGates, ...rubric.task.hardGates].map((row) => row.id).sort();
+  return (text: string) => {
+    const assessment = readAssessment(text);
+    const ids = (rows: Array<{ id: string }>) => rows.map((row) => row.id).sort().join(",");
+    if (ids(assessment.criteria) !== criteria.join(",") || ids(assessment.hardGates) !== gates.join(","))
+      throw new Error("Use each criterion and hard gate exactly once. Criteria: " + criteria.join(", ") +
+        ". Hard gates: " + gates.join(", ") + ".");
+    return assessment;
+  };
 }
 
 export function needsBoundaryAdjudication(result: EvaluationResult): boolean {

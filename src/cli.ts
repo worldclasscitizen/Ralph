@@ -3,7 +3,7 @@ import { graphCli } from "./cli-graph.js";
 import { spawn } from "node:child_process";
 import { openSync, closeSync } from "node:fs";
 import { readFile, rm } from "node:fs/promises";
-import { isAbsolute, join } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { stdin as input, stdout as output } from "node:process";
 import {
@@ -602,6 +602,19 @@ async function commandConfig(args: string[]): Promise<void> {
     await commandConfigRoute(root, config, args);
     return;
   }
+  if (sub === "conventions") {
+    const mode = args.shift();
+    if (mode === undefined) {
+      print(config.verification?.conventions ?? "auto", true);
+      return;
+    }
+    if (mode !== "auto" && mode !== "inline" && mode !== "off")
+      throw new RalphError("Use ralph config conventions auto|inline|off", "invalid_argument", 2);
+    config.verification = { ...(config.verification ?? { frozenInvariants: [] }), conventions: mode };
+    await saveConfig(root, config);
+    print(mode, true);
+    return;
+  }
   if (sub === "coverage") {
     const action = args.shift() ?? "show";
     if (action === "show") {
@@ -1137,9 +1150,11 @@ async function commandBenchmark(args: string[]): Promise<void> {
   const sub = args.shift() ?? "report";
   const root = await projectRoot(args);
   if (sub === "run") {
-    const suitePath = resolveSuitePath(takeOption(args, "--suite"));
+    const suite = takeOption(args, "--suite");
+    const suitePath = resolveSuitePath(suite);
+    const keep = takeOption(args, "--keep");
     const caseId = takeOption(args, "--case");
-    const repetitions = Number(takeOption(args, "--repetitions") ?? 5);
+    const repetitions = Number(takeOption(args, "--repetitions") ?? (suite === "todo" ? 1 : 5));
     if (!Number.isInteger(repetitions) || repetitions < 1 || repetitions > 20)
       throw new RalphError(
         "--repetitions는 1~20 정수여야 합니다.",
@@ -1150,6 +1165,7 @@ async function commandBenchmark(args: string[]): Promise<void> {
       await runBenchmark(root, {
         ...(suitePath ? { suitePath } : {}),
         ...(caseId ? { caseId } : {}),
+        ...(keep ? { keep: resolve(keep) } : {}),
         repetitions,
       }),
       true,

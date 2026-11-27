@@ -146,6 +146,9 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
               reasoning_effort: request.model.reasoningEffort,
               thinking: { type: "enabled" },
               stream: false,
+              ...(request.responseFormat === "json" &&
+                ["deepseek-api", "zai-general-api", "zai-coding-plan"].includes(this.connection.adapter)
+                ? { response_format: { type: "json_object" } } : {}),
               ...(tools
                 ? {
                     tools: providerToolDefinitions(request.role).map(

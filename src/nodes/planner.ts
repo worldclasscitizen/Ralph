@@ -1,4 +1,6 @@
 import { collectRoutingHistory } from "../gateway/history.js";
+import { attachQualityNodes, defaultPlaybooks, isPlaybook, type PlaybookId } from "../playbooks.js";
+import { collectConventions } from "../conventions.js";
 import { roleRoutes } from "../policy.js";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -48,7 +50,7 @@ async function draftRequest(
   } = {},
 ): Promise<
   | { intent: "answer"; answer: PreparedAnswer }
-  | { intent: "research"; steps: string[] }
+  | { intent: "research"; steps: string[]; playbook: PlaybookId }
   | { intent: "plan" | "change"; contract: TaskContract }
 > {
   const routes = roleRoutes(config, "contractPlanner");
@@ -97,6 +99,7 @@ async function draftRequest(
       return {
         intent: draft.intent,
         steps: [...new Set(draft.steps.map((step) => redact(step.trim())))],
+        playbook: isPlaybook(draft.playbook) ? draft.playbook : "investigation",
       };
     const contract = validateContract(draft.contract, projectRoot);
     const r = routesFor(config, contract, "critic");
@@ -175,6 +178,7 @@ export async function planRun(
     host?: { summary: string };
     runId?: string;
     config?: ProjectConfig;
+    budget?: import("../graph/schema.js").RunBudget;
     originRunId?: string;
   } = {},
 ): Promise<ExecutionPlan> {
@@ -201,7 +205,7 @@ export async function planRun(
       options.config ?? (await loadConfig(projectRoot)),
     );
     config.operationalMeasurements = await collectRoutingHistory(projectRoot);
-    const budget = { ...DEFAULT_BUDGET };
+    const budget = { ...(options.budget ?? DEFAULT_BUDGET) };
     const state = await store.state();
     const gateway = new ProviderGateway(
       config,
@@ -246,6 +250,17 @@ export async function planRun(
             },
             projectRoot,
           ));
+    if (drafted && (drafted.intent === "plan" || drafted.intent === "change") && !contract.playbook) {
+      contract.playbook = defaultPlaybooks[contract.taskType];
+      contract.playbookVersion = 1;
+    }
+    if (drafted?.intent === "research") {
+      contract.playbook = drafted.playbook;
+      contract.playbookVersion = 1;
+    }
+    const conventions = mode !== "answer"
+      ? await collectConventions(projectRoot, contract, config.verification?.conventions)
+      : undefined;
     const envelope: GraphEnvelope = {
       readPaths: ["**"],
       writePaths: mode === "answer" ? [] : contract.include,
@@ -338,6 +353,8 @@ export async function planRun(
         }
       }
     }
+    if (mode !== "answer" && !options.graph)
+      graph = attachQualityNodes(graph, contract, !!conventions?.independent);
     graph = compileGraph(graph, envelope);
     if (Object.keys(state.nodes).length) {
       graph = {
@@ -355,6 +372,7 @@ export async function planRun(
       ...(drafted?.intent === "plan" ? ({ planOnly: true } as const) : {}),
       ...(preparedAnswer ? { preparedAnswer } : {}),
       ...(research ? { research: true as const } : {}),
+      ...(conventions ? { conventions } : {}),
       runId,
       mode:
         mode === "answer"

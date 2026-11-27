@@ -37,7 +37,7 @@ export function routesFor(
       10,
     );
   if (
-    role === "worker" &&
+    role === "worker" && config.benchmarkRouting !== "todo" &&
     !pin &&
     !contract.modelOverride &&
     policy?.mode !== "fixed"

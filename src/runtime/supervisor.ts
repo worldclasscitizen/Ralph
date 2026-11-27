@@ -21,6 +21,7 @@ import {
   type NodeResult,
   type NodeSpec,
   type GraphRunState,
+  type GraphRevision,
 } from "../graph/schema.js";
 import { ProviderGateway } from "../gateway/gateway.js";
 import { routesFor } from "../gateway/routing.js";
@@ -29,6 +30,10 @@ import { pendingCommands } from "./commands.js";
 import { applyDirection, directionConstraint } from "./direction.js";
 import { recoverFailedNode, reviewerRepairAudit } from "./failure-recovery.js";
 import { executeResearch } from "./research.js";
+import { todoCrossReviewRoutes } from "../gateway/benchmark-routing.js";
+import { BASELINE_NODE, CONVENTION_NODE } from "../playbooks.js";
+import { conventionGuidance, parseConventionReview } from "../conventions.js";
+import { captureBaseline, comparePlaybookProof, verifyTodoBrowser } from "./quality.js";
 import {
   IntegrationConflict,
   WorkspaceManager,
@@ -40,8 +45,15 @@ import { runVerifier } from "../verifier.js";
 import { gitHead, gitStatus } from "../git.js";
 import { classifyRisk } from "../policy.js";
 import { criticPrompt } from "../prompts.js";
-import { evaluateAssessment, validateAssessment } from "../evaluator.js";
-import { parseJsonObject, RalphError, redact } from "../util.js";
+import { evaluateAssessment, assessmentReader } from "../evaluator.js";
+import { RalphError, redact } from "../util.js";
+
+function implementedRoutes(graph: GraphRevision, state: GraphRunState) {
+  return graph.nodes.filter((node) => node.kind === "worker").flatMap((node) => {
+    const connectionId = state.nodes[node.nodeId]?.connectionId;
+    return connectionId ? [{ connectionId }] : [];
+  });
+}
 
 export async function storeFor(
   projectRoot: string,
@@ -326,6 +338,56 @@ export async function startRun(
           ? { ...outcome, inputHead: recovery.patchBase }
           : outcome;
       }
+      if (node.nodeId === BASELINE_NODE && plan.contract.playbook) {
+        const workspace = await manager.prepare(node.nodeId, node.generation, []);
+        const before = await captureBaseline(workspace.root, plan.contract, signal);
+        const artifactId = await store.putArtifact(before.result);
+        const summary = before.expected ? "기준 동작을 기록했습니다." : "변경 전 실행에서 예상한 증상 또는 기준값을 확인하지 못했습니다.";
+        await store.append({
+          type: "evidence.saved", payload: { nodeId: node.nodeId, artifactId, summary },
+        }, plan.graph.revision);
+        if (!before.expected) throw new RalphError(summary, "playbook_evidence_missing", 10);
+        return {
+          nodeId: node.nodeId, generation: node.generation, inputDigest: workspace.inputDigest,
+          outcome: "completed", artifactIds: [artifactId], evidenceIds: [artifactId], summary,
+        };
+      }
+      if (node.nodeId === CONVENTION_NODE && plan.conventions?.independent) {
+        const current = await store.state();
+        const integrated = plan.graph.nodes.find((entry) => entry.kind === "integrate");
+        const parent = integrated && current.nodes[integrated.nodeId]?.result;
+        if (!parent?.workspace) throw new RalphError("Convention review needs integrated files", "invalid_graph", 4);
+        const conventions = plan.conventions;
+        const { routes, hardPin } = routesFor(plan.config, plan.contract, "critic");
+        const reviews = plan.config.benchmarkRouting === "todo"
+          ? todoCrossReviewRoutes(plan.config, implementedRoutes(plan.graph, current))
+          : routes;
+        const diff = await git(parent.workspace, ["diff", plan.baseHead, "HEAD", "--"]);
+        const prompt = [
+          "Review the integrated diff for repository coding conventions. Check only material inconsistencies introduced by the diff.",
+          'Return {"findings":[{"path":"changed file","rulePath":"supplied rule or example file","detail":"specific observation with a relevant line"}]}. Use an empty list if none. Report observed issues only.',
+          conventionGuidance(conventions), diff,
+        ].join("\n");
+        const response = await gateway.invoke(reviews, {
+          runId: plan.runId, nodeId: node.nodeId, generation: node.generation,
+          role: "critic", projectRoot: parent.workspace, writePaths: [], prompt,
+        }, signal, (text) => parseConventionReview(text, conventions), hardPin);
+        const findings = parseConventionReview(response.result.text, conventions);
+        const blocked = findings.some((finding) =>
+          conventions.sources.some((source) => source.kind === "document" && source.path === finding.rulePath));
+        const summary = findings.length
+          ? findings.map((finding) => finding.path + " · " + finding.rulePath + " · " + finding.detail).join("\n")
+          : "변경한 코드에서 적용 가능한 규칙 위반을 발견하지 않았습니다.";
+        const artifactId = await store.putArtifact({ findings, sources: conventions.sources.map((source) => source.path) });
+        await store.append({
+          type: "evidence.saved", payload: { nodeId: node.nodeId, artifactId, summary },
+        }, plan.graph.revision);
+        return {
+          nodeId: node.nodeId, generation: node.generation,
+          inputDigest: digest({ input: parent.inputDigest, head: parent.outputHead, conventions }),
+          outcome: blocked ? "failed" : "completed", artifactIds: [artifactId], evidenceIds: [artifactId], summary,
+        };
+      }
       if (node.kind === "read") {
         let summary: string;
         const inputs = plan.research ? await dependencies(node, plan) : [];
@@ -448,6 +510,13 @@ export async function startRun(
           baseHead: plan.baseHead,
         },
       );
+      const playbookProof = await comparePlaybookProof(store, plan.contract, result);
+      if (playbookProof) result.summary += "\n" + playbookProof;
+      if (result.ok && plan.config.benchmarkRouting === "todo") {
+        const browser = await verifyTodoBrowser(store, workspace, await gitHead(workspace), signal);
+        result.ok = browser.ok;
+        result.summary += "\n" + browser.summary;
+      }
       const diff = await git(workspace, [
         "diff",
         plan.baseHead,
@@ -471,36 +540,36 @@ export async function startRun(
         ? { ...plan.contract, constraints: [...plan.contract.constraints, ...directions] }
         : plan.contract;
       const { assessment, evaluation } = await (async () => {
+        const readAssessment = await assessmentReader(plan.contract.taskType, plan.contract.playbook);
         const { routes, hardPin } = routesFor(plan.config, plan.contract, "critic");
+        const reviewRoutes = plan.config.benchmarkRouting === "todo"
+          ? todoCrossReviewRoutes(plan.config, implementedRoutes(plan.graph, current))
+          : routes;
         const review = await gateway.invoke(
-          routes,
+          reviewRoutes,
           {
             runId: plan.runId,
             nodeId: node.nodeId,
             generation: node.generation,
             role: "critic",
             projectRoot: workspace,
-            prompt: await criticPrompt(reviewContract, "post", {
+            prompt: (await criticPrompt(reviewContract, "post", {
               head: await gitHead(workspace),
               status: await gitStatus(workspace),
               diff,
               verifier: result.summary,
               scope,
-            }),
+            })) + "\n" + conventionGuidance(plan.conventions?.independent ? undefined : plan.conventions),
           },
           signal,
-          (text) => {
-            if (!validateAssessment(parseJsonObject(text)))
-              throw new Error("Invalid final assessment");
-          },
+          readAssessment,
           hardPin,
         );
-        const assessment = parseJsonObject(review.result.text);
-        if (!validateAssessment(assessment))
-          throw new Error("Invalid assessment");
+        const assessment = readAssessment(review.result.text);
         const evaluation = await evaluateAssessment(plan.contract.taskType, assessment, {
           workerOk: true,
           verifierOk: result.ok,
+          playbook: plan.contract.playbook,
         });
         return { assessment, evaluation };
       })().catch((error) => {

@@ -31,6 +31,7 @@ export interface ExecutionPlan {
   planOnly?: true;
   preparedAnswer?: PreparedAnswer;
   research?: true;
+  conventions?: import("../conventions.js").ConventionPlan;
   originRunId?: string;
   approvedHash?: string;
   approvedAt?: string;

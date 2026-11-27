@@ -20,6 +20,7 @@ import type { ExecutionPlan } from "../interaction/approval.js";
 import type { RunStore } from "../storage/run-store.js";
 import { parseJsonObject, RalphError, redact } from "../util.js";
 import { checkGenerationBudget } from "./direction.js";
+import { CONVENTION_NODE } from "../playbooks.js";
 
 type Decision = {
   action: "repair" | "dependency" | "pause";
@@ -43,6 +44,7 @@ const requiresInspection = new Set([
   "invalid_transition",
   "git_failure",
   "authentication",
+  "playbook_evidence_missing",
 ]);
 const transient = new Set(["EAGAIN", "EMFILE", "ENFILE"]);
 
@@ -75,7 +77,7 @@ function finalRepair(plan: ExecutionPlan, instruction: string): GraphRevision {
   const graph = plan.graph;
   const original = graph.nodes.filter(
     (node) =>
-      ["worker", "read"].includes(node.kind) && node.nodeId !== "repair",
+      ["worker", "read"].includes(node.kind) && node.nodeId !== "repair" && node.nodeId !== CONVENTION_NODE,
   );
   const worker = original.find((node) => node.kind === "worker")!;
   const repair: NodeSpec = {
@@ -90,11 +92,12 @@ function finalRepair(plan: ExecutionPlan, instruction: string): GraphRevision {
   };
   const integration = graph.nodes.find((node) => node.kind === "integrate")!;
   const validation = graph.nodes.find((node) => node.kind === "validate")!;
+  const conventions = graph.nodes.find((node) => node.nodeId === CONVENTION_NODE);
   const originalIds = new Set(original.map((node) => node.nodeId));
   return {
     ...graph,
     reason: "repair",
-    nodes: [...original, repair, integration, validation],
+    nodes: [...original, repair, integration, ...(conventions ? [conventions] : []), validation],
     edges: [
       ...graph.edges.filter(
         (edge) => originalIds.has(edge.from) && originalIds.has(edge.to),
@@ -106,6 +109,7 @@ function finalRepair(plan: ExecutionPlan, instruction: string): GraphRevision {
       })),
       { from: "repair", to: integration.nodeId, kind: "artifact" },
       { from: integration.nodeId, to: validation.nodeId, kind: "artifact" },
+      ...(conventions ? graph.edges.filter((edge) => edge.to === CONVENTION_NODE || edge.from === CONVENTION_NODE) : []),
     ],
   };
 }

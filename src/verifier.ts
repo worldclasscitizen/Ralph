@@ -63,6 +63,10 @@ async function executeCommands(
   return rows;
 }
 
+export async function runProofCommand(root: string, command: string, signal: AbortSignal) {
+  return (await executeCommands(root, [command], true, signal))[0]!;
+}
+
 function pathPatternMatches(path: string, pattern: string): boolean {
   const normalized = pattern.replaceAll("\\", "/").replace(/^\.\//, "");
   const escaped = normalized

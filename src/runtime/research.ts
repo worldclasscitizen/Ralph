@@ -3,6 +3,7 @@ import { routesFor } from "../gateway/routing.js";
 import type { NodeResult, NodeSpec } from "../graph/schema.js";
 import type { ExecutionPlan } from "../interaction/approval.js";
 import type { RunStore } from "../storage/run-store.js";
+import { PLAYBOOKS } from "../playbooks.js";
 import { parseJsonObject, RalphError, redact } from "../util.js";
 import { continueWithComputerUse, readComputerUseCheckpoint } from "./computer-use.js";
 
@@ -59,7 +60,7 @@ ${JSON.stringify({ userRequest, goal: node.goal, context: plan.context.sources }
     readPaths: node.readPaths,
     writePaths: [],
     excludePaths: plan.contract.exclude,
-    prompt,
+    prompt: plan.contract.playbook ? PLAYBOOKS[plan.contract.playbook] + "\n" + prompt : prompt,
   }, signal, (text) => parseResult(text, synthesis), hardPin);
   const result = parseResult(outcome.result.text, synthesis);
   await store.append({

@@ -11,6 +11,7 @@ import { GraphSchema } from "./graph/schema.js";
 import type { GraphEnvelope } from "./graph/compiler.js";
 import { ContractReviewSchema, RequestDraftSchema } from "./interaction/request-planning.js";
 import type { ContextSnapshot } from "./context/snapshot.js";
+import { PLAYBOOKS } from "./playbooks.js";
 
 const CANONICAL_STATE = `현재 저장소 파일, Git HEAD·diff, 결정적 검증 결과가 세션 기억보다 우선합니다.
 프로젝트 절대 경로 밖을 수정하지 마세요. Git commit·push·배포와 Ralph 내부 상태 변경을 하지 마세요.
@@ -35,6 +36,9 @@ const CONTRACT_INSTRUCTIONS = `
 사용자가 시간 부족, 가벼운 모델, 빠른 실행을 언급하면 executionProfile은 fast입니다.
 최고 품질을 명시하면 quality, 비용 절약을 명시하면 budget, 그 외에는 balanced입니다.
 검증 명령은 비대화형이며 실제 프로젝트에서 실행 가능한 것만 제안하세요.
+작업 목적과 완료 증거를 기준으로 playbook ID를 고르세요. 추가 절차의 증거는 acceptanceCriteria에 적으세요. 별도 코드 일관성 검토를 요청했다면 conventionReview를 true로 쓰세요.
+버그 재현·성능 측정 명령이 확인되면 verifierCommands와 playbookProof.command에 같은 명령을 넣으세요. bugfix에는 실제 실패를 구분하는 failureMarker가 필요합니다. performance는 RALPH_METRIC=<공통 단위의 숫자>를 출력하고 개선 방향 lower 또는 higher를 지정하세요. 명령이나 관측 결과를 꾸며내지 마세요.
+${JSON.stringify(PLAYBOOKS)}
 요청하지 않은 외부 서비스 변경, 배포, push를 범위에 넣지 마세요.
 계약의 목표 필드는 goal입니다. id, approvedHash, approvedAt은 생략하세요.
 Worker와 간선은 다음 그래프 계획 단계가 작성합니다. 이 계약에 workers, integration, finalValidation 또는 projectRoot 필드를 추가하지 마세요.
@@ -108,6 +112,7 @@ Runtime semantics (all are mandatory):
 - requiredCapabilities must be a subset of the available capability IDs below. Use [] when that list is empty; do not invent skill labels.
 - writePaths contain only each worker's approved file scope. Integrate and validate nodes use []; the runtime merges and verifies their input artifacts without model writes.
 - readPaths and writePaths stay within the allowed paths. Preserve explicit independent-worker requirements from the contract; unrelated workers must not depend on each other.
+- Do not create ralph-playbook-baseline or ralph-convention-review; the runtime supplies these if required.
 - Every node has explicit acceptanceCriteria and budget.maxIterations from 1 to 6. Read source files only if needed; do not modify files during planning.
 Run ID: ${runId}
 Allowed read paths: ${JSON.stringify(envelope.readPaths)}
@@ -125,6 +130,7 @@ export async function criticPrompt(
   phase: "pre" | "post" | "adjudication",
   evidence: {
     head: string; status: string; diff: string; verifier?: string;
+    todoBenchmark?: boolean;
     execution?: { exitCode: number; connectionId: string; modelId: string };
     scope?: {
       stage: "worker" | "integration";
@@ -135,7 +141,7 @@ export async function criticPrompt(
     };
   },
 ): Promise<string> {
-  const rubric = await loadRubric(contract.taskType);
+  const rubric = await loadRubric(contract.taskType, evidence.scope?.stage === "integration" ? contract.playbook : undefined);
   if (evidence.scope) {
     // Interpret the existing criterion at the approved component boundary. Keep
     // its ID, weight and scoring anchors; unrelated infrastructure is not a requirement.
@@ -144,6 +150,11 @@ export async function criticPrompt(
         ? { ...criterion, guidance: "승인된 구성요소의 실제 경계(공개 모듈 함수, API, 서비스 등)를 실행하는 검증 증거를 평가합니다. 계약에 없는 HTTP route나 별도 서비스를 요구하지 마세요. 최종 통합 단계에서는 합쳐진 결과에 전체 승인 검증을 적용한 증거도 확인하세요." }
         : criterion,
     );
+  }
+  if (evidence.todoBenchmark && evidence.scope?.stage === "worker" && contract.taskType === "frontend_visual") {
+    rubric.task.criteria = rubric.task.criteria.map((criterion) => criterion.id === "capture_manifest"
+      ? { ...criterion, guidance: "이 부분 작업에서 재현 진입점, viewport 설계, 실제 저장소 공개 인터페이스 연결을 확인하세요. 브라우저 캡처와 상호작용 검사 결과는 합쳐진 결과에서 실행합니다. 이 부분 작업의 캡처 유무를 채점하지 마세요." }
+      : criterion);
   }
   return `당신은 독립적인 Ralph Critic입니다. ${phase} 평가를 수행하세요.
 ${CANONICAL_STATE}
@@ -154,6 +165,7 @@ ${evidence.scope?.stage === "worker"
       ? "평가 범위는 최종 통합 결과와 전체 승인 계약입니다. 아래 완료 Worker 기록과 의존 증거, 합쳐진 Git diff, 전체 검증 결과를 함께 확인하세요. 개별 Worker의 통과만으로 전체 요구사항 충족을 추정하지 마세요."
       : ""}
 ${evidence.scope ? `런타임 평가 범위와 실행 증거: ${JSON.stringify(evidence.scope)}` : ""}
+${evidence.todoBenchmark && evidence.scope?.stage === "worker" ? "Todo 벤치마크는 격리된 작업을 통합한 뒤 실제 브라우저에서 검증합니다. 형제 노드의 초기 스텁이나 전체 앱 브라우저 증거 부재를 이 부분 작업의 감점이나 실패로 기록하지 마세요. 승인된 부분 작업의 코드·완료 조건·실행 가능한 검증 증거를 평가하세요." : ""}
 ${evidence.execution ? `런타임이 확인한 Worker 호출 종료 결과: ${JSON.stringify(evidence.execution)}` : ""}
 
 임의 총점이나 최종 verdict를 만들지 마세요. 아래 criterion마다 level과 구체적인 증거만 반환하세요.

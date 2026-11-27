@@ -12,13 +12,15 @@ import type { RunStore } from "../storage/run-store.js";
 import type { WorkspaceManager } from "../workspace/manager.js";
 import { runVerifier } from "../verifier.js";
 import { criticPrompt, workerPrompt, metaPrompt } from "../prompts.js";
+import { todoCrossReviewRoutes } from "../gateway/benchmark-routing.js";
+import { conventionGuidance } from "../conventions.js";
 import {
   evaluateAssessment,
-  validateAssessment,
+  assessmentReader,
   needsBoundaryAdjudication,
 } from "../evaluator.js";
 import { classifyRisk } from "../policy.js";
-import { parseJsonObject, RalphError, redact } from "../util.js";
+import { RalphError, redact } from "../util.js";
 import type { CriticAssessment, TaskContract } from "../types.js";
 
 export function workerContract(parent: TaskContract, node: NodeSpec, root: string): TaskContract {
@@ -151,6 +153,7 @@ export async function runRalphLoop(context: {
       },
       plan.graph.revision,
     );
+    const conventions = conventionGuidance(plan.conventions);
     const outcome = await gateway.invoke(
       routing.routes,
       {
@@ -162,7 +165,7 @@ export async function runRalphLoop(context: {
         projectRoot: input.root,
         prompt: workerPrompt(
           contract,
-          `Task-specific acceptance: ${JSON.stringify(node.acceptanceCriteria)}${context.repairPaths ? `\nAllowed repair files: ${JSON.stringify(context.repairPaths)}` : ""}\nPrevious verified observations:\n${memory}`,
+          `Task-specific acceptance: ${JSON.stringify(node.acceptanceCriteria)}${context.repairPaths ? `\nAllowed repair files: ${JSON.stringify(context.repairPaths)}` : ""}\n${conventions}\nPrevious verified observations:\n${memory}`,
           await gitHead(input.root),
         ),
         compactPrompt: workerPrompt(
@@ -222,11 +225,12 @@ export async function runRalphLoop(context: {
       connectionId: outcome.route.connectionId,
       modelId: outcome.result.rawModelId ?? outcome.route.modelId,
     };
-    const independent = critic.routes.filter(
-      (r) => r.provider !== outcome.route.provider,
-    );
+    const benchmark = plan.config.benchmarkRouting === "todo";
+    const independent = benchmark ? todoCrossReviewRoutes(plan.config, [outcome.route])
+      : critic.routes.filter((r) => r.provider !== outcome.route.provider);
+    const readAssessment = await assessmentReader(contract.taskType);
     const review = await gateway.invoke(
-      independent.length && !critic.hardPin ? independent : critic.routes,
+      benchmark || (independent.length && !critic.hardPin) ? independent : critic.routes,
       {
         runId: plan.runId,
         generation: node.generation,
@@ -234,20 +238,21 @@ export async function runRalphLoop(context: {
         nodeId: node.nodeId,
         role: "critic",
         projectRoot: input.root,
-        prompt: await criticPrompt(contract, "post", {
+        prompt: (await criticPrompt(contract, "post", {
           head: await gitHead(input.root),
           status: await gitStatus(input.root),
           diff,
           verifier: verifier.summary,
           scope,
           execution,
-        }),
+          todoBenchmark: benchmark,
+        })) + "\n" + conventions,
       },
       signal,
-      (text) => parseAssessment(text),
+      (text) => readAssessment(text),
       critic.hardPin,
     );
-    let assessment = parseAssessment(review.result.text);
+    let assessment = readAssessment(review.result.text);
     let evaluation = await evaluateAssessment(contract.taskType, assessment, {
       workerOk: true,
       verifierOk: verifier.ok,
@@ -255,7 +260,7 @@ export async function runRalphLoop(context: {
     if (needsBoundaryAdjudication(evaluation)) {
       const r = routesFor(plan.config, contract, "adjudicator");
       const answer = await gateway.invoke(
-        r.routes,
+        benchmark ? independent : r.routes,
         {
           runId: plan.runId,
           generation: node.generation,
@@ -270,13 +275,14 @@ export async function runRalphLoop(context: {
             verifier: verifier.summary,
             scope,
             execution,
+            todoBenchmark: benchmark,
           }),
         },
         signal,
-        (text) => parseAssessment(text),
+        (text) => readAssessment(text),
         r.hardPin,
       );
-      assessment = parseAssessment(answer.result.text);
+      assessment = readAssessment(answer.result.text);
       evaluation = await evaluateAssessment(contract.taskType, assessment, {
         workerOk: true,
         verifierOk: verifier.ok,
@@ -386,10 +392,4 @@ export async function runRalphLoop(context: {
       summary: "Logical node iteration budget exhausted",
     }
   );
-}
-
-function parseAssessment(text: string): CriticAssessment {
-  const value = parseJsonObject(text);
-  if (!validateAssessment(value)) throw new Error("Invalid critic assessment");
-  return value;
 }

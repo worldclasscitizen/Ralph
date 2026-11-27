@@ -327,6 +327,7 @@ const UsageSchema = Type.Object(
       "inputTokens",
       "outputTokens",
       "cachedTokens",
+      "cacheWriteTokens",
       "reasoningTokens",
       "totalTokens",
       "estimatedCostUsd",

@@ -246,6 +246,13 @@ export class CodexBuiltinAdapter extends CliAdapter {
       request.role === "worker" || request.role === "metaPrompter";
     const common = [
       ...codexWorkspaceConfig(request.projectRoot),
+      ...(request.benchmarkProfile === "todo" ? [
+        "--ignore-user-config",
+        "--disable", "apps",
+        "--disable", "plugins",
+        "--disable", "browser_use",
+        "--disable", "computer_use",
+      ] : []),
       "--model",
       request.model.modelId,
       "-c",
@@ -440,11 +447,14 @@ export class ClaudeBuiltinAdapter extends CliAdapter {
         ...(rawUsage
           ? {
               usage: {
-                inputTokens: rawUsage.input_tokens,
+                inputTokens: rawUsage.input_tokens === undefined ? undefined :
+                  rawUsage.input_tokens + (rawUsage.cache_read_input_tokens ?? 0) + (rawUsage.cache_creation_input_tokens ?? 0),
                 outputTokens: rawUsage.output_tokens,
-                cachedTokens: rawUsage.cache_read_input_tokens,
+                cachedTokens: rawUsage.cache_read_input_tokens ?? 0,
+                cacheWriteTokens: rawUsage.cache_creation_input_tokens ?? 0,
                 totalTokens:
-                  (rawUsage.input_tokens ?? 0) + (rawUsage.output_tokens ?? 0),
+                  (rawUsage.input_tokens ?? 0) + (rawUsage.output_tokens ?? 0) +
+                  (rawUsage.cache_read_input_tokens ?? 0) + (rawUsage.cache_creation_input_tokens ?? 0),
               },
             }
           : {}),

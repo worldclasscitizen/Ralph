@@ -4,6 +4,7 @@ import { RISK_TIERS, TASK_TYPES } from "./types.js";
 import { RalphError, sha256 } from "./util.js";
 import { Type, type Static } from "@sinclair/typebox";
 import Ajv from "ajv";
+import { isPlaybook, PLAYBOOKS } from "./playbooks.js";
 
 export const RiskAssessmentFields = {
   riskTier: Type.Union(RISK_TIERS.map((tier) => Type.Literal(tier))),
@@ -13,6 +14,13 @@ export const RiskAssessmentFields = {
 export const TaskContractDraftSchema = Type.Object(
   {
     taskType: Type.Union(TASK_TYPES.map((value) => Type.Literal(value))),
+    playbook: Type.Optional(Type.Union(Object.keys(PLAYBOOKS).map((key) => Type.Literal(key)))),
+    conventionReview: Type.Optional(Type.Literal(true)),
+    playbookProof: Type.Optional(Type.Object({
+      command: Type.String({ minLength: 1, maxLength: 2000 }),
+      failureMarker: Type.Optional(Type.String({ minLength: 1, maxLength: 400 })),
+      direction: Type.Optional(Type.Union([Type.Literal("lower"), Type.Literal("higher")])),
+    }, { additionalProperties: false })),
     goal: Type.String({
       minLength: 1,
       description:
@@ -124,6 +132,8 @@ export function validateContract(
     ? (row.executionProfile as ExecutionProfile)
     : "balanced";
   const contract: TaskContract = {
+    ...(isPlaybook(row.playbook) ? { playbook: row.playbook, playbookVersion: 1 as const } : {}),
+    ...(row.conventionReview === true ? { conventionReview: true as const } : {}),
     id: typeof row.id === "string" && row.id ? row.id : randomUUID(),
     taskType: row.taskType as TaskType,
     goal: row.goal.trim(),
@@ -147,6 +157,15 @@ export function validateContract(
   };
   if (!contract.acceptanceCriteria.length)
     throw new RalphError("최소 하나의 완료 기준이 필요합니다.", "schema_error");
+  const proof = row.playbookProof as TaskContract["playbookProof"];
+  if (proof !== undefined) {
+    if (!proof || typeof proof.command !== "string" || !contract.verifierCommands.includes(proof.command) ||
+        (contract.playbook === "bugfix" ? typeof proof.failureMarker !== "string" || !proof.failureMarker.trim()
+          : contract.playbook === "performance" ? !["lower", "higher"].includes(proof.direction ?? "") : true))
+      throw new RalphError("Playbook proof must match an approved command and completion rule", "schema_error", 4);
+    contract.playbookProof = { command: proof.command,
+      ...(contract.playbook === "bugfix" ? { failureMarker: proof.failureMarker } : { direction: proof.direction }) };
+  }
   return contract;
 }
 

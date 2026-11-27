@@ -22,6 +22,10 @@ export type AgentRole =
   | "adjudicator";
 
 export interface TaskContract {
+  playbook?: import("./playbooks.js").PlaybookId;
+  playbookVersion?: 1;
+  playbookProof?: import("./playbooks.js").PlaybookProof;
+  conventionReview?: true;
   id: string;
   taskType: TaskType;
   goal: string;
@@ -70,6 +74,8 @@ export interface ModelDescriptor {
 }
 
 export interface AgentRequest {
+  responseFormat?: "json";
+  benchmarkProfile?: "todo";
   compactPrompt?: string;
   generation?: number;
   iteration?: number;
@@ -90,6 +96,7 @@ export interface AgentUsage {
   inputTokens?: number;
   outputTokens?: number;
   cachedTokens?: number;
+  cacheWriteTokens?: number;
   reasoningTokens?: number;
   totalTokens?: number;
   estimatedCostUsd?: number;
@@ -318,6 +325,7 @@ export interface EvidencePacket {
 }
 
 export interface ProjectConfig {
+  benchmarkRouting?: "todo";
   operationalMeasurements?: import("./gateway/measurements.js").OperationalMeasurement[];
   schemaVersion: 1;
   projectRoot: string;
@@ -330,6 +338,7 @@ export interface ProjectConfig {
   verifierCommands: string[];
   verification?: {
     frozenInvariants: string[];
+    conventions?: "auto" | "inline" | "off";
     coverageBaseline?: {
       lines?: number;
       branches?: number;
