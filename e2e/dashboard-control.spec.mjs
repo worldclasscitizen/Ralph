@@ -1,6 +1,9 @@
 import { expect, test } from "@playwright/test";
 import { access, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { fileURLToPath } from "node:url";
 import { startRun, storeFor } from "../dist/runtime/supervisor.js";
 import { startDashboard } from "../dist/dashboard.js";
 import { git } from "../dist/workspace/manager.js";
@@ -211,12 +214,14 @@ test("stop and resume from the browser retain the same run and completed work", 
           ),
         )
         .toBe(true);
-      await page.getByRole("button", { name: "실행 메뉴" }).click();
-      await page.getByRole("button", { name: "안전하게 중지" }).click();
+      await page.getByRole("button", { name: "일시 정지", exact: true }).click();
       expect(await execution).toMatchObject({
         status: "paused",
         runId: run.runId,
+        pauseSource: "dashboard",
       });
+      await expect(node(page, "right")).toHaveAttribute("data-tone", "paused");
+      await expect(page.getByText("대시보드에서 요청", { exact: true })).toBeVisible();
       expect(await git(root, ["rev-parse", "HEAD"])).toBe(run.baseHead);
       expect(await git(root, ["worktree", "list", "--porcelain"])).toContain(
         "workspaces",
@@ -224,7 +229,7 @@ test("stop and resume from the browser retain the same run and completed work", 
 
       await writeFile(checkpoint, "continue");
       await page
-        .getByRole("button", { name: "다시 실행", exact: true })
+        .getByRole("button", { name: "이어서 실행", exact: true })
         .click();
       await expect(page.locator(".live-state")).toHaveText("완료");
       const events = await (await storeFor(root, run.runId)).readAfter();
@@ -239,9 +244,50 @@ test("stop and resume from the browser retain the same run and completed work", 
       expect((await readFile(join(root, "right.txt"), "utf8")).trim()).toBe(
         "ok",
       );
+
       expect(
         await git(root, ["rev-list", "--count", `${run.baseHead}..HEAD`]),
       ).toBe("1");
     },
   );
+});
+
+test("a chat pause appears in the same dashboard and deletion removes the original run", async ({ page }) => {
+  await withDashboard(page, { holdRight: true }, async ({ root, checkpoint, plan, start }) => {
+    const run = await plan("Delete this session");
+    const store = await storeFor(root, run.runId);
+    const execution = start(run);
+    await expect(node(page, "work")).toHaveAttribute("data-tone", "done");
+    await expect.poll(() => access(checkpoint + ".started").then(() => true, () => false)).toBe(true);
+    const more = page.getByRole("button", { name: "Delete this session 더보기" });
+    await more.click();
+    await expect(page.getByRole("button", { name: "세션 삭제", exact: true })).toBeDisabled();
+    await page.keyboard.press("Escape");
+    await promisify(execFile)(process.execPath, [
+      fileURLToPath(new URL("../dist/cli.js", import.meta.url)),
+      "pause", "--project", root, run.runId, "--from-chat",
+    ]);
+    expect(await execution).toMatchObject({ status: "paused", pauseSource: "chat" });
+    await expect(page.getByText("AI 채팅에서 요청", { exact: true })).toBeVisible();
+    await expect(node(page, "work")).toHaveAttribute("data-tone", "done");
+    await writeFile(join(root, "my-notes.txt"), "outside the Ralph run\n");
+    await more.click();
+    await page.getByRole("button", { name: "세션 삭제", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "세션을 삭제할까요?" });
+    await expect(dialog.getByRole("button", { name: "취소" })).toBeFocused();
+    await dialog.getByRole("button", { name: "취소" }).click();
+    await expect(dialog).toBeHidden();
+    await access(store.directory);
+    await more.click();
+    await page.getByRole("button", { name: "세션 삭제", exact: true }).click();
+    await dialog.getByRole("button", { name: "세션 삭제", exact: true }).click();
+    const receipt = page.getByRole("region", { name: "Ralph 세션을 삭제했어요" });
+    await expect(receipt).toContainText("삭제됨");
+    await expect(receipt).toContainText("공급자 확인 필요");
+    await expect(access(store.directory)).rejects.toMatchObject({ code: "ENOENT" });
+    expect(await git(root, ["worktree", "list", "--porcelain"])).not.toContain("workspaces");
+    expect(await readFile(join(root, "my-notes.txt"), "utf8")).toBe("outside the Ralph run\n");
+    await page.reload();
+    await expect(more).toHaveCount(0);
+  });
 });

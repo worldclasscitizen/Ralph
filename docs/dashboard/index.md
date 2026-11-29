@@ -22,12 +22,17 @@ During a run, select a worker and use **방향 변경** to adjust its instructio
 
 In the run menu, **취소하고 변경 되돌리기** stops a run before delivery and removes its isolated worktrees and checkpoint refs while keeping the execution history. **안전하게 중지** keeps partial work for resumption. Discard applies to Ralph's local Git workspaces. External effects depend on what the project and provider executed.
 
+**일시 정지** stops dispatch and asks active work to stop. A connected AI host can issue `ralph pause RUN_ID --from-chat` for the same run. **이어서 실행** starts the remaining work from saved results. A run that ends unsuccessfully is marked **실패**. **완료** requires every required node and the final verification to succeed.
+
+Open a session's sidebar menu and select **세션 삭제** to remove its original records and temporary workspace. The receipt reports which connected AI histories Ralph could delete by their saved IDs. Host app conversations and provider-managed records may require a separate action in the provider's app.
+
 ## HTTP v2
 
 | Method and path | Response |
 |---|---|
 | GET /api/v2/runs?offset=0&limit=30 | Paginated runs, total and project name |
 | GET /api/v2/runs/:id | Projection with last applied seq |
+| DELETE /api/v2/runs/:id | Removes one stopped session and reports per-connection history deletion |
 | GET /api/v2/runs/:id?revision=1 | Historical projection |
 | GET /api/v2/runs/:id/graph?revision=1 | Graph revision |
 | GET /api/v2/runs/:id/nodes/:nodeId?revision=1 | Node generation and events |
@@ -41,9 +46,9 @@ In the run menu, **취소하고 변경 되돌리기** stops a run before deliver
 
 SSE uses `event: ralph` and sequence numbers as IDs. `Last-Event-ID` overrides the query cursor. The client first loads a snapshot, then opens the stream from its seq, so reconnects can recover intervening events. Slow streams close when the transport buffer fills; clients reconnect by cursor. Usage projections deduplicate attempt IDs.
 
-Commands include `commandId`, `expectedRevision`, and a type (`stop`, `cancel`, `resume`, `approve_final`, `note`, `steer`, `discard`). A `steer` command also includes `nodeId` and `instruction`. Reusing an ID with a different payload returns conflict; the same payload is idempotent. A stale new command returns 409. Commands are submitted as durable files; only the owning supervisor applies execution-state changes. Initial plan approval and clarification currently use the CLI/library, not this HTTP command set.
+Commands include `commandId`, `expectedRevision`, and a type (`pause`, `stop`, `cancel`, `resume`, `approve_final`, `note`, `steer`, `discard`). The optional `source` on `pause` is `dashboard`, `cli`, or `chat`. A `steer` command also includes `nodeId` and `instruction`. Reusing an ID with a different payload returns conflict; the same payload is idempotent. A stale new command returns 409. Commands are submitted as durable files; only the owning supervisor applies execution-state changes. Initial plan approval and clarification currently use the CLI/library, not this HTTP command set.
 
-POST requires `X-Ralph-Token` from the same-origin session endpoint. Both legacy and v2 handlers check Origin; the server rejects non-loopback Host values. Artifacts are addressed by validated IDs, never arbitrary filesystem paths. Logs are local and may contain project-specific evidence; a control token is not multi-user authentication.
+POST and DELETE require `X-Ralph-Token` from the same-origin session endpoint. Both legacy and v2 handlers check Origin; the server rejects non-loopback Host values. Artifacts are addressed by validated IDs, never arbitrary filesystem paths. Logs are local and may contain project-specific evidence; a control token is not multi-user authentication.
 
 ## Verification
 

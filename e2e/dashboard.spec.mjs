@@ -273,7 +273,7 @@ test("new sessions stay separate while an earlier completed graph is reopened", 
   );
   await page.goto("/");
   const ended = page.getByRole("region", { name: "종료됨" });
-  const older = ended.getByRole("button", { name: /Build a verified artifact/ });
+  const older = ended.locator(".run-item").filter({ hasText: "Build a verified artifact" });
   await expect(older).toHaveAttribute("aria-current", "true");
   includeNew = true;
   await expect(page.getByRole("region", { name: "실행 중" })).toContainText("New work");
@@ -281,7 +281,7 @@ test("new sessions stay separate while an earlier completed graph is reopened", 
   await expect(older).toHaveAttribute("aria-current", "true");
 
   await page.reload();
-  await expect(page.getByRole("region", { name: "실행 중" }).getByRole("button")).toHaveAttribute("aria-current", "true");
+  await expect(page.getByRole("region", { name: "실행 중" }).locator(".run-item")).toHaveAttribute("aria-current", "true");
   await older.click();
   await expect(page.locator(".react-flow__node [data-tone=done]")).toHaveCount(4);
   await page.getByRole("button", { name: "Inspect work", exact: true }).click();

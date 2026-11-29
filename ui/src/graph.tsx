@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import {
   Background,
   BackgroundVariant,
@@ -25,6 +26,7 @@ import {
   nodeTitle,
   statusLabel,
   statusTone,
+  visibleNodeStatus,
   TaskIcon,
   type Row,
 } from "./presentation";
@@ -271,6 +273,7 @@ export function RunGraph({
   inspected,
   onInspect,
   onClose,
+  statusNotice,
 }: {
   graph?: Row;
   run?: Row;
@@ -278,6 +281,7 @@ export function RunGraph({
   inspected: string;
   onInspect: (id: string) => void;
   onClose: () => void;
+  statusNotice?: ReactNode;
 }) {
   const t = useText();
   const [layout, setLayout] = useState<{
@@ -379,6 +383,7 @@ export function RunGraph({
         data: {
           ...task.data,
           ...run?.nodes?.[task.id],
+          status: visibleNodeStatus(run?.nodes?.[task.id]?.status ?? task.data.status, run?.status),
           easyTitle: explain("title", task.data.goal as string | undefined),
           inspected: inspected === task.id,
           onInspect,
@@ -389,14 +394,14 @@ export function RunGraph({
   const edges = useMemo(
     () =>
       (displayedGraph?.edges ?? []).map((edge: Row) => {
-        const from = statusTone(run?.nodes?.[edge.from]?.status);
-        const to = statusTone(run?.nodes?.[edge.to]?.status);
+        const from = statusTone(visibleNodeStatus(run?.nodes?.[edge.from]?.status, run?.status));
+        const to = statusTone(visibleNodeStatus(run?.nodes?.[edge.to]?.status, run?.status));
         return {
           id: `${displayedGraph?.runId}:${edge.from}:${edge.kind}:${edge.to}`,
           source: edge.from,
           target: edge.to,
           type: "dependency",
-          data: { tone: to, live: from === "done" && to === "active" },
+          data: { tone: to, live: run?.status === "running" && from === "done" && to === "active" },
         };
       }),
     [displayedGraph, run],
@@ -455,6 +460,7 @@ export function RunGraph({
           <div className="empty">{t("현재 작업 중이 아닙니다", "No work in progress")}</div>
         </>
       )}
+      {statusNotice}
     </div>
   );
 }

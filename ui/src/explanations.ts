@@ -18,8 +18,10 @@ function key(kind: ExplanationKind, text: string) {
 }
 
 export function useExplanations(runId: string, project: string, enabled: boolean, candidates: Candidate[]): Explain {
-  const answers = useRef(new Map<string, string | null>());
-  const inFlight = useRef(new Set<string>());
+  const cache = useRef<{ scope: string; answers: Map<string, string | null>; inFlight: Set<string> }>(null);
+  const scope = JSON.stringify([project, runId]);
+  if (cache.current?.scope !== scope) cache.current = { scope, answers: new Map(), inFlight: new Set() };
+  const { answers, inFlight } = cache.current;
   const [refresh, setRefresh] = useState(0);
   const items = new Map<string, ExplanationItem>();
   for (const candidate of candidates) {
@@ -34,7 +36,7 @@ export function useExplanations(runId: string, project: string, enabled: boolean
     async function load() {
       const pending = (JSON.parse(signature) as ExplanationItem[]).filter(({ kind, text }) => {
         const id = key(kind, text);
-        return !answers.current.has(id) && !inFlight.current.has(id);
+        return !answers.has(id) && !inFlight.has(id);
       });
       if (!pending.length) return;
       try {
@@ -42,35 +44,35 @@ export function useExplanations(runId: string, project: string, enabled: boolean
         for (let offset = 0; offset < pending.length && !cancelled; offset += explanationBatchSize) {
           const batch = pending.slice(offset, offset + explanationBatchSize).filter(({ kind, text }) => {
             const id = key(kind, text);
-            return !answers.current.has(id) && !inFlight.current.has(id);
+            return !answers.has(id) && !inFlight.has(id);
           });
           if (!batch.length) continue;
           const keys = batch.map(({ kind, text }) => key(kind, text));
-          keys.forEach((id) => inFlight.current.add(id));
+          keys.forEach((id) => inFlight.add(id));
           try {
             const response = await fetch(apiPath(`runs/${encodeURIComponent(runId)}/explanations`, project), {
               method: "POST",
               headers: { "Content-Type": "application/json", "x-ralph-token": controlToken },
               body: JSON.stringify({ items: batch }),
             });
-            if (!response.ok) break;
+            if (!response.ok || cache.current?.scope !== scope) break;
             const { status, explanations } = await response.json();
             if (!Array.isArray(explanations) || explanations.length !== batch.length) break;
             let received = false;
             keys.forEach((id, index) => {
               const text = explanations[index];
               if (typeof text === "string" || status === "ready") {
-                answers.current.set(id, typeof text === "string" ? text : null);
+                answers.set(id, typeof text === "string" ? text : null);
                 received = true;
               }
             });
-            while (answers.current.size > 5_000) {
-              answers.current.delete(answers.current.keys().next().value!);
+            while (answers.size > 5_000) {
+              answers.delete(answers.keys().next().value!);
             }
             if (received) setRefresh((count) => count + 1);
             if (status !== "ready") break;
           } finally {
-            keys.forEach((id) => inFlight.current.delete(id));
+            keys.forEach((id) => inFlight.delete(id));
           }
         }
       } catch {
@@ -82,10 +84,10 @@ export function useExplanations(runId: string, project: string, enabled: boolean
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [enabled, project, runId, signature]);
+  }, [answers, enabled, inFlight, project, runId, scope, signature]);
 
   return useCallback(
-    (kind, text) => enabled ? answers.current.get(key(kind, inputText(text))) ?? undefined : undefined,
-    [enabled, refresh],
+    (kind, text) => enabled ? answers.get(key(kind, inputText(text))) ?? undefined : undefined,
+    [answers, enabled, refresh],
   );
 }

@@ -33,7 +33,8 @@ The first command opens the current Git project's sessions. The second brings to
 - **Find and reopen work.** Search the sidebar across running, waiting, and finished sessions. Finished sessions keep their last graph, and earlier versions of a graph are available from the run menu.
 - **Follow the graph live.** See dependencies and node states as they update. Drag to pan, scroll to zoom around the pointer, or fit the graph to the canvas.
 - **Inspect a node.** Open its task, model, completion criteria, verifier results, reports, and recorded activity. The **Reports** button collects updates and items that need attention across sessions.
-- **Manage a run.** Steer an active worker within the approved scope, stop and resume, or cancel a run before delivery and discard its isolated Git changes. Use the CLI for initial plan approval and clarification.
+- **Manage a run.** Pause from the dashboard or a connected AI chat, then resume with completed nodes intact. Steer active work within the approved scope or cancel before delivery to discard its isolated Git changes.
+- **Delete a session.** Remove the run records and temporary work from the sidebar, and see which connected AI records were deleted or need follow-up with the provider.
 - **Review model usage.** Open **Usage & limits** to see recorded calls, tokens, and estimated costs where available. Provider connections show catalog entries and models configured for use. Remaining limits or balances depend on what each connection reports.
 - **Make it readable.** Switch between light and dark themes and Korean and English. In Korean, **Plain Korean** can use a configured lightweight Codex model to explain tasks and activity in simpler language.
 
