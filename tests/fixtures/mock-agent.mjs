@@ -95,6 +95,20 @@ if (research) {
     riskReason: "The checked change is confined to the fixture.",
   });
 } else if (request.role === "critic" || request.role === "adjudicator") {
+  const retryIndex = process.argv.indexOf("--fixture-playbook-retry");
+  if (request.nodeId === "work" && request.role === "critic" && retryIndex >= 0) {
+    const checkpoint = process.argv[retryIndex + 1];
+    if (!(await stat(checkpoint + ".started").catch(() => undefined))) {
+      await writeFile(checkpoint + ".started", "");
+      const deadline = Date.now() + 20_000;
+      while (!(await stat(checkpoint).catch(() => undefined))) {
+        if (Date.now() >= deadline) throw new Error("Fixture checkpoint timed out");
+        await delay(25);
+      }
+      process.stdout.write(JSON.stringify({ text: "invalid review", exitCode: 0 }) + "\n");
+      process.exit(0);
+    }
+  }
   const base = rubric("공통 rubric:");
   const task = rubric("작업별 rubric:");
   text = JSON.stringify({
@@ -129,7 +143,7 @@ if (research) {
     const revised = request.prompt.includes("Use the revised label");
     await writeFile("right.txt", revised ? "revised\n" : "ok\n");
     const checkpoint = process.argv[2];
-    if (checkpoint && !revised) {
+    if (checkpoint && !checkpoint.startsWith("--") && !revised) {
       await writeFile(checkpoint + ".started", "");
       const deadline = Date.now() + 20_000;
       while (!(await stat(checkpoint).catch(() => undefined))) {

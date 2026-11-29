@@ -40,6 +40,27 @@ async function withDashboard(page, options, exercise) {
 const node = (page, id) =>
   page.getByRole("button", { name: `Inspect ${id}`, exact: true });
 
+test("shows actual playbook deliveries and increments only the retried review", async ({ page }) => {
+  await withDashboard(page, { playbookRetry: true }, async ({ checkpoint, plan, start }) => {
+    const run = await plan("Track playbook use");
+    const execution = start(run);
+    const usage = page.getByRole("region", { name: "플레이북" });
+    await node(page, "work").click();
+    await expect(usage).toContainText("기능 구현 · 2회 전달");
+    await expect(usage).toContainText("구현 1회 · 검토 1회");
+    await expect(node(page, "right")).toHaveAttribute("data-tone", "done");
+    await writeFile(checkpoint, "continue");
+    await expect(usage).toContainText("기능 구현 · 3회 전달");
+    await expect(usage).toContainText("구현 1회 · 검토 2회");
+    expect(await execution).toMatchObject({ status: "completed" });
+    await node(page, "right").click();
+    await expect(usage).toContainText("구현 1회 · 검토 1회");
+    await node(page, "validate").click();
+    await expect(usage).toContainText("기능 구현 · 1회 전달");
+    await expect(usage).toContainText("검토 1회");
+  });
+});
+
 test("steering from the browser changes a live worker and reuses its completed sibling", async ({
   page,
 }) => {

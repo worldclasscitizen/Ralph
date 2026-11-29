@@ -24,6 +24,15 @@ export const PLAYBOOKS = {
 } as const;
 
 export type PlaybookId = keyof typeof PLAYBOOKS;
+export type PlaybookUse = {
+  id: PlaybookId;
+  phase: "implementation" | "review" | "research";
+};
+export type PlaybookUsage = {
+  id: PlaybookId;
+  total: number;
+  phases: Partial<Record<PlaybookUse["phase"], number>>;
+};
 export const isPlaybook = (value: unknown): value is PlaybookId =>
   typeof value === "string" && Object.hasOwn(PLAYBOOKS, value);
 export const defaultPlaybooks: Record<TaskType, PlaybookId> = {

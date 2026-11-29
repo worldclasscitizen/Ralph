@@ -94,7 +94,8 @@ export async function fixture() {
   return { root, config, contract };
 }
 it("executes the real graph loop in isolated workspaces and delivers once", async () => {
-  const { root, contract } = await fixture();
+  const { root, contract: baseContract } = await fixture();
+  const contract = validateContract({ ...baseContract, playbook: "feature" }, root);
   const plan = await planRun(root, contract.goal, { contract, mode: "single" });
   await expect(startRun(plan)).rejects.toThrow(/approve/);
   const state = await startRun(approvePlan(plan));
@@ -103,6 +104,13 @@ it("executes the real graph loop in isolated workspaces and delivers once", asyn
   const store = await storeFor(root, plan.runId);
   const worker = plan.graph.nodes.find((n) => n.kind === "worker")!;
   const validation = plan.graph.nodes.find((n) => n.kind === "validate")!;
+  const tagged = (await store.readAfter()).flatMap((e) => e.type === "invocation.started" && e.payload.playbook
+    ? [{ node: e.payload.nodeId, ...e.payload.playbook }] : []);
+  expect(tagged).toEqual([
+    { node: worker.nodeId, id: "feature", phase: "implementation" },
+    { node: worker.nodeId, id: "feature", phase: "review" },
+    { node: validation.nodeId, id: "feature", phase: "review" },
+  ]);
   const workerEvidence = await store.artifact(state.nodes[worker.nodeId]!.result!.evidenceIds[0]!) as any;
   expect(workerEvidence.scope.stage).toBe("worker");
   expect(workerEvidence.execution).toMatchObject({ exitCode: 0, connectionId: "mock:process", modelId: "mock-1" });

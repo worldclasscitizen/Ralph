@@ -18,6 +18,34 @@ import { useExplanations, type Explain } from "./explanations";
 
 export type InspectorTab = "work" | "report" | "activity";
 const tabs = { work: ["작업", "Work"], report: ["보고", "Reports"], activity: ["활동", "Activity"] } as const;
+const playbookNames: Record<string, [string, string]> = {
+  investigation: ["조사", "Investigation"],
+  design: ["설계", "Design"],
+  prototype: ["프로토타입", "Prototype"],
+  feature: ["기능 구현", "Feature"],
+  bugfix: ["버그 수정", "Bug fix"],
+  refactor: ["리팩터링", "Refactoring"],
+  upgrade: ["버전 업데이트", "Upgrade"],
+  migration: ["마이그레이션", "Migration"],
+  performance: ["성능 개선", "Performance"],
+  tests: ["테스트 작성", "Tests"],
+  review: ["코드 검토", "Code review"],
+  security_review: ["보안 검토", "Security review"],
+  ui_verification: ["화면 검증", "UI verification"],
+  environment: ["환경 설정", "Environment setup"],
+  ci: ["CI 확인", "CI checks"],
+  documentation: ["문서 작성", "Documentation"],
+  release: ["릴리스", "Release"],
+  incident: ["장애 대응", "Incident response"],
+  postmortem: ["장애 회고", "Postmortem"],
+};
+const playbookPhases = {
+  implementation: ["구현", "Implementation"],
+  review: ["검토", "Review"],
+  research: ["조사", "Research"],
+} as const;
+type PlaybookPhase = keyof typeof playbookPhases;
+type PlaybookUsage = { id: string; total: number; phases: Partial<Record<PlaybookPhase, number>> };
 const activityNames: Record<string, [string, string]> = {
   "node.status": ["작업 상태 변경","Task status changed"],
   "route.selected": ["모델 선택","Model selected"],
@@ -113,6 +141,7 @@ export function Inspector({
   const [problem, setProblem] = useState("");
   const [direction, setDirection] = useState(false);
   const events: Row[] = detail?.events ?? [];
+  const playbookUsage: PlaybookUsage[] | undefined = detail?.playbookUsage;
   const artifacts = [
     ...new Set<string>([
       ...(detail?.result?.evidenceIds ?? []),
@@ -229,6 +258,24 @@ export function Inspector({
         )}
         {tab === "work" && (
           <>
+            {playbookUsage && (
+              <section className="inspector-section" aria-labelledby="node-playbook-title">
+                <h3 id="node-playbook-title">{t("플레이북", "Playbook")}</h3>
+                {playbookUsage.length ? (
+                  <ul className="node-playbooks">
+                    {playbookUsage.map(({ id, total, phases }) => (
+                      <li key={id}>
+                        <strong>{playbookNames[id]?.[position] ?? id} · {t(`${total}회 전달`, `${total} ${total === 1 ? "call" : "calls"}`)}</strong>
+                        <small>{(Object.keys(playbookPhases) as PlaybookPhase[]).flatMap((phase) => {
+                          const count = phases[phase];
+                          return count ? [t(`${playbookPhases[phase][0]} ${count}회`, `${playbookPhases[phase][1]} ${count}`)] : [];
+                        }).join(" · ")}</small>
+                      </li>
+                    ))}
+                  </ul>
+                ) : <p>{t("기록 없음", "No record")}</p>}
+              </section>
+            )}
             <section className="inspector-section">
               <div className="section-heading">
                 <h3>{t("하위 작업", "Subtasks")}</h3>

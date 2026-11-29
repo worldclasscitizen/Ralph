@@ -17,6 +17,7 @@ import { providerAllowsModel } from "../providers/models.js";
 import { probeProvider } from "../gateway/capabilities.js";
 import { loadCatalog } from "../catalog.js";
 import { readExplanationItems, type DashboardExplanations } from "./explanations.js";
+import type { PlaybookId, PlaybookUsage } from "../playbooks.js";
 export const controlToken = randomUUID();
 function json(res: ServerResponse, status: number, value: unknown) {
   res.writeHead(status, {
@@ -311,11 +312,22 @@ export async function handleGraphApi(
     }
     if (parts[5] === "nodes") {
       const nodeId = parts[6]!;
+      const events = rows.filter((e) => "nodeId" in e.payload && e.payload.nodeId === nodeId);
+      const playbooks = new Map<PlaybookId, PlaybookUsage>();
+      const attempts = new Set<string>();
+      for (const event of events) {
+        if (event.type !== "invocation.started" || !event.payload.playbook || attempts.has(event.payload.attemptId)) continue;
+        attempts.add(event.payload.attemptId);
+        const { id, phase } = event.payload.playbook;
+        const usage: PlaybookUsage = playbooks.get(id) ?? { id, total: 0, phases: {} };
+        usage.total++;
+        usage.phases[phase] = (usage.phases[phase] ?? 0) + 1;
+        playbooks.set(id, usage);
+      }
       json(res, 200, {
         ...state.nodes[nodeId],
-        events: rows.filter(
-          (e) => "nodeId" in e.payload && e.payload.nodeId === nodeId,
-        ),
+        events,
+        playbookUsage: [...playbooks.values()],
       });
       return true;
     }

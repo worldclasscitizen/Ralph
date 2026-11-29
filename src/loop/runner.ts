@@ -181,6 +181,7 @@ export async function runRalphLoop(context: {
           iteration,
           nodeId: node.nodeId,
           role: "worker",
+          ...(contract.playbook ? { playbook: { id: contract.playbook, phase: "implementation" } } : {}),
           projectRoot: input.root,
           prompt: workerPrompt(
             contract,
@@ -258,6 +259,7 @@ export async function runRalphLoop(context: {
           iteration,
           nodeId: node.nodeId,
           role,
+          ...(contract.playbook ? { playbook: { id: contract.playbook, phase: "review" } } : {}),
           projectRoot: input.root,
           prompt: prompt + "\n" + conventions,
         }, signal, readAssessment, hardPin);

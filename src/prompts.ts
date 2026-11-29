@@ -11,11 +11,17 @@ import { GraphSchema } from "./graph/schema.js";
 import type { GraphEnvelope } from "./graph/compiler.js";
 import { ContractReviewSchema, RequestDraftSchema } from "./interaction/request-planning.js";
 import type { ContextSnapshot } from "./context/snapshot.js";
-import { PLAYBOOKS } from "./playbooks.js";
+import { PLAYBOOKS, type PlaybookId } from "./playbooks.js";
 
 const CANONICAL_STATE = `현재 저장소 파일, Git HEAD·diff, 결정적 검증 결과가 세션 기억보다 우선합니다.
 프로젝트 절대 경로 밖을 수정하지 마세요. Git commit·push·배포와 Ralph 내부 상태 변경을 하지 마세요.
 비공개 사고과정을 출력하지 말고 판단 요약, 수행 행동, 검증 가능한 증거만 반환하세요.`;
+
+function scopedPlaybookGuidance(playbook?: PlaybookId): string {
+  return playbook
+    ? `\n이 노드의 승인된 범위에 적용할 플레이북(${playbook}): ${PLAYBOOKS[playbook]} 전체 작업의 통합 검증은 후속 단계에서 수행합니다.`
+    : "";
+}
 
 const RISK_ASSESSMENT = `수정의 위험도와 짧은 근거를 riskTier와 riskReason으로 설명하세요. 요청에 나온 주제나 표현에서 등급을 추정하기 전에, 무엇이 바뀌고 누구에게 영향이 있으며 되돌릴 수 있는지를 살피세요.
 - T0: 설명문·표시 문자열처럼 동작이나 의사 결정에 영향을 주지 않는 변경.
@@ -183,7 +189,7 @@ ${JSON.stringify(rubric.base)}
 ${JSON.stringify(rubric.task)}
 
 승인된 작업 계약:
-${JSON.stringify(contract)}
+${JSON.stringify(contract)}${evidence.scope?.stage === "worker" ? scopedPlaybookGuidance(contract.playbook) : ""}
 
 Git HEAD: ${evidence.head}
 Git status:
@@ -256,7 +262,7 @@ Git HEAD: ${head}
 완료 후 변경 요약과 검증 증거를 한국어 존댓말로 반환하세요.
 
 승인된 작업 계약:
-${JSON.stringify(contract)}
+${JSON.stringify(contract)}${scopedPlaybookGuidance(contract.playbook)}
 
 이번 반복의 메타 지시:
 ${instructions}

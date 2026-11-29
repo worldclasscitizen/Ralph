@@ -90,6 +90,7 @@ test("graph canvas, inspector and provider evidence", async ({ page }) => {
   await expect(page.locator(".react-flow__node")).toHaveCount(4);
   await page.getByRole("button", { name: "Inspect work", exact: true }).click();
   await expect(page.locator(".inspector")).toBeVisible();
+  await expect(page.getByRole("region", { name: "플레이북" })).toContainText("기록 없음");
   await page.getByRole("button", { name: /^Inspect [0-9a-f]{12}$/ }).click();
   await expect(page.getByText("검증 결과", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "노드 상세 닫기" }).click();

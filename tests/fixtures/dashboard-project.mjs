@@ -28,6 +28,7 @@ const roles = [
 export async function dashboardProject({
   holdRight = false,
   repair = false,
+  playbookRetry = false,
 } = {}) {
   const root = await mkdtemp(join(tmpdir(), "ralph-ui-fixture-"));
   const remove = () => rm(root, { recursive: true, force: true });
@@ -64,7 +65,7 @@ export async function dashboardProject({
       provider: "mock",
       enabled: true,
       mode: "process",
-      command: [process.execPath, mockAgent],
+      command: [process.execPath, mockAgent, ...(playbookRetry ? ["--fixture-playbook-retry", checkpoint] : [])],
     };
     const connections = [connection];
     const routes = Object.fromEntries(roles.map((role) => [role, [route]]));
@@ -92,6 +93,7 @@ export async function dashboardProject({
       const contract = validateContract(
         {
           taskType: "backend_core",
+          ...(playbookRetry ? { playbook: "feature" } : {}),
           goal,
           include: [firstFile, "right.txt"],
           exclude: [".git/**"],

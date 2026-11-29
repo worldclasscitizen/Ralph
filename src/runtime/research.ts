@@ -56,6 +56,7 @@ ${JSON.stringify({ userRequest, goal: node.goal, context: plan.context.sources }
     nodeId: node.nodeId,
     generation: node.generation,
     role: "contractPlanner",
+    ...(plan.contract.playbook ? { playbook: { id: plan.contract.playbook, phase: "research" } } : {}),
     projectRoot: plan.projectRoot,
     readPaths: node.readPaths,
     writePaths: [],

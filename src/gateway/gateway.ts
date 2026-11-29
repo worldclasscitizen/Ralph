@@ -14,6 +14,7 @@ import type { RunEvent } from "../graph/schema.js";
 import { BudgetCounter } from "../runtime/budget.js";
 import { ConnectionLimits } from "./limits.js";
 import { ProviderCircuits } from "./circuits.js";
+import type { PlaybookUse } from "../playbooks.js";
 
 const CALL_TIMEOUT_MS = 900_000;
 const REVIEW_TIMEOUT_MS = 120_000;
@@ -43,7 +44,7 @@ export class ProviderGateway {
 
   async invoke(
     routes: RouteEntry[],
-    request: Omit<AgentRequest, "model">,
+    request: Omit<AgentRequest, "model"> & { playbook?: PlaybookUse },
     signal: AbortSignal,
     validate?: (text: string) => void,
     hardPin = false,
@@ -103,6 +104,7 @@ export class ProviderGateway {
                 connectionId: route.connectionId,
                 modelId: route.modelId,
                 role: request.role,
+                ...(request.playbook ? { playbook: request.playbook } : {}),
               },
             });
             this.circuits.claim(key);

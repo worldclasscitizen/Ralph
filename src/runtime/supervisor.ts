@@ -574,6 +574,7 @@ export async function startRun(
             nodeId: node.nodeId,
             generation: node.generation,
             role: "critic",
+            ...(reviewContract.playbook ? { playbook: { id: reviewContract.playbook, phase: "review" } } : {}),
             projectRoot: workspace,
             prompt: (await criticPrompt(reviewContract, "post", {
               head: await gitHead(workspace),

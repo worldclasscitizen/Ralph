@@ -2,6 +2,7 @@ import { Type, type Static } from "@sinclair/typebox";
 import Ajv from "ajv";
 import { TASK_TYPES } from "../types.js";
 import { RalphError, sha256 } from "../util.js";
+import type { PlaybookUse } from "../playbooks.js";
 
 const id = Type.String({ pattern: "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$" });
 const strings = Type.Array(Type.String());
@@ -203,6 +204,7 @@ export type RunEvent =
         connectionId: string;
         modelId: string;
         role: string;
+        playbook?: PlaybookUse;
       };
     }
   | {
@@ -402,6 +404,10 @@ const payloads = {
       connectionId: Type.String(),
       modelId: Type.String(),
       role: Type.String(),
+      playbook: Type.Optional(Type.Object({
+        id,
+        phase: Type.Union([Type.Literal("implementation"), Type.Literal("review"), Type.Literal("research")]),
+      }, object)),
     },
     object,
   ),

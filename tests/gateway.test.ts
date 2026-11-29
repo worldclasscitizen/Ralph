@@ -175,11 +175,16 @@ describe("provider gateway", () => {
     ]);
     const r = await f.gateway.invoke(
       [route],
-      request,
+      { ...request, role: "critic", playbook: { id: "bugfix", phase: "review" } },
       new AbortController().signal,
       (text) => JSON.parse(text),
     );
     expect(JSON.parse(r.result.text)).toEqual({ ok: true });
+    const tagged = f.events.filter((event) => event.type === "invocation.started");
+    expect(new Set(tagged.map((event) => event.payload.attemptId)).size).toBe(2);
+    expect(tagged.map((event) => event.payload.playbook)).toEqual([
+      { id: "bugfix", phase: "review" }, { id: "bugfix", phase: "review" },
+    ]);
     const empty = setup([{ text: "", exitCode: 0 }]);
     await expect(
       empty.gateway.invoke([route], request, new AbortController().signal),

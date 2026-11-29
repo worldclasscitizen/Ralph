@@ -1002,6 +1002,24 @@ main {
   font-size: 12px;
   margin-top: 7px;
 }
+.node-playbooks {
+  display: grid;
+  gap: 8px;
+  margin: 7px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.node-playbooks li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 3px 10px;
+  font-size: 12px;
+}
+.node-playbooks small {
+  color: var(--muted);
+  font-size: 11px;
+}
 .section-heading {
   display: flex;
   justify-content: space-between;
