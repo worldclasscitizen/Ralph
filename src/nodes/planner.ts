@@ -209,12 +209,10 @@ export async function planRun(
     const state = await store.state();
     const gateway = new ProviderGateway(
       config,
-      new BudgetCounter(budget, state.attempts, state.activeMs),
+      new BudgetCounter(budget, state.attempts),
       (event) => store.append(event, 1),
     );
-    const signal = AbortSignal.timeout(
-      Math.max(1, budget.activeMs - state.activeMs),
-    );
+    const signal = new AbortController().signal;
     const drafted =
       options.contract || options.mode === "answer"
         ? undefined

@@ -28,7 +28,7 @@ import { routesFor } from "../gateway/routing.js";
 import { BudgetCounter } from "./budget.js";
 import { pendingCommands } from "./commands.js";
 import { applyDirection, directionConstraint } from "./direction.js";
-import { recoverFailedNode, reviewerRepairAudit } from "./failure-recovery.js";
+import { recoverFailedNode, recoveryCandidates, reviewerRepairAudit } from "./failure-recovery.js";
 import { executeResearch } from "./research.js";
 import { todoCrossReviewRoutes } from "../gateway/benchmark-routing.js";
 import { BASELINE_NODE, CONVENTION_NODE } from "../playbooks.js";
@@ -41,12 +41,19 @@ import {
 } from "../workspace/manager.js";
 import { deliverResult } from "../workspace/integration.js";
 import { runRalphLoop } from "../loop/runner.js";
-import { runVerifier } from "../verifier.js";
+import { runVerifier, type VerifierResult } from "../verifier.js";
 import { gitHead, gitStatus } from "../git.js";
 import { classifyRisk } from "../policy.js";
 import { criticPrompt } from "../prompts.js";
 import { evaluateAssessment, assessmentReader } from "../evaluator.js";
 import { RalphError, redact } from "../util.js";
+
+interface RecoveryJob {
+  revision: number;
+  key: string;
+  promise: Promise<void>;
+  result?: { value: Awaited<ReturnType<typeof recoverFailedNode>> } | { error: unknown };
+}
 
 function implementedRoutes(graph: GraphRevision, state: GraphRunState) {
   return graph.nodes.filter((node) => node.kind === "worker").flatMap((node) => {
@@ -76,6 +83,7 @@ export async function startRun(
   let timer: NodeJS.Timeout | undefined;
   let cancelled = false;
   let commandLoop: Promise<void> = Promise.resolve();
+  const recoveryJobs = new Map<string, RecoveryJob>();
   const stop = () =>
     controller.abort(new Error("Execution stopped; partial work is retained"));
   process.on("SIGINT", stop);
@@ -145,14 +153,9 @@ export async function startRun(
         "uncertain_invocation",
         10,
       );
-    const budget = new BudgetCounter(
-      plan.budget,
-      state.attempts,
-      state.activeMs,
-    );
+    const budget = new BudgetCounter(plan.budget, state.attempts);
     const signal = AbortSignal.any([
       controller.signal,
-      AbortSignal.timeout(budget.remainingMs()),
       ...(options.signal ? [options.signal] : []),
     ]);
     const gateway = new ProviderGateway(plan.config, budget, (event) =>
@@ -231,7 +234,6 @@ export async function startRun(
         { type: "runtime.elapsed", payload: { ms: now - lastClock } },
         plan.graph.revision,
       );
-      budget.activeMs += now - lastClock;
       lastClock = now;
     };
     await processCommands();
@@ -368,10 +370,13 @@ export async function startRun(
           'Return {"findings":[{"path":"changed file","rulePath":"supplied rule or example file","detail":"specific observation with a relevant line"}]}. Use an empty list if none. Report observed issues only.',
           conventionGuidance(conventions), diff,
         ].join("\n");
-        const response = await gateway.invoke(reviews, {
-          runId: plan.runId, nodeId: node.nodeId, generation: node.generation,
-          role: "critic", projectRoot: parent.workspace, writePaths: [], prompt,
-        }, signal, (text) => parseConventionReview(text, conventions), hardPin);
+        const response = await (async () => {
+          await gateway.waitForReviewRoute(hardPin ? reviews.slice(0, 1) : reviews, signal);
+          return gateway.invoke(reviews, {
+            runId: plan.runId, nodeId: node.nodeId, generation: node.generation,
+            role: "critic", projectRoot: parent.workspace!, writePaths: [], prompt,
+          }, signal, (text) => parseConventionReview(text, conventions), hardPin);
+        })().catch((error) => { throw new NodeExecutionError("review", error); });
         const findings = parseConventionReview(response.result.text, conventions);
         const blocked = findings.some((finding) =>
           conventions.sources.some((source) => source.kind === "document" && source.path === finding.rulePath));
@@ -498,25 +503,41 @@ export async function startRun(
           "invalid_graph",
           4,
         );
-      const result = await runVerifier(
-        workspace,
-        plan.config,
-        plan.envelope.verifierIds,
-        plan.contract.requiredArtifacts,
-        {
-          riskTier: classifyRisk(plan.contract),
-          contract: plan.contract,
-          signal,
-          baseHead: plan.baseHead,
-        },
-      );
-      const playbookProof = await comparePlaybookProof(store, plan.contract, result);
-      if (playbookProof) result.summary += "\n" + playbookProof;
-      if (result.ok && plan.config.benchmarkRouting === "todo") {
-        const browser = await verifyTodoBrowser(store, workspace, await gitHead(workspace), signal);
-        result.ok = browser.ok;
-        result.summary += "\n" + browser.summary;
+      const verifyHead = async () => {
+        if (await gitHead(workspace) !== parent.outputHead)
+          throw new RalphError("Integrated files changed after preparation", "input_changed", 10);
+      };
+      await verifyHead();
+      const verificationReceipt = join(store.directory, "nodes", node.nodeId, String(node.generation), "integrated-verification.json");
+      const verificationInput = digest({ node, input: parent.inputDigest, head: parent.outputHead, contract: plan.contract });
+      let result: VerifierResult | undefined;
+      try {
+        const receipt = JSON.parse(await readFile(verificationReceipt, "utf8"));
+        const evidence = await store.artifact(receipt.artifactId) as { input: string; result: VerifierResult };
+        if (evidence.input !== verificationInput || (await gitStatus(workspace)).trim())
+          throw new RalphError("Integrated verification input changed", "input_changed", 10);
+        result = evidence.result;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
       }
+      if (!result) {
+        result = await runVerifier(workspace, plan.config, plan.envelope.verifierIds, plan.contract.requiredArtifacts, {
+          riskTier: classifyRisk(plan.contract), contract: plan.contract, signal, baseHead: plan.baseHead,
+        });
+        const playbookProof = await comparePlaybookProof(store, plan.contract, result);
+        if (playbookProof) result.summary += "\n" + playbookProof;
+        if (result.ok && plan.config.benchmarkRouting === "todo") {
+          const browser = await verifyTodoBrowser(store, workspace, parent.outputHead!, signal);
+          result.ok = browser.ok;
+          result.summary += "\n" + browser.summary;
+        }
+        await verifyHead();
+        if (!(await gitStatus(workspace)).trim()) {
+          const artifactId = await store.putArtifact({ input: verificationInput, result });
+          await durableWrite(verificationReceipt, JSON.stringify({ artifactId }));
+        }
+      }
+      const verification = result;
       const diff = await git(workspace, [
         "diff",
         plan.baseHead,
@@ -545,6 +566,7 @@ export async function startRun(
         const reviewRoutes = plan.config.benchmarkRouting === "todo"
           ? todoCrossReviewRoutes(plan.config, implementedRoutes(plan.graph, current))
           : routes;
+        await gateway.waitForReviewRoute(hardPin ? reviewRoutes.slice(0, 1) : reviewRoutes, signal);
         const review = await gateway.invoke(
           reviewRoutes,
           {
@@ -557,7 +579,7 @@ export async function startRun(
               head: await gitHead(workspace),
               status: await gitStatus(workspace),
               diff,
-              verifier: result.summary,
+              verifier: verification.summary,
               scope,
             })) + "\n" + conventionGuidance(plan.conventions?.independent ? undefined : plan.conventions),
           },
@@ -568,13 +590,14 @@ export async function startRun(
         const assessment = readAssessment(review.result.text);
         const evaluation = await evaluateAssessment(plan.contract.taskType, assessment, {
           workerOk: true,
-          verifierOk: result.ok,
+          verifierOk: verification.ok,
           playbook: plan.contract.playbook,
         });
         return { assessment, evaluation };
       })().catch((error) => {
         throw new NodeExecutionError("review", error);
       });
+      await verifyHead();
       const artifactId = await store.putArtifact({
         scope,
         verifier: result,
@@ -604,14 +627,53 @@ export async function startRun(
         summary: evaluation.reason,
       };
     };
-    for (
-      let repairs = events.filter(
-        (e) =>
-          e.type === "graph.revised" && e.payload.graph.reason === "repair",
-      ).length;
-      ;
-      repairs++
-    ) {
+    let repairs = events.filter((e) => e.type === "graph.revised" && e.payload.graph.reason === "repair").length;
+    const attemptedRecovery = new Set<string>();
+    const recoveryWaits = new Map<string, string>();
+    const pollRecovery = async (current: GraphRunState) => {
+      for (const [nodeId, finished] of recoveryJobs) {
+        const result = finished.result;
+        if (!result) continue;
+        recoveryJobs.delete(nodeId);
+        if (finished.revision !== plan.graph.revision) {
+          attemptedRecovery.delete(finished.key);
+          continue;
+        }
+        if ("error" in result) throw result.error;
+        const recovered = result.value;
+        if (recovered && "apply" in recovered) {
+          try {
+            const applied = await recovered.apply();
+            if (applied.requeued) attemptedRecovery.delete(finished.key);
+            else {
+              repairs++;
+              finalApproved = false;
+            }
+            plan = { ...plan, graph: applied.graph };
+            recoveryWaits.delete(nodeId);
+            return { graph: plan.graph, refresh: true, background: true };
+          } catch (error) {
+            if (!(error instanceof RalphError)) throw error;
+            recoveryWaits.set(nodeId, error.message);
+          }
+        } else if (recovered) {
+          recoveryWaits.set(nodeId, recovered.waiting);
+        }
+      }
+      for (const { key, target } of recoveryCandidates(plan, current)) {
+        if (recoveryJobs.size >= plan.budget.concurrency) break;
+        if (attemptedRecovery.has(key) || recoveryJobs.has(target.node.nodeId)) continue;
+        attemptedRecovery.add(key);
+        const job: RecoveryJob = { revision: plan.graph.revision, key, promise: Promise.resolve() };
+        job.promise = recoverFailedNode(store, plan, current, gateway, manager, signal, repairs, target).then(
+          (value) => { job.result = { value }; },
+          (error: unknown) => { job.result = { error }; },
+        );
+        recoveryJobs.set(target.node.nodeId, job);
+      }
+      return { graph: plan.graph, background: recoveryJobs.size > 0 };
+    };
+    for (;;) {
       state = await schedule(
         plan.graph,
         store,
@@ -673,10 +735,13 @@ export async function startRun(
             if (nextHeld) break;
           }
           held = nextHeld;
-          return { graph: plan.graph, held };
+          if (held?.size || current.revision !== plan.graph.revision)
+            return { graph: plan.graph, held, background: recoveryJobs.size > 0 };
+          return pollRecovery(current);
         },
       );
       if (signal.aborted) {
+        await Promise.all([...recoveryJobs.values()].map((job) => job.promise));
         if (discardRequested) {
           await discard();
           break;
@@ -697,19 +762,13 @@ export async function startRun(
         const computerUseBlock = Object.values(state.nodes).find(
           (node) => node.failure?.code === "computer_use_unavailable",
         );
-        const recovery = await recoverFailedNode(store, plan, state, gateway, manager, signal, repairs);
-        if (recovery && "graph" in recovery) {
-          plan = { ...plan, graph: recovery.graph };
-          finalApproved = false;
-          continue;
-        }
-        if (signal.aborted) continue;
+        const recoveryWait = Object.keys(state.nodes).find((id) => ["blocked", "failed"].includes(state.nodes[id]!.status) && recoveryWaits.has(id));
         await store.append(
           {
             type: "run.status",
             payload: {
               status: "awaiting_input",
-              message: computerUseBlock?.error ?? recovery?.waiting ??
+            message: computerUseBlock?.error ?? (recoveryWait && recoveryWaits.get(recoveryWait)) ??
                 "One or more required nodes are blocked; inspect node evidence",
             },
           },
@@ -771,6 +830,10 @@ export async function startRun(
     );
   } finally {
     if (timer) clearInterval(timer);
+    if (recoveryJobs.size) {
+      controller.abort();
+      await Promise.all([...recoveryJobs.values()].map((job) => job.promise));
+    }
     await commandLoop;
     process.off("SIGINT", stop);
     process.off("SIGTERM", stop);

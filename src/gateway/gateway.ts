@@ -15,6 +15,9 @@ import { BudgetCounter } from "../runtime/budget.js";
 import { ConnectionLimits } from "./limits.js";
 import { ProviderCircuits } from "./circuits.js";
 
+const CALL_TIMEOUT_MS = 900_000;
+const REVIEW_TIMEOUT_MS = 120_000;
+
 export class ProviderGateway {
   readonly adapters;
   readonly circuits = new ProviderCircuits();
@@ -28,6 +31,16 @@ export class ProviderGateway {
     this.adapters = adapterMap(config);
     this.limits = new ConnectionLimits(budget.limits.connectionConcurrency);
   }
+  async waitForReviewRoute(routes: readonly RouteEntry[], signal: AbortSignal) {
+    const configured = routes.filter((route) => this.adapters.has(route.connectionId));
+    const retryAt = Math.min(...configured.map((route) => Math.max(
+      this.circuits.retryAt(route.connectionId),
+      this.circuits.retryAt(`${route.connectionId}/${route.modelId}`),
+    )));
+    if (Number.isFinite(retryAt) && retryAt > Date.now())
+      await sleep(retryAt - Date.now(), signal);
+  }
+
   async invoke(
     routes: RouteEntry[],
     request: Omit<AgentRequest, "model">,
@@ -44,6 +57,8 @@ export class ProviderGateway {
       : request.prompt;
     let prompt = originalPrompt;
     const benchmarkFallback = this.config.benchmarkRouting === "todo" && !hardPin;
+    const callTimeout = ["critic", "adjudicator"].includes(request.role)
+      ? REVIEW_TIMEOUT_MS : CALL_TIMEOUT_MS;
     const maxAttempts = benchmarkFallback ? routes.length * 2 : 6;
     for (const route of hardPin ? routes.slice(0, 1) : routes) {
       const adapter = this.adapters.get(route.connectionId);
@@ -66,6 +81,7 @@ export class ProviderGateway {
         continue;
       }
       if (benchmarkFallback) prompt = originalPrompt;
+      let retryAfter: number | undefined;
       for (let n = 0; n < 2 && attempts < maxAttempts; n++) {
         signal.throwIfAborted();
         const result = await this.limits.use(
@@ -92,9 +108,7 @@ export class ProviderGateway {
             this.circuits.claim(key);
             this.circuits.claim(route.connectionId);
             let result: AgentResult;
-            const timeout = AbortSignal.timeout(
-              Math.min(900_000, this.budget.remainingMs()),
-            );
+            const timeout = AbortSignal.timeout(callTimeout);
             try {
               const connection = this.config.connections.find(
                 (c) => c.id === route.connectionId,
@@ -126,9 +140,7 @@ export class ProviderGateway {
                     writePaths: request.writePaths ?? [],
                     excludePaths: request.excludePaths ?? [],
                   },
-                  deadlineAt: new Date(
-                    Date.now() + Math.min(900_000, this.budget.remainingMs()),
-                  ).toISOString(),
+                  deadlineAt: new Date(started + callTimeout).toISOString(),
                 },
                 AbortSignal.any([signal, timeout]),
               );
@@ -137,6 +149,8 @@ export class ProviderGateway {
                 if (event.type === "error") throw new Error(event.message);
                 final = event.result;
               }
+              signal.throwIfAborted();
+              timeout.throwIfAborted();
               if (!final)
                 throw new Error("Adapter stream ended without a result");
               result = final;
@@ -161,6 +175,7 @@ export class ProviderGateway {
                 text: "",
                 exitCode: 1,
                 error: classifyProviderError({
+                  explicitKind: timeout.aborted ? "timeout" : undefined,
                   message: redact(
                     error instanceof Error ? error.message : String(error),
                   ),
@@ -210,6 +225,7 @@ export class ProviderGateway {
         }
         last = result.error?.message ?? "Provider returned no result";
         lastKind = result.error?.kind ?? "";
+        retryAfter = result.error?.retryAfterMs;
         if (!result.error?.retryable && (!benchmarkFallback || result.error?.kind === "policy_denial"))
           throw new RalphError(
             redact(last),
@@ -236,22 +252,17 @@ export class ProviderGateway {
           if (request.compactPrompt) prompt = request.compactPrompt;
         }
         if (benchmarkFallback && !["schema_error", "empty_response"].includes(lastKind)) break;
+        if (lastKind === "timeout" || (retryAfter ?? 0) >= callTimeout) break;
         if (n === 0) {
           const delay =
             result.error?.retryAfterMs ??
             this.retryDelay +
               Math.floor(Math.random() * Math.min(this.retryDelay, 350));
-          if (delay >= this.budget.remainingMs())
-            throw new RalphError(
-              "Provider retry delay exceeds remaining budget",
-              "budget_exhausted",
-              10,
-            );
           await sleep(delay, signal);
         }
       }
       const circuitKey = lastKind === "rate_limit" ? route.connectionId : key;
-      const until = this.circuits.trip(circuitKey);
+      const until = this.circuits.trip(circuitKey, Math.max(60_000, retryAfter ?? 0));
       await this.emit({
         type: "circuit.changed",
         payload: { key: circuitKey, retryAt: until, reason: redact(last) },

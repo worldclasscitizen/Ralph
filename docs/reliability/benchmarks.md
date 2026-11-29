@@ -29,6 +29,8 @@ ralph benchmark run --suite todo --case todo-app --repetitions 1 --keep /absolut
 
 The benchmark isolates the store and UI, uses its own functional oracle, and checks whether the generated tests fail when independent mutations break adding, completing, or undoing tasks. The integrated UI is verified in Chromium before delivery. Run the benchmark from the Ralph source checkout with its development dependencies and `npx playwright install chromium`.
 
+The graph records elapsed time without a session deadline. The Todo suite keeps its 30-call budget. If Ralph cannot deliver, the retained project and worktrees remain available and the report marks the Todo score as not run. The benchmark grades the delivered project.
+
 The approved benchmark routes use registered subscription models in order (GPT‑6.2 Sol, Opus 5.5, Gemini 4 Neon), followed by configured GLM and DeepSeek APIs. Review starts after the model that actually implemented the change. The API fallbacks may review their own implementation if later candidates are unavailable.
 
 After delivery, run the independent desktop and mobile browser checks from the Ralph source checkout. They write screenshots and a report to the provided directory.

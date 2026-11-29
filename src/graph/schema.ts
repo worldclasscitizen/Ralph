@@ -16,7 +16,8 @@ export const RunBudgetSchema = Type.Object(
     maxRevisions: positive,
     maxRepairs: Type.Integer({ minimum: 0 }),
     maxAttempts: positive,
-    activeMs: positive,
+    // Accepted for the integrity check of previously approved plans.
+    activeMs: Type.Optional(positive),
   },
   object,
 );
@@ -29,7 +30,6 @@ export const DEFAULT_BUDGET: RunBudget = {
   maxRevisions: 8,
   maxRepairs: 2,
   maxAttempts: 256,
-  activeMs: 7_200_000,
 };
 export const NodeSchema = Type.Object(
   {

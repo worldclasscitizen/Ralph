@@ -19,6 +19,9 @@ import { workerContract } from "../src/loop/runner.js";
 import { criticPrompt } from "../src/prompts.js";
 import { ProviderGateway } from "../src/gateway/gateway.js";
 import { loadRubric } from "../src/evaluator.js";
+import { DEFAULT_BUDGET } from "../src/graph/schema.js";
+import { RalphError } from "../src/util.js";
+import * as verifierModule from "../src/verifier.js";
 export async function fixture() {
   const root = await mkdtemp(join(tmpdir(), "ralph-graph-e2e-"));
   await git(root, ["init"]);
@@ -315,11 +318,10 @@ it("cancellation is terminal and does not dispatch pending workers", async () =>
   expect((await startRun(plan)).status).toBe("cancelled");
   expect((await resumeGraphRun(root, plan.runId)).attempts).toBe(0);
 });
-it("resume refuses unconfirmed invocations and exhausted active budgets", async () => {
-  for (const kind of ["uncertain", "budget"]) {
+it.each(["uncertain", "legacy-elapsed"])("resumes safely with %s history", async (kind) => {
     const { root, contract } = await fixture();
     const plan = approvePlan(
-      await planRun(root, contract.goal, { contract, mode: "single" }),
+      await planRun(root, contract.goal, { contract, mode: "single", budget: { ...DEFAULT_BUDGET, activeMs: 1 } }),
     );
     const store = await storeFor(root, plan.runId);
     await writeFile(join(store.directory, "plan.json"), JSON.stringify(plan));
@@ -341,17 +343,19 @@ it("resume refuses unconfirmed invocations and exhausted active budgets", async 
       );
     else
       await store.append(
-        { type: "runtime.elapsed", payload: { ms: plan.budget.activeMs } },
+        { type: "runtime.elapsed", payload: { ms: 7_200_000 } },
         1,
       );
     await store.release();
     const state = await resumeGraphRun(root, plan.runId);
-    expect(state.status).toBe("awaiting_input");
-    expect(state.message).toMatch(
-      kind === "uncertain" ? /no confirmed outcome/ : /budget exhausted/,
-    );
-    expect(state.nodes.work?.status).toBe("pending");
-  }
+    if (kind === "uncertain") {
+      expect(state.status).toBe("awaiting_input");
+      expect(state.message).toMatch(/no confirmed outcome/);
+      expect(state.nodes.work?.status).toBe("pending");
+    } else {
+      expect(state.status).toBe("completed");
+      expect(state.activeMs).toBeGreaterThan(7_200_000);
+    }
 });
 it("resumes explicitly reconciled calls without resetting attempt accounting", async () => {
   const { root, contract } = await fixture();
@@ -681,6 +685,111 @@ it("retries a transient final review without running the completed nodes again",
     expect(result.nodes.work?.iteration).toBe(1);
   } finally {
     spy.mockRestore();
+  }
+});
+
+it("reuses the integrated verification when only the final review transport fails", async () => {
+  const { root, contract } = await fixture();
+  const plan = approvePlan(await planRun(root, contract.goal, { contract, mode: "single" }));
+  const verify = verifierModule.runVerifier;
+  const invoke = ProviderGateway.prototype.invoke;
+  let integratedChecks = 0;
+  let finalReviews = 0;
+  const verifier = vi.spyOn(verifierModule, "runVerifier").mockImplementation(async (...args) => {
+    if (args[0].endsWith("integrate-0")) integratedChecks++;
+    return verify(...args);
+  });
+  const provider = vi.spyOn(ProviderGateway.prototype, "invoke").mockImplementation(async function (this: ProviderGateway, ...args) {
+    if (args[1].nodeId === "validate" && ++finalReviews === 1)
+      throw new RalphError("All reviewer responses were invalid", "providers_blocked", 10);
+    return invoke.apply(this, args);
+  });
+  try {
+    const result = await startRun(plan);
+    expect(result.status, result.message).toBe("completed");
+    expect([integratedChecks, finalReviews]).toEqual([1, 2]);
+    expect(result.nodes.integrate?.generation).toBe(0);
+  } finally {
+    provider.mockRestore();
+    verifier.mockRestore();
+  }
+});
+
+it.each([false, true])("retries only the failed review while a sibling is running (permanent failure: %s)", async (permanent) => {
+  const { root, config } = await fixture();
+  config.verifierCommands = ["git diff --check"];
+  const contract = validateContract({
+    taskType: "backend_core", goal: "Build independent outputs", include: ["left.txt", "right.txt"],
+    acceptanceCriteria: ["Both files exist"], verifierCommands: config.verifierCommands,
+    requiredArtifacts: ["left.txt", "right.txt"],
+  }, root);
+  const graph = singleGraph("proposed", {
+    taskType: contract.taskType, goal: "Write left", readPaths: ["**"], writePaths: ["left.txt"],
+    acceptanceCriteria: ["Left exists"], requiredCapabilities: [], inputArtifacts: [],
+    verifierIds: config.verifierCommands, budget: { maxIterations: 1 },
+  });
+  const left = graph.nodes[0]!;
+  left.nodeId = "left";
+  graph.edges[0]!.from = "left";
+  graph.edges.push({ from: "right", to: "integrate", kind: "artifact" });
+  graph.nodes.splice(1, 0, { ...left, nodeId: "right", goal: "Write right", writePaths: ["right.txt"] });
+  const plan = approvePlan(await planRun(root, contract.goal, { contract, config, graph }));
+  const stop = new AbortController();
+  const timeout = setTimeout(() => stop.abort(), 15_000);
+  let rightStarted!: () => void;
+  let releaseRight!: () => void;
+  const started = new Promise<void>((resolve) => { rightStarted = resolve; });
+  const released = new Promise<void>((resolve) => {
+    releaseRight = resolve;
+    stop.signal.addEventListener("abort", resolve as () => void, { once: true });
+  });
+  let writes = 0;
+  let reviews = 0;
+  let callsToVerifier = 0;
+  const verify = verifierModule.runVerifier;
+  const verifier = vi.spyOn(verifierModule, "runVerifier").mockImplementation(async (...args) => {
+    if (args[0].endsWith("left-0")) callsToVerifier++;
+    return verify(...args);
+  });
+  const invoke = ProviderGateway.prototype.invoke;
+  const provider = vi.spyOn(ProviderGateway.prototype, "invoke").mockImplementation(async function (this: ProviderGateway, ...args) {
+    const [routes, request] = args;
+    if (request.nodeId === "right" && request.role === "worker") {
+      rightStarted();
+      await released;
+    }
+    if (request.nodeId === "left" && request.role === "worker") writes++;
+    if (request.nodeId === "left" && request.role === "critic") {
+      await started;
+      reviews++;
+      if (reviews === 2) {
+        const current = await (await storeFor(root, plan.runId)).state();
+        expect(current.nodes.right?.status).toBe("running");
+        expect(await readFile(join(request.projectRoot, "left.txt"), "utf8")).toBe("initial\n");
+        releaseRight();
+      }
+      if (reviews === 1 || permanent) throw new RalphError("Invalid review output", "providers_blocked", 10);
+      expect(request.iteration).toBe(1);
+      expect(routes.length).toBeGreaterThan(0);
+    }
+    return invoke.apply(this, args);
+  });
+  try {
+    const result = await startRun(plan, { signal: stop.signal });
+    expect(result.status, result.message).toBe(permanent ? "awaiting_input" : "completed");
+    expect(result.nodes.right?.status).toBe("completed");
+    expect(result.nodes.left?.iteration).toBe(1);
+    expect([writes, reviews, callsToVerifier]).toEqual([1, 2, 1]);
+    if (permanent) {
+      expect(result.message).toContain("검토만 다시 시도했지만 실패했습니다");
+      expect(result.resultHead).toBeUndefined();
+      expect(await git(root, ["rev-parse", "HEAD"])).toBe(plan.baseHead);
+    } else expect(result.resultHead).toBeTruthy();
+  } finally {
+    clearTimeout(timeout);
+    releaseRight();
+    provider.mockRestore();
+    verifier.mockRestore();
   }
 });
 

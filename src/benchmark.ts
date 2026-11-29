@@ -294,6 +294,7 @@ export async function runBenchmark(
         join(options.keep ?? tmpdir(), `ralph-bench-${testCase.id}-`),
       );
       const started = Date.now();
+      let retainFixture = Boolean(options.keep);
       try {
         await initializeFixture(fixtureRoot, testCase);
         const fixtureConfig = {
@@ -334,7 +335,7 @@ export async function runBenchmark(
               contract,
               mode: "graph",
               ...(testCase.routing === "todo" ? {
-                budget: { ...DEFAULT_BUDGET, maxAttempts: 30, activeMs: 1_200_000 },
+                budget: { ...DEFAULT_BUDGET, maxAttempts: 30 },
               } : {}),
             }),
           ),
@@ -351,11 +352,16 @@ export async function runBenchmark(
           lastCheckpoint: graphResult.resultHead,
         };
         let benchmarkChecks: unknown;
-        let hiddenVerifierPassed = await runHiddenVerifiers(
+        const delivered = run.status === "pass";
+        let hiddenVerifierPassed = (testCase.routing !== "todo" || delivered) && await runHiddenVerifiers(
           fixtureRoot,
           testCase.hiddenVerifierCommands,
         );
-        if (testCase.routing === "todo") {
+        if (testCase.routing === "todo" && !delivered) {
+          retainFixture = true;
+          if (!options.keep) await registerProject(fixtureRoot);
+          benchmarkChecks = { status: "not_run", reason: "Ralph did not deliver a completed project" };
+        } else if (testCase.routing === "todo") {
           const oracle = await runCommand(process.execPath, [TODO_ORACLE, fixtureRoot], { cwd: fixtureRoot, timeoutMs: 60_000 });
           try { benchmarkChecks = JSON.parse(oracle.stdout); }
           catch { benchmarkChecks = { error: (oracle.stderr || "Missing Todo score").slice(-2000) }; }
@@ -375,12 +381,12 @@ export async function runBenchmark(
           iterations: run.iteration,
           durationMs: Date.now() - started,
           ...usage,
-          ...(options.keep ? { sessionId: run.id, projectRoot: fixtureRoot } : {}),
+          ...(retainFixture ? { sessionId: run.id, projectRoot: fixtureRoot } : {}),
           ...(cost ? { estimatedCostUsd: cost.usd ?? undefined, pricedCalls: cost.pricedCalls, modelCalls: cost.calls } : {}),
           ...(benchmarkChecks ? { benchmarkChecks } : {}),
         });
       } finally {
-        if (!options.keep) await rm(fixtureRoot, { recursive: true, force: true });
+        if (!retainFixture) await rm(fixtureRoot, { recursive: true, force: true });
       }
     }
   }

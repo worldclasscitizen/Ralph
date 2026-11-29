@@ -160,7 +160,7 @@ describe("provider gateway", () => {
       empty.gateway.invoke([route], request, new AbortController().signal),
     ).rejects.toThrow(/Empty/);
   });
-  it("rejects delays beyond the active budget and unavailable routes", async () => {
+  it("moves past long provider retry delays without a session deadline", async () => {
     const f = setup([
       {
         text: "",
@@ -173,9 +173,12 @@ describe("provider gateway", () => {
         },
       },
     ]);
-    await expect(
-      f.gateway.invoke([route], request, new AbortController().signal),
-    ).rejects.toThrow(/remaining budget/);
+    const fallback = setup([{ text: "ok", exitCode: 0 }]);
+    f.gateway.adapters.set("fallback", fallback.adapter);
+    const result = await f.gateway.invoke([route, { ...route, connectionId: "fallback" }], request, new AbortController().signal);
+    expect(result.route.connectionId).toBe("fallback");
+    expect(f.calls()).toBe(1);
+    expect(f.gateway.circuits.available(route.connectionId)).toBe(false);
     await expect(
       f.gateway.invoke(
         [{ ...route, connectionId: "absent" }],

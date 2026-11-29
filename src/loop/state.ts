@@ -16,14 +16,41 @@ export interface LoopCheckpoint {
   memory: string;
   result: NodeResult;
 }
-function path(store: RunStore, node: NodeSpec) {
+export interface ReviewCheckpoint {
+  nodeDigest: string;
+  inputDigest: string;
+  iteration: number;
+  head: string;
+  tree: string;
+  execution: { exitCode: number; connectionId: string; modelId: string; provider: string };
+  summary: string;
+  verifierId: string;
+  assessmentId?: string;
+}
+function path(store: RunStore, node: NodeSpec, file = "loop.json") {
   return join(
     store.directory,
     "nodes",
     node.nodeId,
     String(node.generation),
-    "loop.json",
+    file,
   );
+}
+export async function saveReviewCheckpoint(store: RunStore, node: NodeSpec, value: ReviewCheckpoint) {
+  await durableWrite(path(store, node, "review.json"), JSON.stringify({ value, hash: digest(value) }));
+}
+
+export async function loadReviewCheckpoint(store: RunStore, node: NodeSpec, inputDigest: string) {
+  let saved: { value: ReviewCheckpoint; hash: string };
+  try {
+    saved = JSON.parse(await readFile(path(store, node, "review.json"), "utf8"));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+    throw error;
+  }
+  if (saved.hash !== digest(saved.value) || saved.value.nodeDigest !== digest(node) || saved.value.inputDigest !== inputDigest)
+    throw new RalphError("Review checkpoint input or integrity changed", "input_changed", 10);
+  return saved.value;
 }
 export async function saveLoopCheckpoint(
   store: RunStore,

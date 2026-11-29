@@ -24,6 +24,7 @@ import {
 import { legacyPlanInput, migrateGraphState } from "./migration/graph.js";
 import { RalphError } from "./util.js";
 import { registerProject } from "./registry.js";
+import type { GraphRunStatus } from "./graph/schema.js";
 const output = (value: unknown) =>
   process.stdout.write(`${JSON.stringify(value)}\n`);
 const flag = (args: string[], name: string) => {
@@ -72,6 +73,7 @@ async function detach(root: string, runId: string, resume: boolean, hostComputer
       child.once("error", reject);
     });
     child.unref();
+    return child;
   } finally {
     await out.close();
   }
@@ -225,40 +227,35 @@ export async function graphCli(
       JSON.stringify(approved),
     );
     const initialSeq = (await store.state()).seq;
-    await detach(root, plan.runId, false, hostComputerUse && plan.research === true);
-    let after = 0,
-      started = false;
-    for (let tick = 0; tick < 10000; tick++) {
+    const runner = await detach(root, plan.runId, false, hostComputerUse && plan.research === true);
+    let after = eventFormat === "ndjson" ? 0 : initialSeq;
+    let runnerStatus: GraphRunStatus | undefined;
+    const startupDeadline = Date.now() + 30_000;
+    for (;;) {
       await new Promise((r) => setTimeout(r, 300));
-      const state = await store.state();
-      if (
-        state.seq > initialSeq ||
-        state.status === "running" ||
-        state.status === "completed" ||
-        state.status === "failed"
-      )
-        started = true;
-      if (eventFormat === "ndjson")
-        for (const event of await store.readAfter(after)) {
-          after = event.seq;
-          output(event);
-        }
-      if (started && state.status !== "running") {
+      const exited = runner.exitCode !== null || runner.signalCode !== null;
+      for (const event of await store.readAfter(after)) {
+        after = event.seq;
+        if (eventFormat === "ndjson") output(event);
+        if (event.seq > initialSeq && event.type === "run.status") runnerStatus = event.payload.status;
+      }
+      if (runnerStatus && !["running", "stopping"].includes(runnerStatus)) {
+        const state = await store.state();
         output(state);
         process.exitCode = state.status === "completed" ? 0 : 10;
         return true;
       }
-      if (tick > 100 && !started) {
+      if (exited || (!runnerStatus && Date.now() >= startupDeadline)) {
+        const state = await store.state();
         output({
           runId: plan.runId,
           status: state.status,
-          message: "Runner did not start; inspect runner.log",
+          message: exited ? "Runner exited without a final status; inspect runner.log" : "Runner did not start; inspect runner.log",
         });
         process.exitCode = 10;
         return true;
       }
     }
-    return true;
   }
   if (command === "computer-use") {
     const requestId = option(args, "--request");
