@@ -14,6 +14,8 @@ import type {
 import { commandExists, runCommand } from "../util.js";
 import { classifyProviderError, emptyResponseError } from "./errors.js";
 import { providerAllowsModel } from "./models.js";
+import { createInterface } from "node:readline";
+import { StringDecoder } from "node:string_decoder";
 
 /** Trust only the caller-selected worktree inside the Windows sandbox process. */
 export function codexWorkspaceConfig(projectRoot: string, platform = process.platform): string[] {
@@ -112,6 +114,50 @@ export function cleanGoogleBuiltinEnv(): NodeJS.ProcessEnv {
 export class CodexBuiltinAdapter extends CliAdapter {
   id = "codex-builtin";
   command = "codex";
+
+  async deleteHistory(ids: string[], workspaceRoot: string): Promise<boolean> {
+    if (!ids.length || ids.some((id) => !/^(?:thr_[a-zA-Z0-9_-]+|[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})$/i.test(id))) return false;
+    const executable = await resolveExecutable(this.command);
+    return new Promise((resolve) => {
+      const child = spawn(executable.command, [...executable.prefix, "app-server", "--stdio"], {
+        cwd: workspaceRoot, env: cleanCodexEnv(), stdio: ["pipe", "pipe", "ignore"], windowsHide: true,
+      });
+      const lines = createInterface({ input: child.stdout });
+      const pending = new Set(ids.map((_, index) => index + 2));
+      let success = true;
+      let settled = false;
+      const finish = (confirmed: boolean) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        lines.close();
+        child.kill();
+        resolve(confirmed);
+      };
+      const timer = setTimeout(() => finish(false), 12_000);
+      const send = (message: object) => child.stdin.write(JSON.stringify(message) + "\n");
+      child.once("error", () => finish(false));
+      child.once("close", () => finish(false));
+      child.stdin.on("error", () => finish(false));
+      lines.on("line", (line) => {
+        let message;
+        try { message = JSON.parse(line); } catch { return; }
+        if (message.id === 1) {
+          if (message.error) return finish(false);
+          send({ method: "initialized" });
+          ids.forEach((threadId, index) =>
+            send({ id: index + 2, method: "thread/delete", params: { threadId } }));
+        } else if (pending.delete(message.id)) {
+          success = success && !message.error && message.result !== undefined;
+          if (pending.size === 0) finish(success);
+        }
+      });
+      send({ id: 1, method: "initialize", params: {
+        clientInfo: { name: "ralph", title: "Ralph CLI", version: "0.4.0" },
+        capabilities: null,
+      } });
+    });
+  }
 
   async authStatus(): Promise<AuthStatus> {
     const result = await runCommand("codex", ["login", "status"], {
@@ -241,7 +287,14 @@ export class CodexBuiltinAdapter extends CliAdapter {
     signal: AbortSignal,
   ): Promise<AgentResult> {
     const temp = await mkdtemp(join(tmpdir(), "ralph-codex-"));
-    const output = join(temp, "last-message.txt");
+    try {
+      return await this.exec(request, signal, join(temp, "last-message.txt"));
+    } finally {
+      await rm(temp, { recursive: true, force: true });
+    }
+  }
+
+  private async exec(request: AgentRequest, signal: AbortSignal, output: string): Promise<AgentResult> {
     const persistent =
       request.role === "worker" || request.role === "metaPrompter";
     const common = [
@@ -277,12 +330,26 @@ export class CodexBuiltinAdapter extends CliAdapter {
           ...(persistent ? [] : ["--ephemeral"]),
           "-",
         ];
+    const decoder = new StringDecoder();
+    let line = "";
+    let historyId = request.sessionId;
+    function capture(chunk: Buffer) {
+      if (historyId) return;
+      const lines = (line + decoder.write(chunk)).split("\n");
+      line = lines.pop()!;
+      for (const row of lines) {
+        try {
+          const record = JSON.parse(row);
+          if (record.type === "thread.started" && typeof record.thread_id === "string")
+            historyId = record.thread_id;
+        } catch { /* Some versions emit non-JSON startup output. */ }
+      }
+    }
     const result = await runCommand("codex", args, {
-      cwd: request.projectRoot,
-      env: cleanCodexEnv(),
-      input: request.prompt,
-      signal,
-      timeoutMs: 900_000,
+      cwd: request.projectRoot, env: cleanCodexEnv(), input: request.prompt, signal, timeoutMs: 900_000,
+      ...(request.onHistoryId && { onStdout: capture }),
+    }).finally(async () => {
+      if (historyId) await request.onHistoryId?.(historyId);
     });
     let text = "";
     try {
@@ -305,6 +372,7 @@ export class CodexBuiltinAdapter extends CliAdapter {
       typeof started?.thread_id === "string"
         ? started.thread_id
         : request.sessionId;
+    if (persistent && sessionId) await request.onHistoryId?.(sessionId);
     const usages = events
       .filter((event) => event.type === "turn.completed")
       .map((event) => event.usage as Record<string, number> | undefined)
@@ -612,6 +680,28 @@ export class GeminiCliBuiltinAdapter extends CliAdapter {
 
   async listModels(): Promise<ModelDescriptor[]> {
     return [];
+  }
+
+  async deleteHistory(ids: string[], workspaceRoot: string): Promise<boolean> {
+    if (!ids.length) return false;
+    const deadline = AbortSignal.timeout(15_000);
+    let confirmed = true;
+    for (const id of ids) {
+      if (deadline.aborted) return false;
+      if (!/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(id)) {
+        confirmed = false;
+        continue;
+      }
+      try {
+        const result = await runCommand("gemini", ["--delete-session", id], {
+          cwd: workspaceRoot, env: cleanGoogleBuiltinEnv(), signal: deadline, timeoutMs: 8_000,
+        });
+        confirmed = result.exitCode === 0 && /\bdeleted\b/i.test(result.stdout + result.stderr) && confirmed;
+      } catch {
+        confirmed = false;
+      }
+    }
+    return confirmed;
   }
 
   async invoke(

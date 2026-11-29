@@ -28,6 +28,7 @@ import {
 } from "../prompts.js";
 import { parseJsonObject, RalphError, redact } from "../util.js";
 import { RunStore } from "../storage/run-store.js";
+import { providerHistoryWriter } from "../storage/provider-history.js";
 import { durableWrite } from "../storage/journal.js";
 import type { ExecutionPlan, PreparedAnswer } from "../interaction/approval.js";
 import {
@@ -211,6 +212,8 @@ export async function planRun(
       config,
       new BudgetCounter(budget, state.attempts),
       (event) => store.append(event, 1),
+      undefined,
+      providerHistoryWriter(store.directory),
     );
     const signal = new AbortController().signal;
     const drafted =

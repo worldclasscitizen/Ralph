@@ -9,6 +9,7 @@ import {
 } from "../interaction/approval.js";
 import { statePaths } from "../state.js";
 import { RunStore } from "../storage/run-store.js";
+import { providerHistoryWriter } from "../storage/provider-history.js";
 import { durableWrite } from "../storage/journal.js";
 import { NodeExecutionError, schedule } from "../graph/scheduler.js";
 import {
@@ -22,6 +23,7 @@ import {
   type NodeSpec,
   type GraphRunState,
   type GraphRevision,
+  type PauseSource,
 } from "../graph/schema.js";
 import { ProviderGateway } from "../gateway/gateway.js";
 import { routesFor } from "../gateway/routing.js";
@@ -76,12 +78,14 @@ export async function startRun(
   let plan = structuredClone(approved);
   const store = await storeFor(plan.projectRoot, plan.runId);
   if (options.resume) await recoverOwner(store.root);
-  await store.acquire();
+  await store.acquire(undefined, true);
   let lastClock = Date.now();
   let clockActive = false;
   const controller = new AbortController();
   let timer: NodeJS.Timeout | undefined;
   let cancelled = false;
+  let pauseSource: PauseSource | undefined;
+  let finishing = false;
   let commandLoop: Promise<void> = Promise.resolve();
   const recoveryJobs = new Map<string, RecoveryJob>();
   const stop = () =>
@@ -158,8 +162,9 @@ export async function startRun(
       controller.signal,
       ...(options.signal ? [options.signal] : []),
     ]);
-    const gateway = new ProviderGateway(plan.config, budget, (event) =>
-      store.append(event, plan.graph.revision),
+    const gateway = new ProviderGateway(plan.config, budget,
+      (event) => store.append(event, plan.graph.revision),
+      undefined, providerHistoryWriter(store.directory),
     );
     for (const e of events)
       if (e.type === "circuit.changed")
@@ -209,8 +214,22 @@ export async function startRun(
           );
           continue;
         }
+        if (cmd.type === "pause" || cmd.type === "stop" || cmd.type === "cancel") {
+          const latest = await store.state();
+          if (finishing || signal.aborted || ["completed", "failed", "cancelled"].includes(latest.status)) {
+            await store.append(
+              { type: "command.applied", payload: { commandId: cmd.commandId, result: { error: "The run is no longer active." } } },
+              plan.graph.revision,
+            );
+            continue;
+          }
+        }
         if (cmd.type === "approve_final") finalApproved = true;
         if (cmd.type === "cancel") cancelled = true;
+        const shouldPause = cmd.type === "pause" || cmd.type === "stop";
+        if (shouldPause)
+          pauseSource = cmd.source ?? "cli";
+        if (shouldPause || cmd.type === "cancel") stop();
         await store.append(
           {
             type: "command.applied",
@@ -227,7 +246,12 @@ export async function startRun(
           },
           plan.graph.revision,
         );
-        if (cmd.type === "stop" || cmd.type === "cancel") stop();
+        if (shouldPause) {
+          await store.append(
+            { type: "run.status", payload: { status: "stopping", pauseSource } },
+            plan.graph.revision,
+          );
+        }
       }
       const now = Date.now();
       await store.append(
@@ -236,16 +260,16 @@ export async function startRun(
       );
       lastClock = now;
     };
+    await store.append(
+      { type: "run.status", payload: { status: "running" } },
+      plan.graph.revision,
+    );
     await processCommands();
     timer = setInterval(() => {
       commandLoop = commandLoop
         .then(processCommands)
         .catch((e) => controller.abort(e));
     }, 1000);
-    await store.append(
-      { type: "run.status", payload: { status: "running" } },
-      plan.graph.revision,
-    );
     if (options.resume) {
       state = await store.state();
       for (const n of plan.graph.nodes) {
@@ -741,6 +765,8 @@ export async function startRun(
           return pollRecovery(current);
         },
       );
+      finishing = true;
+      await commandLoop;
       if (signal.aborted) {
         await Promise.all([...recoveryJobs.values()].map((job) => job.promise));
         if (discardRequested) {
@@ -751,8 +777,8 @@ export async function startRun(
           {
             type: "run.status",
             payload: {
-              status: cancelled ? "cancelled" : "paused",
-              message: String(signal.reason),
+              status: cancelled ? "cancelled" : pauseSource ? "paused" : "failed",
+              ...(pauseSource ? { pauseSource } : { message: redact(String(signal.reason)) }),
             },
           },
           plan.graph.revision,
@@ -768,7 +794,7 @@ export async function startRun(
           {
             type: "run.status",
             payload: {
-              status: "awaiting_input",
+              status: computerUseBlock ? "awaiting_input" : "failed",
             message: computerUseBlock?.error ?? (recoveryWait && recoveryWaits.get(recoveryWait)) ??
                 "One or more required nodes are blocked; inspect node evidence",
             },

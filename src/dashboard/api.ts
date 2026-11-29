@@ -6,12 +6,13 @@ import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { statePaths, loadConfig } from "../state.js";
 import { replay, RunStore } from "../storage/run-store.js";
+import { deleteSession } from "../storage/session-deletion.js";
 import { collectRoutingHistory } from "../gateway/history.js";
 import { wilsonLower } from "../gateway/metrics.js";
 import { aggregateUsage } from "../gateway/metrics.js";
 import { sessionCost } from "../gateway/session-cost.js";
 import { submitCommand, type RunCommand } from "../runtime/commands.js";
-import { RalphError } from "../util.js";
+import { RalphError, sleep } from "../util.js";
 import { createAdapter } from "../providers/index.js";
 import { providerAllowsModel } from "../providers/models.js";
 import { probeProvider } from "../gateway/capabilities.js";
@@ -261,6 +262,12 @@ export async function handleGraphApi(
       return true;
     }
     const store = new RunStore(paths.root, parts[4]);
+    if (parts.length === 5 && req.method === "DELETE") {
+      const result = await deleteSession(root, store.runId);
+      explanations.forget(root, store.runId);
+      json(res, 200, result);
+      return true;
+    }
     const revision = Number(url.searchParams.get("revision"));
     let rows = await store.readAfter();
     if (revision) {
@@ -279,7 +286,7 @@ export async function handleGraphApi(
       );
       if (end >= 0) rows = rows.slice(0, end);
     }
-    const state = replay(store.runId, rows);
+    const state = revision ? replay(store.runId, rows) : await store.project(rows);
 
     if (state.seq === 0) {
       json(res, 404, { error: "Run not found" });
@@ -384,11 +391,22 @@ export async function handleGraphApi(
     }
     if (parts[5] === "explanations" && parts.length === 6 && req.method === "POST") {
       const items = readExplanationItems(await readBody(req));
-      json(res, 200, await explanations.request(root, items));
+      json(res, 200, await explanations.request(root, items, store.runId));
       return true;
     }
     if (parts[5] === "commands" && req.method === "POST") {
       const command = await readBody(req) as RunCommand;
+      if (command.type === "resume") {
+        const until = Date.now() + 1_500;
+        for (;;) {
+          const owner = await store.liveOwner();
+          if (!owner) break;
+          if (owner !== store.runId || Date.now() >= until || state.status === "running")
+            throw new RalphError("Wait for the current execution to stop before resuming", "run_conflict", 4);
+          // The paused status may arrive just before the supervisor releases its lock.
+          await sleep(30);
+        }
+      }
       const submitted = await submitCommand(store, command);
       if (command.type === "resume" && submitted.created) {
         const child = spawn(
@@ -412,7 +430,8 @@ export async function handleGraphApi(
   } catch (e) {
     json(
       res,
-      e instanceof RalphError && e.code.includes("conflict") ? 409 : 400,
+      e instanceof RalphError && e.code === "run_not_found" ? 404 :
+        e instanceof RalphError && e.code.includes("conflict") ? 409 : 400,
       { error: e instanceof Error ? e.message : String(e) },
     );
     return true;

@@ -86,6 +86,7 @@ export interface AgentRequest {
   projectRoot: string;
   prompt: string;
   sessionId?: string;
+  onHistoryId?: (id: string) => Promise<void>;
   tools?: ToolDefinition[];
   writePaths?: string[];
   excludePaths?: string[];
@@ -180,6 +181,7 @@ export interface ProviderAdapter {
   listModels(): Promise<ModelDescriptor[]>;
   invoke(request: AgentRequest, signal: AbortSignal): Promise<AgentResult>;
   interrupt?(handle: SessionHandle): Promise<void>;
+  deleteHistory?(ids: string[], workspaceRoot: string): Promise<boolean>;
   capacity?(): Promise<CapacitySnapshot>;
 }
 

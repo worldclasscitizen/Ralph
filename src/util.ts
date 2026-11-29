@@ -33,6 +33,7 @@ export async function runCommand(
     cwd?: string;
     env?: NodeJS.ProcessEnv;
     input?: string;
+    onStdout?: (chunk: Buffer) => void;
     signal?: AbortSignal;
     timeoutMs?: number;
   } = {},
@@ -88,7 +89,10 @@ export async function runCommand(
     };
     const abort = () => stop(options.signal?.reason ?? new Error("Aborted"));
     options.signal?.addEventListener("abort", abort, { once: true });
-    child.stdout.on("data", (chunk: Buffer) => stdout.push(chunk));
+    child.stdout.on("data", (chunk: Buffer) => {
+      stdout.push(chunk);
+      options.onStdout?.(chunk);
+    });
     child.stderr.on("data", (chunk: Buffer) => stderr.push(chunk));
     child.stdin.on("error", () => {});
     child.once("error", reject);

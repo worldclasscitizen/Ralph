@@ -83,6 +83,30 @@ abstract class NativeApiAdapter implements ProviderAdapter {
 
 export class OpenAIResponsesAdapter extends NativeApiAdapter {
   id = "openai-api";
+  async deleteHistory(ids: string[]): Promise<boolean> {
+    const baseUrl = this.connection.baseUrl?.replace(/\/$/, "");
+    const key = await this.key();
+    if (!baseUrl || !key || !ids.length || ids.some((id) => !/^resp_[A-Za-z0-9_-]+$/.test(id))) return false;
+    const deadline = AbortSignal.timeout(15_000);
+    let confirmed = true;
+    for (const id of ids) {
+      if (deadline.aborted) return false;
+      try {
+        const response = await fetch(`${baseUrl}/responses/${id}`, {
+          method: "DELETE",
+          headers: { Authorization: `Bearer ${key}` },
+          redirect: "error",
+          signal: AbortSignal.any([deadline, AbortSignal.timeout(8_000)]),
+        });
+        const body = await response.json().catch(() => undefined);
+        confirmed = (response.ok && body?.id === id && body?.deleted === true) && confirmed;
+      } catch {
+        confirmed = false;
+      }
+    }
+    return confirmed;
+  }
+
   async listModels(): Promise<ModelDescriptor[]> {
     const key = await this.key();
     if (!key) return [];
@@ -180,6 +204,7 @@ export class OpenAIResponsesAdapter extends NativeApiAdapter {
           },
         );
         const body = await this.json(response);
+        if (typeof body.id === "string") await request.onHistoryId?.(body.id);
         previousResponseId = String(body.id ?? previousResponseId ?? "");
         const rawUsage = body.usage as Record<string, unknown> | undefined;
         measured &&=

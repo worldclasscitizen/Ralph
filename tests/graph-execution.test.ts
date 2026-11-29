@@ -442,7 +442,7 @@ it.each(["running", "verifying", "retry_wait", "blocked"])(
     expect(result.attempts).toBe(1);
   },
 );
-it("records stale queued commands as conflicts and keeps provider failures blocked", async () => {
+it("records stale queue conflicts and ends the run when its provider cannot execute", async () => {
   const { root, contract, config } = await fixture();
   config.connections = [];
   const plan = approvePlan(
@@ -460,7 +460,7 @@ it("records stale queued commands as conflicts and keeps provider failures block
     JSON.stringify({ commandId: "stale", expectedRevision: 9, type: "cancel" }),
   );
   const result = await startRun(plan);
-  expect(result.status).toBe("awaiting_input");
+  expect(result.status).toBe("failed");
   expect(result.commands.stale).toEqual({ error: "revision_conflict" });
   expect(result.nodes.answer?.status).toBe("blocked");
   expect(result.attempts).toBe(0);
@@ -643,7 +643,7 @@ if (request.nodeId === "validate") {
       }),
     })]));
     if (location !== "relative") {
-      expect(result.status).toBe("awaiting_input");
+      expect(result.status).toBe("failed");
       if (location === "without-audit") expect(result.message).toContain("별도 승인 경로");
       expect(result.latestRecovery).toBeUndefined();
       expect(result.nodes.validate?.error).toContain("evidence/validate.json");
@@ -784,7 +784,7 @@ it.each([false, true])("retries only the failed review while a sibling is runnin
   });
   try {
     const result = await startRun(plan, { signal: stop.signal });
-    expect(result.status, result.message).toBe(permanent ? "awaiting_input" : "completed");
+    expect(result.status, result.message).toBe(permanent ? "failed" : "completed");
     expect(result.nodes.right?.status).toBe("completed");
     expect(result.nodes.left?.iteration).toBe(1);
     expect([writes, reviews, callsToVerifier]).toEqual([1, 2, 1]);

@@ -103,6 +103,7 @@ export type GraphRunStatus =
   | "completed"
   | "failed"
   | "cancelled";
+export type PauseSource = "dashboard" | "chat" | "cli";
 export interface NodeResult {
   nodeId: string;
   generation: number;
@@ -161,6 +162,7 @@ export interface GraphRunState {
   updatedAt: string;
   resultHead?: string;
   message?: string;
+  pauseSource?: PauseSource;
   commands: Record<string, unknown>;
   latestDirection?: AppliedDirection;
   latestRecovery?: AppliedRecovery;
@@ -176,6 +178,7 @@ export type RunEvent =
       type: "run.status";
       payload: {
         status: GraphRunStatus;
+        pauseSource?: PauseSource;
         message?: string;
         resultHead?: string;
       };
@@ -356,6 +359,7 @@ const payloads = {
       ),
       message: Type.Optional(Type.String()),
       resultHead: Type.Optional(Type.String()),
+      pauseSource: Type.Optional(Type.Union([Type.Literal("dashboard"), Type.Literal("chat"), Type.Literal("cli")])),
     },
     object,
   ),

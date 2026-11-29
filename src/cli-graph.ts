@@ -93,6 +93,7 @@ export async function graphCli(
     "__graph-resume",
     "status",
     "stop",
+    "pause",
     "resume",
     "usage",
     "logs",
@@ -278,7 +279,7 @@ export async function graphCli(
   const id =
     option(args, "--run") ??
     args.find((x) => !x.startsWith("--") && x !== "show") ??
-    runs.find((r) => !r.legacy)?.runId;
+    runs.find((r) => !r.legacy && (command !== "pause" || r.status === "running"))?.runId;
   if (command === "status") {
     const show = async () => {
       const list = await listGraphRuns(root);
@@ -347,11 +348,13 @@ export async function graphCli(
       });
     return true;
   }
-  if (command === "stop") {
+  if (command === "stop" || command === "pause") {
     await submitCommand(store, {
       commandId: randomUUID(),
       expectedRevision: (await store.state()).revision,
-      type: flag(args, "--force") ? "cancel" : "stop",
+      ...(command === "pause"
+        ? { type: "pause" as const, source: flag(args, "--from-chat") ? "chat" as const : "cli" as const }
+        : { type: flag(args, "--force") ? "cancel" as const : "stop" as const }),
     });
     output({ runId: id, requested: true });
     return true;

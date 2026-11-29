@@ -1,5 +1,5 @@
 import { assertTransition } from "../runtime/transitions.js";
-import { mkdir, readFile, open, unlink } from "node:fs/promises";
+import { access, mkdir, readFile, open, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { Journal, durableWrite } from "./journal.js";
@@ -37,6 +37,7 @@ export function replay(runId: string, events: EventEnvelope[]): GraphRunState {
         const p = event.payload;
         state.status = p.status;
         state.message = p.message;
+        state.pauseSource = p.pauseSource;
         if (p.resultHead) state.resultHead = p.resultHead;
         break;
       }
@@ -138,8 +139,7 @@ export class RunStore {
   async acquire(recovery?: {
     ownerToken: string;
     recoveryToken: string;
-  }): Promise<void> {
-    await mkdir(this.directory, { recursive: true });
+  }, existingOnly = false): Promise<void> {
     const path = join(this.root, "locks", "graph-owner.json");
     await mkdir(join(this.root, "locks"), { recursive: true });
     const token = randomUUID();
@@ -209,6 +209,63 @@ export class RunStore {
       throw e;
     }
     this.token = token;
+    try {
+      await access(this.deletionLock);
+      throw new RalphError("This session is being deleted", "run_conflict", 4);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+        await this.release();
+        throw error;
+      }
+    }
+    try {
+      if (existingOnly) await access(this.directory);
+      else await mkdir(this.directory, { recursive: true });
+    } catch (error) {
+      await this.release();
+      throw error;
+    }
+  }
+  private get deletionLock(): string {
+    return join(this.root, "locks", `delete-${this.runId}.lock`);
+  }
+  async liveOwner(): Promise<string | undefined> {
+    const owner = await readFile(join(this.root, "locks", "graph-owner.json"), "utf8")
+      .then((value) => JSON.parse(value) as { runId: string; pid: number }, (error) => {
+        if (error.code !== "ENOENT") throw error;
+        return undefined;
+      });
+    if (!owner || !Number.isSafeInteger(owner.pid) || owner.pid <= 0) return undefined;
+    try {
+      process.kill(owner.pid, 0);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ESRCH") return undefined;
+    }
+    return owner.runId;
+  }
+  async claimDeletion(): Promise<() => Promise<void>> {
+    await mkdir(join(this.root, "locks"), { recursive: true });
+    try {
+      await (await open(this.deletionLock, "wx", 0o600)).close();
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "EEXIST")
+        throw new RalphError("This session is being deleted", "run_conflict", 4);
+      throw error;
+    }
+    const release = () => unlink(this.deletionLock);
+    try {
+      const owner = await readFile(join(this.root, "locks", "graph-owner.json"), "utf8")
+        .then((data) => JSON.parse(data), (error) => {
+          if (error.code !== "ENOENT") throw error;
+          return undefined;
+        });
+      if (owner?.runId === this.runId)
+        throw new RalphError("Pause the session and wait for it to stop before deleting it", "run_conflict", 4);
+      return release;
+    } catch (error) {
+      await release();
+      throw error;
+    }
   }
   async release(): Promise<void> {
     if (!this.token) return;
@@ -237,7 +294,36 @@ export class RunStore {
     return (await this.journal.read()).filter((e) => e.seq > seq);
   }
   async state(): Promise<GraphRunState> {
-    return replay(this.runId, await this.journal.read());
+    return this.project(await this.journal.read());
+  }
+  async project(events: EventEnvelope[]): Promise<GraphRunState> {
+    const state = replay(this.runId, events);
+    if (state.status === "running" || state.status === "stopping") {
+      if (await this.liveOwner() === this.runId) return state;
+      return { ...state, status: "failed", pauseSource: undefined, message: "The runner exited before the session could finish." };
+    }
+    if (state.status === "awaiting_input" &&
+      Object.values(state.nodes).some((node) => node.status === "failed" || node.status === "blocked") &&
+      !Object.values(state.nodes).some((node) => node.failure?.code === "computer_use_unavailable") &&
+      state.message?.startsWith("One or more required nodes are blocked"))
+      return { ...state, status: "failed" };
+    if (state.status !== "paused" || state.pauseSource || !state.message) return state;
+    // Old releases wrote the same message for the stop command and process signals.
+    const ended = events.findLastIndex((e) => e.type === "run.status" && e.payload.status === "paused");
+    const previous = events.slice(0, ended).findLastIndex((e) =>
+      e.type === "run.status" && e.payload.status !== "running" && e.payload.status !== "stopping");
+    for (const e of events.slice(previous + 1, ended)) {
+      if (e.type !== "command.applied" ||
+        !(e.payload.result as { accepted?: boolean } | null)?.accepted) continue;
+      const id = safeId(e.payload.commandId);
+      try {
+        const command = JSON.parse(await readFile(join(this.directory, "commands", `${id}.json`), "utf8"));
+        if (command.type === "stop") return { ...state, pauseSource: "cli" };
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      }
+    }
+    return { ...state, status: "failed", message: "Execution ended before the session could finish." };
   }
   async saveSnapshot(): Promise<GraphRunState> {
     const state = await this.state();

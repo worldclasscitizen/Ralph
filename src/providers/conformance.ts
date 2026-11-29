@@ -30,6 +30,7 @@ export interface InvocationRequest {
   };
   outputSchema?: object;
   deadlineAt: string;
+  onHistoryId?: (id: string) => Promise<void>;
 }
 export interface ProviderAdapterV2 {
   describe(): { connectionId: string; mode: string; adapter: string };
@@ -70,6 +71,7 @@ export function adaptProvider(
           responseFormat: request.context.responseFormat,
           benchmarkProfile: request.context.benchmarkProfile,
           sessionId: request.context.sessionId,
+          onHistoryId: request.onHistoryId,
           readPaths: request.permissions.readPaths,
           writePaths: request.permissions.writePaths,
           excludePaths: request.permissions.excludePaths,

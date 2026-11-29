@@ -15,6 +15,7 @@ import { BudgetCounter } from "../runtime/budget.js";
 import { ConnectionLimits } from "./limits.js";
 import { ProviderCircuits } from "./circuits.js";
 import type { PlaybookUse } from "../playbooks.js";
+import type { ProviderAttempt } from "../storage/provider-history.js";
 
 const CALL_TIMEOUT_MS = 900_000;
 const REVIEW_TIMEOUT_MS = 120_000;
@@ -28,6 +29,7 @@ export class ProviderGateway {
     readonly budget: BudgetCounter,
     readonly emit: (event: RunEvent) => Promise<unknown>,
     readonly retryDelay = 2000,
+    private readonly saveHistory?: (attempt: ProviderAttempt) => Promise<void>,
   ) {
     this.adapters = adapterMap(config);
     this.limits = new ConnectionLimits(budget.limits.connectionConcurrency);
@@ -93,6 +95,17 @@ export class ProviderGateway {
             attempts++;
             const attemptId = randomUUID(),
               started = Date.now();
+            const history: ProviderAttempt = {
+              attemptId, connectionId: route.connectionId, adapter: adapter.id,
+              workspace: request.projectRoot, ids: [],
+              transient: ["codex-builtin", "claude-code-builtin"].includes(adapter.id) &&
+                !["worker", "metaPrompter"].includes(request.role) && !request.sessionId,
+            };
+            const remember = async (id: string) => {
+              if (!this.saveHistory || !/^[a-zA-Z0-9_-]{1,160}$/.test(id) || history.ids.includes(id)) return;
+              history.ids.push(id);
+              await this.saveHistory(history);
+            };
             await this.emit({
               type: "invocation.started",
               payload: {
@@ -107,6 +120,7 @@ export class ProviderGateway {
                 ...(request.playbook ? { playbook: request.playbook } : {}),
               },
             });
+            await this.saveHistory?.(history);
             this.circuits.claim(key);
             this.circuits.claim(route.connectionId);
             let result: AgentResult;
@@ -143,6 +157,7 @@ export class ProviderGateway {
                     excludePaths: request.excludePaths ?? [],
                   },
                   deadlineAt: new Date(started + callTimeout).toISOString(),
+                  ...(!history.transient && adapter.deleteHistory ? { onHistoryId: remember } : {}),
                 },
                 AbortSignal.any([signal, timeout]),
               );
@@ -150,6 +165,12 @@ export class ProviderGateway {
               for await (const event of stream) {
                 if (event.type === "error") throw new Error(event.message);
                 final = event.result;
+              }
+              if (!history.transient && adapter.deleteHistory && final?.sessionId)
+                await remember(final.sessionId);
+              if (adapter.id === "openai-api" && final?.exitCode === 0 && history.ids.length) {
+                history.complete = true;
+                await this.saveHistory?.(history);
               }
               signal.throwIfAborted();
               timeout.throwIfAborted();
