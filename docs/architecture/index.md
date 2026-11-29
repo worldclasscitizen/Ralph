@@ -26,7 +26,7 @@ Automatic planning reads the full request and supplied context in the first plan
 
 Only all-of dependencies are supported. Ready nodes are ordered by the number of downstream tasks, then their original order. Completed predecessors never wait for unrelated worker iterations. The supervisor shares a connection semaphore and a conservative verifier semaphore. Verifier commands execute serially across workers because arbitrary project tests may share ports or external resources.
 
-Defaults: four workers; one invocation per connection; 32 nodes per revision; 64 generated node generations; eight revisions; two integration repairs; 256 total attempts; two hours of active runtime; six iterations per logical worker. Input waiting is outside the active clock. The full budget is visible in the plan. Modifying it invalidates approval.
+By default, each run can execute five graph nodes at once and submit up to five simultaneous model calls per connection. A revision can contain up to 32 nodes, with 64 node generations across eight revisions. The defaults allow two integration repairs, 256 total attempts, and six iterations per logical worker. Ralph records active runtime without imposing a session deadline. The plan includes these limits, and changing them invalidates its approval.
 
 ## State and persistence
 

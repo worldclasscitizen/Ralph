@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { ProviderGateway } from "../src/gateway/gateway.js";
 import { BudgetCounter } from "../src/runtime/budget.js";
 import { DEFAULT_BUDGET, type RunEvent } from "../src/graph/schema.js";
@@ -62,6 +62,31 @@ function setup(results: AgentResult[], auth = "authenticated") {
   return { gateway, events, budget, adapter, calls: () => calls };
 }
 describe("provider gateway", () => {
+  it("starts five calls per connection and queues the sixth", async () => {
+    const f = setup([{ text: "ok", exitCode: 0 }]);
+    const alternate = { ...route, connectionId: "another-login" };
+    const signal = new AbortController().signal;
+    const inFlight: string[] = [];
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    f.adapter.invoke = async (req) => {
+      inFlight.push(req.model.connectionId);
+      if (req.model.connectionId === route.connectionId) await held;
+      return { text: "ok", exitCode: 0 };
+    };
+    f.gateway.adapters.set(alternate.connectionId, f.adapter);
+    const calls = Array.from({ length: 6 }, () => f.gateway.invoke([route], request, signal));
+    try {
+      await vi.waitFor(() => expect(inFlight).toEqual(Array(5).fill(route.connectionId)));
+      expect(DEFAULT_BUDGET.concurrency).toBeGreaterThanOrEqual(5);
+      await f.gateway.invoke([alternate], request, signal);
+      expect(inFlight).toEqual([...Array(5).fill(route.connectionId), alternate.connectionId]);
+    } finally {
+      release();
+      await Promise.all(calls);
+    }
+    expect(inFlight.filter((id) => id === route.connectionId)).toHaveLength(6);
+  });
   it("advances the Todo benchmark through unavailable and rejected candidates", async () => {
     const absent = setup([{ text: "unreachable", exitCode: 0 }], "unauthenticated");
     const rejected = setup([{ text: "", exitCode: 1,

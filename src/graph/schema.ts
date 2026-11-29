@@ -23,8 +23,8 @@ export const RunBudgetSchema = Type.Object(
 );
 export type RunBudget = Static<typeof RunBudgetSchema>;
 export const DEFAULT_BUDGET: RunBudget = {
-  concurrency: 4,
-  connectionConcurrency: 1,
+  concurrency: 5,
+  connectionConcurrency: 5,
   maxNodes: 32,
   maxTotalNodes: 64,
   maxRevisions: 8,
