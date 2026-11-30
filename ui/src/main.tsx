@@ -66,11 +66,6 @@ function sessionGroup(status: string) {
   return group < 0 ? 1 : group;
 }
 
-const themes = [
-  { key: "light", icon: "sun", label: "라이트", english: "Light" },
-  { key: "dark", icon: "moon", label: "다크", english: "Dark" },
-] as const;
-
 function reportsFor(runs: SessionRow[]): Report[] {
   return runs
     .flatMap((run) => {
@@ -182,6 +177,7 @@ function App({ language, setLanguage }: {
   const [theme, setTheme] = useState<Theme>(() =>
     localStorage.getItem("ralph.dashboard.theme") === "dark" ? "dark" : "light",
   );
+  const toggleTheme = () => setTheme((current) => current === "light" ? "dark" : "light");
   const [notify, setNotify] = useState(
     () => localStorage.getItem("ralph.dashboard.notify") !== "off",
   );
@@ -723,19 +719,23 @@ function App({ language, setLanguage }: {
             <Icon name="settings" />
             {t("설정", "Settings")}
           </button>
-          <div className="theme-switch" role="group" aria-label={t("화면 테마", "Theme")}>
-            {themes.map((option) => (
-              <button
-                key={option.key}
-                title={t(option.label, option.english)}
-                aria-label={t(`${option.label} 테마`, `${option.english} theme`)}
-                aria-pressed={theme === option.key}
-                onClick={() => setTheme(option.key)}
-              >
-                <Icon name={option.icon} />
-              </button>
-            ))}
-          </div>
+          <button
+            type="button"
+            className="theme-switch"
+            role="switch"
+            aria-label={t("다크 모드", "Dark mode")}
+            aria-checked={theme === "dark"}
+            title={theme === "dark" ? t("라이트 테마로 전환", "Switch to light theme") : t("다크 테마로 전환", "Switch to dark theme")}
+            onClick={toggleTheme}
+          >
+            <span className="theme-option" data-active={theme === "light"}>
+              <Icon name="sun" />
+            </span>
+            <span className="theme-divider" aria-hidden="true" />
+            <span className="theme-option" data-active={theme === "dark"}>
+              <Icon name="moon" />
+            </span>
+          </button>
         </footer>
       </aside>
       <main>
@@ -1164,7 +1164,7 @@ function App({ language, setLanguage }: {
         language={language}
         setLanguage={setLanguage}
         theme={theme}
-        setTheme={setTheme}
+        toggleTheme={toggleTheme}
         easyKorean={easyKorean}
         setEasyKorean={setEasyKorean}
         notify={notify}

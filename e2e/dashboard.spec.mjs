@@ -385,9 +385,22 @@ test("loads Galmuri, keeps completed graphs and zooms around the pointer", async
     Math.abs((y - before.y) / before.zoom - (y - after.y) / after.zoom),
   ).toBeLessThan(1);
 
-  await page.getByRole("button", { name: "다크 테마" }).click();
+  const theme = page.getByRole("switch", { name: "다크 모드" });
+  const light = theme.locator(".theme-option").first();
+  const dark = theme.locator(".theme-option").last();
+  await expect(light).toHaveAttribute("data-active", "true");
+  await light.click();
+  await expect(theme).toBeChecked();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await expect(canvas).toHaveCSS("background-color", "rgb(26, 31, 51)");
+  await expect(dark).toHaveAttribute("data-active", "true");
+  await dark.click();
+  await expect(theme).not.toBeChecked();
+  await theme.locator(".theme-divider").click();
+  await expect(theme).toBeChecked();
+  await theme.press("Space");
+  await expect(theme).not.toBeChecked();
+  await dark.click();
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await expect(page.locator(".react-flow__node")).toHaveCount(4);
@@ -584,6 +597,10 @@ test("settings stays over the run and switches language, theme and toggle state"
   await reports.getByText("OFF", { exact: true }).click();
   await expect(reports.getByText("ON", { exact: true })).toHaveAttribute("data-active", "true");
   const theme = settings.getByRole("button", { name: "화면 테마" });
+  await theme.getByText("라이트", { exact: true }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await theme.locator(".theme-divider").click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
   await theme.getByText("다크", { exact: true }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
 
