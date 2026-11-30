@@ -406,6 +406,50 @@ test("loads Galmuri, keeps completed graphs and zooms around the pointer", async
   await expect(page.locator(".react-flow__node")).toHaveCount(4);
 });
 
+test("theme colors fade between palettes and respect reduced motion", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto("/");
+  await expect(page.locator(".react-flow__node")).toHaveCount(4);
+  const canvas = page.locator(".canvas");
+  const fade = await canvas.evaluate(async (element) => {
+    const before = getComputedStyle(element).backgroundColor;
+    document.querySelector(".theme-switch").click();
+    for (let frame = 0; frame < 15; frame++) {
+      await new Promise(requestAnimationFrame);
+      const transition = element.getAnimations().find((animation) =>
+        animation.transitionProperty === "background-color",
+      );
+      if (!transition) continue;
+      transition.pause();
+      transition.currentTime = transition.effect.getComputedTiming().duration / 2;
+      await new Promise(requestAnimationFrame);
+      const middle = getComputedStyle(element).backgroundColor;
+      transition.finish();
+      return { before, middle };
+    }
+    return { before, middle: null };
+  });
+  expect(fade.before).toBe("rgb(247, 248, 252)");
+  expect(fade.middle).toBeTruthy();
+  expect(fade.middle).not.toBe(fade.before);
+  expect(fade.middle).not.toBe("rgb(26, 31, 51)");
+  await expect(canvas).toHaveCSS("background-color", "rgb(26, 31, 51)");
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.getByRole("switch", { name: "다크 모드" }).click();
+  await expect(canvas).toHaveCSS("background-color", fade.before);
+  expect(await canvas.evaluate((element) => element.getAnimations().length)).toBe(0);
+});
+
+test("the saved dark theme is applied before the dashboard bundle runs", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("ralph.dashboard.theme", "dark"));
+  await page.route("**/app.js", (route) => route.abort());
+  await page.goto("/");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expect(page.locator("html")).toHaveCSS("background-color", "rgb(24, 28, 46)");
+  await expect(page.locator("html")).not.toHaveAttribute("data-theme-transition", "");
+});
+
 async function observeDashboardEvents(page) {
   await page.addInitScript(() => {
     window.EventSource = class extends EventTarget {

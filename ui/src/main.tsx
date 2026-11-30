@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "@xyflow/react/dist/style.css";
 import "./styles.css";
@@ -175,9 +175,18 @@ function App({ language, setLanguage }: {
   const [search, setSearch] = useState("");
   const [revision, setRevision] = useState("latest");
   const [theme, setTheme] = useState<Theme>(() =>
-    localStorage.getItem("ralph.dashboard.theme") === "dark" ? "dark" : "light",
+    document.documentElement.dataset.theme === "dark" ? "dark" : "light",
   );
-  const toggleTheme = () => setTheme((current) => current === "light" ? "dark" : "light");
+  const themeTransitionTimer = useRef<number>(undefined);
+  function toggleTheme() {
+    const root = document.documentElement;
+    root.dataset.themeTransition = "";
+    window.clearTimeout(themeTransitionTimer.current);
+    themeTransitionTimer.current = window.setTimeout(() => {
+      delete root.dataset.themeTransition;
+    }, 300);
+    setTheme((current) => current === "light" ? "dark" : "light");
+  }
   const [notify, setNotify] = useState(
     () => localStorage.getItem("ralph.dashboard.notify") !== "off",
   );
@@ -234,10 +243,14 @@ function App({ language, setLanguage }: {
   useEffect(() => {
     if (sessionMenu) sessionMenuButton.current?.focus();
   }, [sessionMenu]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     document.documentElement.dataset.theme = theme;
     localStorage.setItem("ralph.dashboard.theme", theme);
   }, [theme]);
+  useEffect(() => () => {
+    window.clearTimeout(themeTransitionTimer.current);
+    delete document.documentElement.dataset.themeTransition;
+  }, []);
   useEffect(() => {
     localStorage.setItem("ralph.dashboard.notify", notify ? "on" : "off");
   }, [notify]);
