@@ -24,6 +24,7 @@ import { projectEvent } from "./projection";
 import { useExplanations } from "./explanations";
 import { SessionCostButton, SessionCostPopover } from "./session-cost";
 import { DeleteSessionDialog, SessionDeletionReceipt } from "./session-deletion";
+import { NoticeDetails, RunNotice } from "./notice";
 import type { SessionDeletion } from "../../src/dashboard/session-deletion-result";
 
 type View = "runs" | "metrics";
@@ -189,6 +190,7 @@ function App({ language, setLanguage }: {
     () => localStorage.getItem("ralph.dashboard.easyKorean") !== "off",
   );
   const [toast, setToast] = useState<Report>();
+  const [noticeDetails, setNoticeDetails] = useState<{ message: string; report?: Report }>();
   const [directionRequest, setDirectionRequest] = useState<{
     session: string;
     commandId: string;
@@ -609,6 +611,12 @@ function App({ language, setLanguage }: {
     currentRun?.message === "Error: Execution stopped; partial work is retained"
     ? t("작업이 끝나기 전에 실행이 종료됐어요. 완료한 작업은 기록에 남아 있어요.", "Execution ended early. Completed work is still in the record.")
     : explain("report", currentRun?.message) || currentRun?.message;
+  const showNotice = (message: string) => setNoticeDetails({ message });
+  const recovery = latest ? currentRun?.latestRecovery : undefined;
+  const recoveryLabel = recovery && t(`${recovery.nodeId} 복구`, `Recovered ${recovery.nodeId}`);
+  const recoverySuffix = recovery?.reused.length > 0
+    ? t(` · 완료 노드 ${recovery.reused.length}개 재사용`, ` · Reused ${recovery.reused.length} completed nodes`)
+    : "";
 
   return (
     <div
@@ -870,58 +878,43 @@ function App({ language, setLanguage }: {
               )}
             />
             {currentRun?.message && !["failed", "paused", "stopping"].includes(state) && (
-              <div className="notice">
-                {explain("report", currentRun.message) || currentRun.message}
+              <RunNotice onOpen={showNotice} message={explain("report", currentRun.message) || currentRun.message}
+                fullMessage={currentRun.message}>
                 {latest && currentRun.message.includes("T3") && (
                   <button onClick={() => command("approve_final")}>
                     {t("최종 결과 확인", "Review final result")}
                   </button>
                 )}
-              </div>
+              </RunNotice>
             )}
             {latest && discardId && !discardResult && (
-              <div role="status" className="notice">
-                {state === "running"
+              <RunNotice role="status" onOpen={showNotice} message={state === "running"
                   ? t("작업 취소와 변경 되돌리기를 요청했습니다.", "Requested cancellation and rollback.")
-                  : t("요청을 처리하기 전에 실행이 끝났거나 일시 정지됐습니다.", "The run finished or paused before the request was processed.")}
-              </div>
+                  : t("요청을 처리하기 전에 실행이 끝났거나 일시 정지됐습니다.", "The run finished or paused before the request was processed.")} />
             )}
             {latest && discardResult?.error && (
-              <div role="alert" className="notice">
-                {discardResult.error}
-              </div>
+              <RunNotice role="alert" onOpen={showNotice} message={discardResult.error} />
             )}
             {latest && pendingDirection && !directionResult && (
-              <div role="status" className="notice">
-                {state === "running"
+              <RunNotice role="status" onOpen={showNotice} message={state === "running"
                   ? t("방향 변경을 요청했습니다. 관련 작업이 안전하게 멈출 수 있는 지점까지 기다리는 중입니다.", "Direction change requested. Waiting for the affected work to reach a safe stopping point.")
-                  : t("방향을 바꾸기 전에 실행이 끝났거나 일시 정지됐습니다.", "The run finished or paused before the direction could change.")}
-              </div>
+                  : t("방향을 바꾸기 전에 실행이 끝났거나 일시 정지됐습니다.", "The run finished or paused before the direction could change.")} />
             )}
             {latest && directionResult?.error && (
-              <div role="alert" className="notice">
-                {directionResult.error}
-              </div>
+              <RunNotice role="alert" onOpen={showNotice} message={directionResult.error} />
             )}
-            {latest && currentRun?.latestRecovery && (
-              <div className="notice">
-                <span>
-                  {t(`${currentRun.latestRecovery.nodeId} 복구`, `Recovered ${currentRun.latestRecovery.nodeId}`)} ·{" "}
-                  {explain("report", currentRun.latestRecovery.diagnosis) || currentRun.latestRecovery.diagnosis}
-                  {currentRun.latestRecovery.reused.length > 0 &&
-                    t(` · 완료 노드 ${currentRun.latestRecovery.reused.length}개 재사용`, ` · Reused ${currentRun.latestRecovery.reused.length} completed nodes`)}
-                </span>
-              </div>
+            {recovery && (
+              <RunNotice onOpen={showNotice}
+                message={`${recoveryLabel} · ${explain("report", recovery.diagnosis) || recovery.diagnosis}${recoverySuffix}`}
+                fullMessage={`${recoveryLabel} · ${recovery.diagnosis}${recoverySuffix}`} />
             )}
             {latest && currentRun?.latestDirection && (
-              <div role="status" className="notice">
-                {t(
+              <RunNotice role="status" onOpen={showNotice} message={t(
                   `${currentRun.latestDirection.nodeId}의 방향을 바꿨어요. 변경된 작업 ${currentRun.latestDirection.rerun.join(", ")}.`,
                   `Updated the direction for ${currentRun.latestDirection.nodeId}. Affected tasks: ${currentRun.latestDirection.rerun.join(", ")}.`,
-                )}
-                {currentRun.latestDirection.reused.length > 0 &&
-                  t(` 다시 사용한 작업 ${currentRun.latestDirection.reused.join(", ")}.`, ` Reused tasks: ${currentRun.latestDirection.reused.join(", ")}.`)}
-              </div>
+                ) + (currentRun.latestDirection.reused.length > 0
+                  ? t(` 다시 사용한 작업 ${currentRun.latestDirection.reused.join(", ")}.`, ` Reused tasks: ${currentRun.latestDirection.reused.join(", ")}.`)
+                  : "")} />
             )}
             <footer className="run-footer">
               <div className="last-event">
@@ -1135,10 +1128,13 @@ function App({ language, setLanguage }: {
         {deletion && view === "runs" && <SessionDeletionReceipt receipt={deletion} close={() => setDeletion(undefined)} />}
         {notify && toast && view === "runs" && (
           <div className="report-toast">
-            <button onClick={() => openReport(toast)}>
+            <button type="button" className="report-toast-open" aria-haspopup="dialog"
+              onClick={() => setNoticeDetails({ message: toast.text, report: toast })}>
               <Icon name="inbox" />
-              <span>
-                {t("확인이 필요한 보고", "Report needs attention")}<strong>{toast.goal}</strong>
+              <span className="report-toast-copy">
+                <span>{t("확인이 필요한 보고", "Report needs attention")}</span>
+                <strong className="notice-ellipsis">{toast.goal}</strong>
+                <span className="notice-ellipsis">{explain("report", toast.text) || toast.text}</span>
               </span>
             </button>
             <button
@@ -1151,6 +1147,11 @@ function App({ language, setLanguage }: {
           </div>
         )}
       </main>
+      {noticeDetails && (
+        <NoticeDetails message={noticeDetails.message} goal={noticeDetails.report?.goal}
+          onClose={() => setNoticeDetails(undefined)}
+          openRelated={noticeDetails.report && (() => openReport(noticeDetails.report!))} />
+      )}
       {deleteTarget && <DeleteSessionDialog
         goal={deleteTarget.goal ?? deleteTarget.runId}
         busy={deleting}

@@ -461,6 +461,49 @@ test("a packet reaches the end of its edge and a resolved alert clears", async (
   await expect(packet).toHaveCount(0);
 });
 
+test("long bottom notices fit a narrow viewport and open the complete message", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 740 });
+  await page.addInitScript(() => localStorage.setItem("ralph.dashboard.easyKorean", "off"));
+  const { path, snapshot, send } = await observeDashboardEvents(page);
+  snapshot.status = "running";
+  await page.route(`**${path}`, (route) => route.fulfill({ json: snapshot }));
+  await page.goto("/");
+  await page.waitForFunction(() => window.dashboardEventStream);
+
+  const message = `검증 결과를 확인해 주세요.\n${"경고기록".repeat(850)}\n마지막 줄까지 확인할 수 있어요.`;
+  await send("run.status", { status: "awaiting_input", message });
+  const toast = page.locator(".report-toast");
+  const banner = page.locator(".notice-preview");
+  for (const preview of [toast.locator(".notice-ellipsis").last(), banner.locator(".notice-ellipsis")]) {
+    await expect(preview).toBeVisible();
+    expect(await preview.evaluate((element) => ({
+      ellipsis: getComputedStyle(element).textOverflow,
+      overflows: element.scrollWidth > element.clientWidth,
+      insideWindow: element.getBoundingClientRect().right <= window.innerWidth,
+    }))).toEqual({ ellipsis: "ellipsis", overflows: true, insideWindow: true });
+  }
+
+  const expand = toast.locator(".report-toast-open");
+  await expand.focus();
+  await page.keyboard.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "알림 내용" });
+  const fullMessage = dialog.getByRole("region", { name: "전체 메시지" });
+  await expect(dialog).toBeVisible();
+  expect(await fullMessage.textContent()).toBe(message);
+  expect(await fullMessage.evaluate((element) =>
+    element.scrollHeight > element.clientHeight && element.scrollWidth === element.clientWidth,
+  )).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(expand).toBeFocused();
+
+  await banner.click();
+  await expect(dialog).toBeVisible();
+  expect(await fullMessage.textContent()).toBe(message);
+  await dialog.getByRole("button", { name: "닫기", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+});
+
 test("simple Korean follows node changes while model IDs and activity originals stay accessible", async ({ page }) => {
   const { path, graph, snapshot, send } = await observeDashboardEvents(page);
   const batches = [];
