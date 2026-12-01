@@ -45,25 +45,24 @@ For another compatible endpoint, add an explicit connection with adapter `openai
 
 ## Model catalog
 
-The candidate model pool is data, not code. The router reads only the Ed25519-signed `assets/catalog-v2.json` (with `assets/catalog-v2.sig` and the public trust anchor in `src/catalog-key.ts`), filtered by configured connection adapter, capability and expiry in `src/router.ts`. Inspect it with `ralph catalog show`, `ralph catalog diff` and `ralph catalog update`; `npm run catalog:audit` verifies the v2 signature, the trust anchor, the six official evidence hosts and that the legacy `assets/catalog.json`/`catalog.sig` pair stays byte-identical to the frozen v0.2 channel.
+Automatic routing draws from the signed catalog, including models that match an enabled connection and its selections. The signature is checked with the Ed25519 key in `src/catalog-key.ts`. Use `ralph catalog status` to inspect the active catalog, `ralph catalog diff` to compare it with the remote catalog, and `ralph catalog update` followed by `ralph config refresh` to update the catalog and regenerate the project's candidates. The dashboard shows which models are in use.
 
-Catalog version 6 (checked 2026-09-27, expires 2027-03-27) lists only the newest model of each tier; superseded ids are removed instead of kept as silent fallbacks. A cached catalog is used only when it is strictly newer than the bundled one, so a stale cache can never shadow the signature-verified artifact shipped with the package.
+Ralph 0.5.0 ships model catalog `v0.1`. The public version starts with Ralph's major version. Ralph `2.0.2`, for example, can use catalog `v2`, `v2.1`, or `v2.2` as the catalog changes. The signed file `assets/catalog-v2.json` uses schema 2, and its numeric `version` field counts updates for clients that previously used a single integer. The public version is in `catalogVersion`.
 
-| Adapter | Candidate models | Vision | Effort strings |
-|---|---|---|---|
-| codex-builtin | gpt-6-astra, gpt-6-sol, gpt-6-luna | no | low, medium, high |
-| openai-api | gpt-6-astra, gpt-6-sol, gpt-6-luna | yes | low, medium, high |
-| claude-code-builtin | claude-opus-5-5, claude-fable-5-1 | yes | low, medium, high |
-| anthropic-api | claude-opus-5-5, claude-fable-5-1 | yes | low, medium, high |
-| gemini-cli-builtin | gemini-3.8-flash | yes | low, medium, high |
-| gemini-api | gemini-3.8-flash | yes | low, medium, high |
-| deepseek-api | deepseek-flash (`DeepSeek-V4.1-Flash`) | yes | low, medium, high |
-| zai-general-api | glm-5.3, glm-5.3-flash | glm-5.3 no, flash yes | low, high, max |
-| zai-coding-plan | glm-5.3, glm-5.3-flash | glm-5.3 no, flash yes | low, high, max |
+| Adapter | Catalog models |
+|---|---|
+| codex-builtin | GPT-6.2 Astra, GPT-6.2 Sol, GPT-6.1 Terra, GPT-6.1 Sol, GPT-6 Astra, GPT-6 Sol, GPT-6 Luna |
+| openai-api | GPT-6.2 Astra, GPT-6.2 Sol, GPT-6 Astra, GPT-6 Sol, GPT-6 Luna |
+| claude-code-builtin | Claude Opus 5.5, Claude Sonnet 5.5, Claude Haiku 5.5, Claude Fable 5.1 |
+| anthropic-api | Claude Opus 5.5, Claude Sonnet 5.5, Claude Haiku 5.5, Claude Fable 5.2 and 5.1 |
+| antigravity-builtin | Gemini 4 Neon, Carbon and Hydrogen, with the CLI model IDs for each supported effort |
+| gemini-api | Gemini 4 Neon, Carbon, Hydrogen and Argon, Gemini 3.8 Flash |
+| gemini-cli-builtin | Gemini 3.8 Flash |
+| deepseek-api | DeepSeek V4.1 Flash, DeepSeek V4 Pro |
+| zai-general-api | GLM-5.3, GLM-5.3 Flash |
+| zai-coding-plan | GLM-5.4, GLM-5.3, GLM-5.3 Flash |
 
-Every entry is `qualityTier: "unrated"` with null scores and cites one official provider page from an allow-listed host (`learn.chatgpt.com`, `developers.openai.com`, `platform.claude.com`, `ai.google.dev`, `api-docs.deepseek.com`, `docs.z.ai`). Entries expire after six months, so an unrefreshed catalog drops models instead of routing to them forever. No measured benchmark value is published for these models; adding one requires provenance recorded in `gateway/measurements.ts`, never an estimate.
-
-Model admission is deliberately narrow. `claude-haiku-4-5` is excluded: it is the only current Claude limited to 200K context, and the credible criticism against it is specifically about autonomous coding-agent work, which is exactly this project's workload. `deepseek-v4-pro` is excluded because DeepSeek rerouted that id to `deepseek-flash` on 2026-09-14, so it no longer names a distinct model. Claude Mythos 5.1 (invite-only) and Gemini Pro previews are excluded because they are not generally available. `gemini-3.8-flash` is kept as the only generally available Gemini, but it is also the entry with the weakest reliability signal (reports of elevated latency and `MODEL_CAPACITY_EXHAUSTED` errors) and is not live-verified. `gpt-6-sol` carries mixed community sentiment and is therefore a candidate, not a default; it is the one model with a live certificate.
+Entries cite official provider docs and expire within six months of their last check. All current entries are unrated until measurements are available. A verified cache takes precedence only if its signed sequence is newer than the bundled one. `npm run catalog:audit` checks the signature, the package major version, evidence sources and the original legacy catalog.
 
 ## Assignment
 

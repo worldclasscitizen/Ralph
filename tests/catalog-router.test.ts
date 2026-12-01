@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import {
   loadCatalog,
   catalogStatus,
+  catalogVersionLabel,
   validateCatalog,
   updateCatalog,
   catalogDiff,
@@ -20,6 +21,9 @@ describe("signed catalog and deterministic router", () => {
     const changes: Array<(c: any) => void> = [
       (c) => (c.schemaVersion = 3),
       (c) => (c.version = 0),
+      (c) => (c.catalogVersion = "2.01"),
+      (c) => (c.catalogVersion = "2.1.3"),
+      (c) => (c.catalogVersion = "v2"),
       (c) => (c.generatedAt = "invalid"),
       (c) => (c.models = {}),
       (c) => c.models.push(c.models[0]),
@@ -87,6 +91,8 @@ describe("signed catalog and deterministic router", () => {
       expect((await loadCatalog()).schemaVersion).toBe(2);
       const status = await catalogStatus({ checkRemote: true });
       expect(status.cacheVersion).toBe(catalog.version);
+      expect(status.selectedCatalogVersion).toBe(catalog.catalogVersion);
+      expect(status.remoteCatalogVersion).toBe(catalog.catalogVersion);
       expect(status.changes).toEqual({ added: [], removed: [], modified: [] });
       expect(await catalogDiff()).toMatchObject({ from: catalog.version, to: catalog.version });
       expect(await previewCatalogUpdate()).toBeUndefined();
@@ -109,10 +115,17 @@ describe("signed catalog and deterministic router", () => {
     const bundled = JSON.parse(await readFile("assets/catalog-v2.json", "utf8"));
     const status = await catalogStatus({ offline: true });
     expect(status.bundledVersion).toBe(bundled.version);
+    expect(status.selectedCatalogVersion).toBe(bundled.catalogVersion);
     expect(status.signatureValid).toBe(true);
     const catalog = await loadCatalog();
     expect(catalog.schemaVersion).toBe(2);
     expect(catalog.models.length).toBeGreaterThan(0);
+    const { catalogVersion: _, ...legacyNumbering } = catalog;
+    validateCatalog(legacyNumbering);
+    expect(catalogVersionLabel(legacyNumbering)).toBe(String(catalog.version));
+    for (const catalogVersion of ["2", "2.1", "2.10"]) {
+      validateCatalog({ ...catalog, catalogVersion });
+    }
   });
 
   it("keeps unrated routes deterministic without invented speed preferences", async () => {
