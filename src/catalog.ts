@@ -281,9 +281,10 @@ export async function catalogStatus(
   if (options.checkRemote && !options.offline) {
     try {
       const remote = await fetchRemote(cached?.meta.etag, true);
+      const remoteCatalog = remote?.catalog ?? cached?.catalog ?? selected;
       status.remoteChecked = true;
-      status.remoteVersion = remote?.catalog.version ?? selected.version;
-      status.remoteCatalogVersion = catalogVersionLabel(remote?.catalog ?? selected);
+      status.remoteVersion = remoteCatalog.version;
+      status.remoteCatalogVersion = catalogVersionLabel(remoteCatalog);
       if (remote) status.changes = compareCatalogs(selected, remote.catalog);
       status.message = remote
         ? "서명된 원격 카탈로그를 확인했습니다."
@@ -383,7 +384,7 @@ export async function updateCatalog(): Promise<ModelCatalog> {
         lastCheckSucceeded: true,
         lastError: undefined,
       });
-    return cached?.catalog ?? bundled.catalog;
+    return current;
   }
   if (remote.catalog.version < currentVersion)
     throw new Error("카탈로그 rollback을 거부했습니다.");

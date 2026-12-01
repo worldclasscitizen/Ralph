@@ -249,8 +249,8 @@ export function Metrics({
           catalog.routingCatalogVersion !== catalog.catalogVersion && (
             <p>
               {t(
-                `저장된 실행 경로는 카탈로그 v${catalog.routingCatalogVersion} 기준이에요.`,
-                `Saved routes use catalog v${catalog.routingCatalogVersion}.`,
+                "새 카탈로그의 모델 후보를 적용하려면 프로젝트 설정을 갱신해 주세요.",
+                "Refresh the project configuration to use this catalog’s model candidates.",
               )}
             </p>
           )}
