@@ -24,8 +24,13 @@ A cheaper or faster route is accepted automatically only when qualified quality 
 Run one repeatable Todo workload and retain the project and dashboard session:
 
 ```bash
-ralph benchmark run --suite todo --case todo-app --repetitions 1 --keep /absolute/output/directory
+output=$(mktemp -d "$HOME/Downloads/Ralph Todo Benchmark-XXXXXX")
+ralph benchmark run --suite todo --case todo-app --repetitions 1 --keep "$output" > "$output/benchmark.json"
 ```
+
+The source checkout automatically records each benchmark run with results, including failed runs, in `.ralph/benchmark-history/<run-id>.md`. The Markdown records contain the suite version, timestamps, outcomes, available scores, elapsed time, and available model call and API cost figures. The directory is ignored by Git. These records remain available after the corresponding Downloads folders are removed. Keep screenshots, recordings, and generated project files in the Downloads folder for that run.
+
+The Todo and 24-case quality benchmarks are both at `v1`. The version is the `-vN` suffix of the suite name. Before changing a benchmark in a way that affects comparability, report the proposed change, why it is needed, and how it affects comparison with previous runs. Get the maintainer's approval before incrementing the version and preserve the version on historical results.
 
 The benchmark isolates the store and UI, uses its own functional oracle, and checks whether the generated tests fail when independent mutations break adding, completing, or undoing tasks. The integrated UI is verified in Chromium before delivery. Run the benchmark from the Ralph source checkout with its development dependencies and `npx playwright install chromium`.
 

@@ -16,6 +16,7 @@ import { sessionCost } from "./gateway/session-cost.js";
 import { registerProject } from "./registry.js";
 import { DEFAULT_BUDGET } from "./graph/schema.js";
 import { preflightTodoBrowser } from "./runtime/quality.js";
+import { writeBenchmarkHistory } from "./benchmark-history.js";
 
 const DEFAULT_SUITE = fileURLToPath(
   new URL("../assets/benchmarks/quality-suite.json", import.meta.url),
@@ -396,6 +397,7 @@ export async function runBenchmark(
   const directory = join(paths.root, "benchmarks");
   await mkdir(directory, { recursive: true });
   await writeJson(join(directory, `${result.id}.json`), result);
+  await writeBenchmarkHistory(result);
   return result;
 }
 

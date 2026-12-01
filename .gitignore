@@ -11,6 +11,7 @@
 .ralph/.lock/
 .ralph/commands.local.sh
 .ralph/OPERATOR_NOTE.local.md
+/.ralph/benchmark-history/
 
 # 종속성
 node_modules/
