@@ -1,8 +1,8 @@
 {
   "schemaVersion": 2,
   "keyId": "11bfb3068d46cbcd315bb4a8c49b3fdd79cde49dddf292ce0f58321f3cbe0590",
-  "version": 7,
-  "generatedAt": "2026-11-17T19:58:21.411Z",
+  "version": 8,
+  "generatedAt": "2026-12-01T16:26:37.122Z",
   "models": [
     {
       "provider": "openai",
@@ -490,8 +490,8 @@
       "modelId": "deepseek-flash",
       "displayName": "DeepSeek V4.1 Flash",
       "qualityTier": "unrated",
-      "checkedAt": "2026-09-27T00:00:00.000Z",
-      "expiresAt": "2027-03-27T00:00:00.000Z",
+      "checkedAt": "2026-12-01T16:26:37.122Z",
+      "expiresAt": "2027-06-01T16:26:37.122Z",
       "capabilities": {
         "reasoning": null,
         "coding": null,
@@ -513,14 +513,14 @@
       "reliabilityBaseline": null,
       "supportedEfforts": [
         "low",
-        "medium",
-        "high"
+        "high",
+        "max"
       ],
-      "recommendedEffort": "low",
+      "recommendedEffort": "high",
       "evidence": [
         {
-          "source": "https://api-docs.deepseek.com/updates/",
-          "checkedAt": "2026-09-27"
+          "source": "https://api-docs.deepseek.com/quick_start/pricing/",
+          "checkedAt": "2026-12-01"
         }
       ]
     },
@@ -690,8 +690,178 @@
       "modelId": "gpt-6.2-sol",
       "displayName": "GPT-6.2 Sol",
       "qualityTier": "unrated",
-      "checkedAt": "2026-11-17T19:58:21.411Z",
-      "expiresAt": "2027-05-17T19:58:21.411Z",
+      "checkedAt": "2026-12-01T16:26:37.122Z",
+      "expiresAt": "2027-06-01T16:26:37.122Z",
+      "capabilities": {
+        "reasoning": null,
+        "coding": null,
+        "structuredOutput": true,
+        "vision": false,
+        "toolUse": true,
+        "longContext": true
+      },
+      "taskAffinity": {
+        "planning_architecture": null,
+        "frontend_visual": null,
+        "backend_core": null,
+        "tdd_debugging": null,
+        "static_review": null,
+        "delivery_evidence": null
+      },
+      "costTier": null,
+      "latencyTier": null,
+      "reliabilityBaseline": null,
+      "supportedEfforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max",
+        "ultra"
+      ],
+      "recommendedEffort": "medium",
+      "evidence": [
+        {
+          "source": "https://learn.chatgpt.com/docs/models",
+          "checkedAt": "2026-12-01"
+        }
+      ]
+    },
+    {
+      "provider": "openai",
+      "adapter": "openai-api",
+      "modelId": "gpt-6.2-sol",
+      "displayName": "GPT-6.2 Sol",
+      "qualityTier": "unrated",
+      "checkedAt": "2026-12-01T16:26:37.122Z",
+      "expiresAt": "2027-06-01T16:26:37.122Z",
+      "capabilities": {
+        "reasoning": null,
+        "coding": null,
+        "structuredOutput": true,
+        "vision": true,
+        "toolUse": true,
+        "longContext": true
+      },
+      "taskAffinity": {
+        "planning_architecture": null,
+        "frontend_visual": null,
+        "backend_core": null,
+        "tdd_debugging": null,
+        "static_review": null,
+        "delivery_evidence": null
+      },
+      "costTier": null,
+      "latencyTier": null,
+      "reliabilityBaseline": null,
+      "supportedEfforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "recommendedEffort": "medium",
+      "evidence": [
+        {
+          "source": "https://developers.openai.com/api/docs/models/gpt-6.2-sol",
+          "checkedAt": "2026-12-01"
+        }
+      ]
+    },
+    {
+      "provider": "openai",
+      "adapter": "codex-builtin",
+      "modelId": "gpt-6.2-astra",
+      "displayName": "GPT-6.2 Astra",
+      "qualityTier": "unrated",
+      "checkedAt": "2026-12-01T16:26:37.122Z",
+      "expiresAt": "2027-06-01T16:26:37.122Z",
+      "capabilities": {
+        "reasoning": null,
+        "coding": null,
+        "structuredOutput": true,
+        "vision": false,
+        "toolUse": true,
+        "longContext": true
+      },
+      "taskAffinity": {
+        "planning_architecture": null,
+        "frontend_visual": null,
+        "backend_core": null,
+        "tdd_debugging": null,
+        "static_review": null,
+        "delivery_evidence": null
+      },
+      "costTier": null,
+      "latencyTier": null,
+      "reliabilityBaseline": null,
+      "supportedEfforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max",
+        "ultra"
+      ],
+      "recommendedEffort": "high",
+      "evidence": [
+        {
+          "source": "https://learn.chatgpt.com/docs/models",
+          "checkedAt": "2026-12-01"
+        }
+      ]
+    },
+    {
+      "provider": "openai",
+      "adapter": "openai-api",
+      "modelId": "gpt-6.2-astra",
+      "displayName": "GPT-6.2 Astra",
+      "qualityTier": "unrated",
+      "checkedAt": "2026-12-01T16:26:37.122Z",
+      "expiresAt": "2027-06-01T16:26:37.122Z",
+      "capabilities": {
+        "reasoning": null,
+        "coding": null,
+        "structuredOutput": true,
+        "vision": true,
+        "toolUse": true,
+        "longContext": true
+      },
+      "taskAffinity": {
+        "planning_architecture": null,
+        "frontend_visual": null,
+        "backend_core": null,
+        "tdd_debugging": null,
+        "static_review": null,
+        "delivery_evidence": null
+      },
+      "costTier": null,
+      "latencyTier": null,
+      "reliabilityBaseline": null,
+      "supportedEfforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "recommendedEffort": "high",
+      "evidence": [
+        {
+          "source": "https://developers.openai.com/api/docs/models/gpt-6.2-astra",
+          "checkedAt": "2026-12-01"
+        }
+      ]
+    },
+    {
+      "provider": "openai",
+      "adapter": "codex-builtin",
+      "modelId": "gpt-6.1-terra",
+      "displayName": "GPT-6.1 Terra",
+      "qualityTier": "unrated",
+      "checkedAt": "2026-12-01T16:26:37.122Z",
+      "expiresAt": "2027-06-01T16:26:37.122Z",
       "capabilities": {
         "reasoning": null,
         "coding": null,
@@ -723,18 +893,811 @@
       "evidence": [
         {
           "source": "https://learn.chatgpt.com/docs/models",
-          "checkedAt": "2026-11-17"
+          "checkedAt": "2026-12-01"
         }
       ]
     },
     {
       "provider": "openai",
-      "adapter": "openai-api",
-      "modelId": "gpt-6.2-sol",
-      "displayName": "GPT-6.2 Sol",
+      "adapter": "codex-builtin",
+      "modelId": "gpt-6.1-sol",
+      "displayName": "GPT-6.1 Sol",
       "qualityTier": "unrated",
-      "checkedAt": "2026-11-17T19:58:21.411Z",
-      "expiresAt": "2027-05-17T19:58:21.411Z",
+      "checkedAt": "2026-12-01T16:26:37.122Z",
+      "expiresAt": "2027-06-01T16:26:37.122Z",
+      "capabilities": {
+        "reasoning": null,
+        "coding": null,
+        "structuredOutput": true,
+        "vision": false,
+        "toolUse": true,
+        "longContext": true
+      },
+      "taskAffinity": {
+        "planning_architecture": null,
+        "frontend_visual": null,
+        "backend_core": null,
+        "tdd_debugging": null,
+        "static_review": null,
+        "delivery_evidence": null
+      },
+      "costTier": null,
+      "latencyTier": null,
+      "reliabilityBaseline": null,
+      "supportedEfforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max",
+        "ultra"
+      ],
+      "recommendedEffort": "low",
+      "evidence": [
+        {
+          "source": "https://learn.chatgpt.com/docs/models",
+          "checkedAt": "2026-12-01"
+        }
+      ]
+    },
+    {
+      "provider": "anthropic",
+      "adapter": "anthropic-api",
+      "modelId": "claude-sonnet-5-5",
+      "displayName": "Claude Sonnet 5.5",
+      "qualityTier": "unrated",
+      "checkedAt": "2026-12-01T16:26:37.122Z",
+      "expiresAt": "2027-06-01T16:26:37.122Z",
+      "capabilities": {
+        "reasoning": null,
+        "coding": null,
+        "structuredOutput": true,
+        "vision": true,
+        "toolUse": true,
+        "longContext": true
+      },
+      "taskAffinity": {
+        "planning_architecture": null,
+        "frontend_visual": null,
+        "backend_core": null,
+        "tdd_debugging": null,
+        "static_review": null,
+        "delivery_evidence": null
+      },
+      "costTier": null,
+      "latencyTier": null,
+      "reliabilityBaseline": null,
+      "supportedEfforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "recommendedEffort": "high",
+      "evidence": [
+        {
+          "source": "https://platform.claude.com/docs/en/models/sonnet-5-5/overview",
+          "checkedAt": "2026-12-01"
+        }
+      ]
+    },
+    {
+      "provider": "anthropic",
+      "adapter": "claude-code-builtin",
+      "modelId": "claude-sonnet-5-5",
+      "displayName": "Claude Sonnet 5.5",
+      "qualityTier": "unrated",
+      "checkedAt": "2026-12-01T16:26:37.122Z",
+      "expiresAt": "2027-06-01T16:26:37.122Z",
+      "capabilities": {
+        "reasoning": null,
+        "coding": null,
+        "structuredOutput": true,
+        "vision": true,
+        "toolUse": true,
+        "longContext": true
+      },
+      "taskAffinity": {
+        "planning_architecture": null,
+        "frontend_visual": null,
+        "backend_core": null,
+        "tdd_debugging": null,
+        "static_review": null,
+        "delivery_evidence": null
+      },
+      "costTier": null,
+      "latencyTier": null,
+      "reliabilityBaseline": null,
+      "supportedEfforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "recommendedEffort": "high",
+      "evidence": [
+        {
+          "source": "https://platform.claude.com/docs/en/models/sonnet-5-5/overview",
+          "checkedAt": "2026-12-01"
+        }
+      ]
+    },
+    {
+      "provider": "anthropic",
+      "adapter": "anthropic-api",
+      "modelId": "claude-haiku-5-5",
+      "displayName": "Claude Haiku 5.5",
+      "qualityTier": "unrated",
+      "checkedAt": "2026-12-01T16:26:37.122Z",
+      "expiresAt": "2027-06-01T16:26:37.122Z",
+      "capabilities": {
+        "reasoning": null,
+        "coding": null,
+        "structuredOutput": true,
+        "vision": true,
+        "toolUse": true,
+        "longContext": true
+      },
+      "taskAffinity": {
+        "planning_architecture": null,
+        "frontend_visual": null,
+        "backend_core": null,
+        "tdd_debugging": null,
+        "static_review": null,
+        "delivery_evidence": null
+      },
+      "costTier": null,
+      "latencyTier": null,
+      "reliabilityBaseline": null,
+      "supportedEfforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "recommendedEffort": "medium",
+      "evidence": [
+        {
+          "source": "https://platform.claude.com/docs/en/models/haiku-5-5/overview",
+          "checkedAt": "2026-12-01"
+        }
+      ]
+    },
+    {
+      "provider": "anthropic",
+      "adapter": "claude-code-builtin",
+      "modelId": "claude-haiku-5-5",
+      "displayName": "Claude Haiku 5.5",
+      "qualityTier": "unrated",
+      "checkedAt": "2026-12-01T16:26:37.122Z",
+      "expiresAt": "2027-06-01T16:26:37.122Z",
+      "capabilities": {
+        "reasoning": null,
+        "coding": null,
+        "structuredOutput": true,
+        "vision": true,
+        "toolUse": true,
+        "longContext": true
+      },
+      "taskAffinity": {
+        "planning_architecture": null,
+        "frontend_visual": null,
+        "backend_core": null,
+        "tdd_debugging": null,
+        "static_review": null,
+        "delivery_evidence": null
+      },
+      "costTier": null,
+      "latencyTier": null,
+      "reliabilityBaseline": null,
+      "supportedEfforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "recommendedEffort": "medium",
+      "evidence": [
+        {
+          "source": "https://platform.claude.com/docs/en/models/haiku-5-5/overview",
+          "checkedAt": "2026-12-01"
+        }
+      ]
+    },
+    {
+      "provider": "anthropic",
+      "adapter": "anthropic-api",
+      "modelId": "claude-fable-5-2",
+      "displayName": "Claude Fable 5.2",
+      "qualityTier": "unrated",
+      "checkedAt": "2026-12-01T16:26:37.122Z",
+      "expiresAt": "2027-06-01T16:26:37.122Z",
+      "capabilities": {
+        "reasoning": null,
+        "coding": null,
+        "structuredOutput": true,
+        "vision": true,
+        "toolUse": true,
+        "longContext": true
+      },
+      "taskAffinity": {
+        "planning_architecture": null,
+        "frontend_visual": null,
+        "backend_core": null,
+        "tdd_debugging": null,
+        "static_review": null,
+        "delivery_evidence": null
+      },
+      "costTier": null,
+      "latencyTier": null,
+      "reliabilityBaseline": null,
+      "supportedEfforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "recommendedEffort": "high",
+      "evidence": [
+        {
+          "source": "https://platform.claude.com/docs/en/models/fable-5-2/overview",
+          "checkedAt": "2026-12-01"
+        }
+      ]
+    },
+    {
+      "provider": "google",
+      "adapter": "gemini-api",
+      "modelId": "gemini-4-neon",
+      "displayName": "Gemini 4 Neon",
+      "qualityTier": "unrated",
+      "checkedAt": "2026-12-01T16:26:37.122Z",
+      "expiresAt": "2027-06-01T16:26:37.122Z",
+      "capabilities": {
+        "reasoning": null,
+        "coding": null,
+        "structuredOutput": true,
+        "vision": true,
+        "toolUse": true,
+        "longContext": true
+      },
+      "taskAffinity": {
+        "planning_architecture": null,
+        "frontend_visual": null,
+        "backend_core": null,
+        "tdd_debugging": null,
+        "static_review": null,
+        "delivery_evidence": null
+      },
+      "costTier": null,
+      "latencyTier": null,
+      "reliabilityBaseline": null,
+      "supportedEfforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ],
+      "recommendedEffort": "medium",
+      "evidence": [
+        {
+          "source": "https://aistudio.google.com/docs/models/gemini-4-neon",
+          "checkedAt": "2026-12-01"
+        }
+      ]
+    },
+    {
+      "provider": "google",
+      "adapter": "antigravity-builtin",
+      "modelId": "gemini-4-neon-low",
+      "displayName": "Gemini 4 Neon (Low)",
+      "qualityTier": "unrated",
+      "checkedAt": "2026-12-01T16:26:37.122Z",
+      "expiresAt": "2027-06-01T16:26:37.122Z",
+      "capabilities": {
+        "reasoning": null,
+        "coding": null,
+        "structuredOutput": false,
+        "vision": false,
+        "toolUse": true,
+        "longContext": true
+      },
+      "taskAffinity": {
+        "planning_architecture": null,
+        "frontend_visual": null,
+        "backend_core": null,
+        "tdd_debugging": null,
+        "static_review": null,
+        "delivery_evidence": null
+      },
+      "costTier": null,
+      "latencyTier": null,
+      "reliabilityBaseline": null,
+      "supportedEfforts": [
+        "low"
+      ],
+      "recommendedEffort": "low",
+      "evidence": [
+        {
+          "source": "https://antigravity.google/docs/cli/headless/",
+          "checkedAt": "2026-12-01"
+        }
+      ]
+    },
+    {
+      "provider": "google",
+      "adapter": "antigravity-builtin",
+      "modelId": "gemini-4-neon-medium",
+      "displayName": "Gemini 4 Neon (Medium)",
+      "qualityTier": "unrated",
+      "checkedAt": "2026-12-01T16:26:37.122Z",
+      "expiresAt": "2027-06-01T16:26:37.122Z",
+      "capabilities": {
+        "reasoning": null,
+        "coding": null,
+        "structuredOutput": false,
+        "vision": false,
+        "toolUse": true,
+        "longContext": true
+      },
+      "taskAffinity": {
+        "planning_architecture": null,
+        "frontend_visual": null,
+        "backend_core": null,
+        "tdd_debugging": null,
+        "static_review": null,
+        "delivery_evidence": null
+      },
+      "costTier": null,
+      "latencyTier": null,
+      "reliabilityBaseline": null,
+      "supportedEfforts": [
+        "medium"
+      ],
+      "recommendedEffort": "medium",
+      "evidence": [
+        {
+          "source": "https://antigravity.google/docs/cli/headless/",
+          "checkedAt": "2026-12-01"
+        }
+      ]
+    },
+    {
+      "provider": "google",
+      "adapter": "antigravity-builtin",
+      "modelId": "gemini-4-neon-high",
+      "displayName": "Gemini 4 Neon (High)",
+      "qualityTier": "unrated",
+      "checkedAt": "2026-12-01T16:26:37.122Z",
+      "expiresAt": "2027-06-01T16:26:37.122Z",
+      "capabilities": {
+        "reasoning": null,
+        "coding": null,
+        "structuredOutput": false,
+        "vision": false,
+        "toolUse": true,
+        "longContext": true
+      },
+      "taskAffinity": {
+        "planning_architecture": null,
+        "frontend_visual": null,
+        "backend_core": null,
+        "tdd_debugging": null,
+        "static_review": null,
+        "delivery_evidence": null
+      },
+      "costTier": null,
+      "latencyTier": null,
+      "reliabilityBaseline": null,
+      "supportedEfforts": [
+        "high"
+      ],
+      "recommendedEffort": "high",
+      "evidence": [
+        {
+          "source": "https://antigravity.google/docs/cli/headless/",
+          "checkedAt": "2026-12-01"
+        }
+      ]
+    },
+    {
+      "provider": "google",
+      "adapter": "antigravity-builtin",
+      "modelId": "gemini-4-neon-xhigh",
+      "displayName": "Gemini 4 Neon (XHigh)",
+      "qualityTier": "unrated",
+      "checkedAt": "2026-12-01T16:26:37.122Z",
+      "expiresAt": "2027-06-01T16:26:37.122Z",
+      "capabilities": {
+        "reasoning": null,
+        "coding": null,
+        "structuredOutput": false,
+        "vision": false,
+        "toolUse": true,
+        "longContext": true
+      },
+      "taskAffinity": {
+        "planning_architecture": null,
+        "frontend_visual": null,
+        "backend_core": null,
+        "tdd_debugging": null,
+        "static_review": null,
+        "delivery_evidence": null
+      },
+      "costTier": null,
+      "latencyTier": null,
+      "reliabilityBaseline": null,
+      "supportedEfforts": [
+        "xhigh"
+      ],
+      "recommendedEffort": "xhigh",
+      "evidence": [
+        {
+          "source": "https://antigravity.google/docs/cli/headless/",
+          "checkedAt": "2026-12-01"
+        }
+      ]
+    },
+    {
+      "provider": "google",
+      "adapter": "gemini-api",
+      "modelId": "gemini-4-carbon",
+      "displayName": "Gemini 4 Carbon",
+      "qualityTier": "unrated",
+      "checkedAt": "2026-12-01T16:26:37.122Z",
+      "expiresAt": "2027-06-01T16:26:37.122Z",
+      "capabilities": {
+        "reasoning": null,
+        "coding": null,
+        "structuredOutput": true,
+        "vision": true,
+        "toolUse": true,
+        "longContext": true
+      },
+      "taskAffinity": {
+        "planning_architecture": null,
+        "frontend_visual": null,
+        "backend_core": null,
+        "tdd_debugging": null,
+        "static_review": null,
+        "delivery_evidence": null
+      },
+      "costTier": null,
+      "latencyTier": null,
+      "reliabilityBaseline": null,
+      "supportedEfforts": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "recommendedEffort": "high",
+      "evidence": [
+        {
+          "source": "https://aistudio.google.com/docs/models/gemini-4-carbon",
+          "checkedAt": "2026-12-01"
+        }
+      ]
+    },
+    {
+      "provider": "google",
+      "adapter": "antigravity-builtin",
+      "modelId": "gemini-4-carbon-low",
+      "displayName": "Gemini 4 Carbon (Low)",
+      "qualityTier": "unrated",
+      "checkedAt": "2026-12-01T16:26:37.122Z",
+      "expiresAt": "2027-06-01T16:26:37.122Z",
+      "capabilities": {
+        "reasoning": null,
+        "coding": null,
+        "structuredOutput": false,
+        "vision": false,
+        "toolUse": true,
+        "longContext": true
+      },
+      "taskAffinity": {
+        "planning_architecture": null,
+        "frontend_visual": null,
+        "backend_core": null,
+        "tdd_debugging": null,
+        "static_review": null,
+        "delivery_evidence": null
+      },
+      "costTier": null,
+      "latencyTier": null,
+      "reliabilityBaseline": null,
+      "supportedEfforts": [
+        "low"
+      ],
+      "recommendedEffort": "low",
+      "evidence": [
+        {
+          "source": "https://antigravity.google/docs/cli/headless/",
+          "checkedAt": "2026-12-01"
+        }
+      ]
+    },
+    {
+      "provider": "google",
+      "adapter": "antigravity-builtin",
+      "modelId": "gemini-4-carbon-medium",
+      "displayName": "Gemini 4 Carbon (Medium)",
+      "qualityTier": "unrated",
+      "checkedAt": "2026-12-01T16:26:37.122Z",
+      "expiresAt": "2027-06-01T16:26:37.122Z",
+      "capabilities": {
+        "reasoning": null,
+        "coding": null,
+        "structuredOutput": false,
+        "vision": false,
+        "toolUse": true,
+        "longContext": true
+      },
+      "taskAffinity": {
+        "planning_architecture": null,
+        "frontend_visual": null,
+        "backend_core": null,
+        "tdd_debugging": null,
+        "static_review": null,
+        "delivery_evidence": null
+      },
+      "costTier": null,
+      "latencyTier": null,
+      "reliabilityBaseline": null,
+      "supportedEfforts": [
+        "medium"
+      ],
+      "recommendedEffort": "medium",
+      "evidence": [
+        {
+          "source": "https://antigravity.google/docs/cli/headless/",
+          "checkedAt": "2026-12-01"
+        }
+      ]
+    },
+    {
+      "provider": "google",
+      "adapter": "antigravity-builtin",
+      "modelId": "gemini-4-carbon-high",
+      "displayName": "Gemini 4 Carbon (High)",
+      "qualityTier": "unrated",
+      "checkedAt": "2026-12-01T16:26:37.122Z",
+      "expiresAt": "2027-06-01T16:26:37.122Z",
+      "capabilities": {
+        "reasoning": null,
+        "coding": null,
+        "structuredOutput": false,
+        "vision": false,
+        "toolUse": true,
+        "longContext": true
+      },
+      "taskAffinity": {
+        "planning_architecture": null,
+        "frontend_visual": null,
+        "backend_core": null,
+        "tdd_debugging": null,
+        "static_review": null,
+        "delivery_evidence": null
+      },
+      "costTier": null,
+      "latencyTier": null,
+      "reliabilityBaseline": null,
+      "supportedEfforts": [
+        "high"
+      ],
+      "recommendedEffort": "high",
+      "evidence": [
+        {
+          "source": "https://antigravity.google/docs/cli/headless/",
+          "checkedAt": "2026-12-01"
+        }
+      ]
+    },
+    {
+      "provider": "google",
+      "adapter": "gemini-api",
+      "modelId": "gemini-4-hydrogen",
+      "displayName": "Gemini 4 Hydrogen",
+      "qualityTier": "unrated",
+      "checkedAt": "2026-12-01T16:26:37.122Z",
+      "expiresAt": "2027-06-01T16:26:37.122Z",
+      "capabilities": {
+        "reasoning": null,
+        "coding": null,
+        "structuredOutput": true,
+        "vision": true,
+        "toolUse": true,
+        "longContext": true
+      },
+      "taskAffinity": {
+        "planning_architecture": null,
+        "frontend_visual": null,
+        "backend_core": null,
+        "tdd_debugging": null,
+        "static_review": null,
+        "delivery_evidence": null
+      },
+      "costTier": null,
+      "latencyTier": null,
+      "reliabilityBaseline": null,
+      "supportedEfforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ],
+      "recommendedEffort": "medium",
+      "evidence": [
+        {
+          "source": "https://aistudio.google.com/docs/models/gemini-4-hydrogen",
+          "checkedAt": "2026-12-01"
+        }
+      ]
+    },
+    {
+      "provider": "google",
+      "adapter": "antigravity-builtin",
+      "modelId": "gemini-4-hydrogen-low",
+      "displayName": "Gemini 4 Hydrogen (Low)",
+      "qualityTier": "unrated",
+      "checkedAt": "2026-12-01T16:26:37.122Z",
+      "expiresAt": "2027-06-01T16:26:37.122Z",
+      "capabilities": {
+        "reasoning": null,
+        "coding": null,
+        "structuredOutput": false,
+        "vision": false,
+        "toolUse": true,
+        "longContext": true
+      },
+      "taskAffinity": {
+        "planning_architecture": null,
+        "frontend_visual": null,
+        "backend_core": null,
+        "tdd_debugging": null,
+        "static_review": null,
+        "delivery_evidence": null
+      },
+      "costTier": null,
+      "latencyTier": null,
+      "reliabilityBaseline": null,
+      "supportedEfforts": [
+        "low"
+      ],
+      "recommendedEffort": "low",
+      "evidence": [
+        {
+          "source": "https://antigravity.google/docs/cli/headless/",
+          "checkedAt": "2026-12-01"
+        }
+      ]
+    },
+    {
+      "provider": "google",
+      "adapter": "antigravity-builtin",
+      "modelId": "gemini-4-hydrogen-medium",
+      "displayName": "Gemini 4 Hydrogen (Medium)",
+      "qualityTier": "unrated",
+      "checkedAt": "2026-12-01T16:26:37.122Z",
+      "expiresAt": "2027-06-01T16:26:37.122Z",
+      "capabilities": {
+        "reasoning": null,
+        "coding": null,
+        "structuredOutput": false,
+        "vision": false,
+        "toolUse": true,
+        "longContext": true
+      },
+      "taskAffinity": {
+        "planning_architecture": null,
+        "frontend_visual": null,
+        "backend_core": null,
+        "tdd_debugging": null,
+        "static_review": null,
+        "delivery_evidence": null
+      },
+      "costTier": null,
+      "latencyTier": null,
+      "reliabilityBaseline": null,
+      "supportedEfforts": [
+        "medium"
+      ],
+      "recommendedEffort": "medium",
+      "evidence": [
+        {
+          "source": "https://antigravity.google/docs/cli/headless/",
+          "checkedAt": "2026-12-01"
+        }
+      ]
+    },
+    {
+      "provider": "google",
+      "adapter": "antigravity-builtin",
+      "modelId": "gemini-4-hydrogen-high",
+      "displayName": "Gemini 4 Hydrogen (High)",
+      "qualityTier": "unrated",
+      "checkedAt": "2026-12-01T16:26:37.122Z",
+      "expiresAt": "2027-06-01T16:26:37.122Z",
+      "capabilities": {
+        "reasoning": null,
+        "coding": null,
+        "structuredOutput": false,
+        "vision": false,
+        "toolUse": true,
+        "longContext": true
+      },
+      "taskAffinity": {
+        "planning_architecture": null,
+        "frontend_visual": null,
+        "backend_core": null,
+        "tdd_debugging": null,
+        "static_review": null,
+        "delivery_evidence": null
+      },
+      "costTier": null,
+      "latencyTier": null,
+      "reliabilityBaseline": null,
+      "supportedEfforts": [
+        "high"
+      ],
+      "recommendedEffort": "high",
+      "evidence": [
+        {
+          "source": "https://antigravity.google/docs/cli/headless/",
+          "checkedAt": "2026-12-01"
+        }
+      ]
+    },
+    {
+      "provider": "google",
+      "adapter": "antigravity-builtin",
+      "modelId": "gemini-4-hydrogen-xhigh",
+      "displayName": "Gemini 4 Hydrogen (XHigh)",
+      "qualityTier": "unrated",
+      "checkedAt": "2026-12-01T16:26:37.122Z",
+      "expiresAt": "2027-06-01T16:26:37.122Z",
+      "capabilities": {
+        "reasoning": null,
+        "coding": null,
+        "structuredOutput": false,
+        "vision": false,
+        "toolUse": true,
+        "longContext": true
+      },
+      "taskAffinity": {
+        "planning_architecture": null,
+        "frontend_visual": null,
+        "backend_core": null,
+        "tdd_debugging": null,
+        "static_review": null,
+        "delivery_evidence": null
+      },
+      "costTier": null,
+      "latencyTier": null,
+      "reliabilityBaseline": null,
+      "supportedEfforts": [
+        "xhigh"
+      ],
+      "recommendedEffort": "xhigh",
+      "evidence": [
+        {
+          "source": "https://antigravity.google/docs/cli/headless/",
+          "checkedAt": "2026-12-01"
+        }
+      ]
+    },
+    {
+      "provider": "google",
+      "adapter": "gemini-api",
+      "modelId": "gemini-4-argon",
+      "displayName": "Gemini 4 Argon",
+      "qualityTier": "unrated",
+      "checkedAt": "2026-12-01T16:26:37.122Z",
+      "expiresAt": "2027-06-01T16:26:37.122Z",
       "capabilities": {
         "reasoning": null,
         "coding": null,
@@ -762,10 +1725,91 @@
       "recommendedEffort": "medium",
       "evidence": [
         {
-          "source": "https://developers.openai.com/api/docs/models/gpt-6.2-sol",
-          "checkedAt": "2026-11-17"
+          "source": "https://aistudio.google.com/docs/models/gemini-4-argon",
+          "checkedAt": "2026-12-01"
+        }
+      ]
+    },
+    {
+      "provider": "deepseek",
+      "adapter": "deepseek-api",
+      "modelId": "deepseek-v4-pro",
+      "displayName": "DeepSeek V4 Pro",
+      "qualityTier": "unrated",
+      "checkedAt": "2026-12-01T16:26:37.122Z",
+      "expiresAt": "2027-06-01T16:26:37.122Z",
+      "capabilities": {
+        "reasoning": null,
+        "coding": null,
+        "structuredOutput": true,
+        "vision": false,
+        "toolUse": true,
+        "longContext": true
+      },
+      "taskAffinity": {
+        "planning_architecture": null,
+        "frontend_visual": null,
+        "backend_core": null,
+        "tdd_debugging": null,
+        "static_review": null,
+        "delivery_evidence": null
+      },
+      "costTier": null,
+      "latencyTier": null,
+      "reliabilityBaseline": null,
+      "supportedEfforts": [
+        "low",
+        "high",
+        "max"
+      ],
+      "recommendedEffort": "high",
+      "evidence": [
+        {
+          "source": "https://api-docs.deepseek.com/quick_start/pricing/",
+          "checkedAt": "2026-12-01"
+        }
+      ]
+    },
+    {
+      "provider": "zai",
+      "adapter": "zai-coding-plan",
+      "modelId": "glm-5.4",
+      "displayName": "GLM-5.4",
+      "qualityTier": "unrated",
+      "checkedAt": "2026-12-01T16:26:37.122Z",
+      "expiresAt": "2027-06-01T16:26:37.122Z",
+      "capabilities": {
+        "reasoning": null,
+        "coding": null,
+        "structuredOutput": true,
+        "vision": true,
+        "toolUse": true,
+        "longContext": true
+      },
+      "taskAffinity": {
+        "planning_architecture": null,
+        "frontend_visual": null,
+        "backend_core": null,
+        "tdd_debugging": null,
+        "static_review": null,
+        "delivery_evidence": null
+      },
+      "costTier": null,
+      "latencyTier": null,
+      "reliabilityBaseline": null,
+      "supportedEfforts": [
+        "low",
+        "high",
+        "max"
+      ],
+      "recommendedEffort": "high",
+      "evidence": [
+        {
+          "source": "https://docs.z.ai/guides/llm/glm-5.4",
+          "checkedAt": "2026-12-01"
         }
       ]
     }
-  ]
+  ],
+  "catalogVersion": "0.1"
 }
