@@ -220,7 +220,9 @@ export interface CatalogModel {
 export interface ModelCatalog {
   schemaVersion: 1 | 2;
   keyId?: string;
+  /** Monotonic sequence retained for clients that predate catalogVersion. */
   version: number;
+  catalogVersion?: string;
   generatedAt: string;
   models: CatalogModel[];
 }

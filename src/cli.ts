@@ -94,7 +94,7 @@ import {
 } from "./util.js";
 import { readCoverageSummary } from "./verifier.js";
 
-const VERSION = "0.4.0";
+const VERSION = "0.5.0";
 const argv = process.argv.slice(2);
 
 function takeFlag(args: string[], name: string): boolean {
@@ -334,7 +334,7 @@ async function commandDoctor(args: string[]): Promise<void> {
       `- 실행 lock: ${staleProcess ? "stale · ralph recover 필요" : lock ? "실행 중" : "없음"}`,
     );
     human(`- 설정: ${result.configPresent ? "있음" : "ralph init 필요"}`);
-    human(`- 카탈로그: v${catalog.selectedVersion}, ${catalog.message}`);
+    human(`- 카탈로그: v${catalog.selectedCatalogVersion}, ${catalog.message}`);
     if (fixWarning) human(`- 조치 경고: ${fixWarning}`);
     for (const item of auth)
       human(

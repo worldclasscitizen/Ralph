@@ -254,11 +254,12 @@ describe("provider setup", () => {
 
   it("separates routable models from ids the catalog no longer contains", async () => {
     const { config } = await project();
-    config.connections[0]!.models = ["deepseek-flash", "deepseek-v4-pro"];
+    const removedModel = "deepseek-retired-test-model";
+    config.connections[0]!.models = ["deepseek-flash", removedModel];
     const rows = await providerStatusRows(config);
     const deepseek = rows.find((row) => row.connectionId === "deepseek:api")!;
     expect(deepseek.models).toEqual(["deepseek-flash"]);
-    expect(deepseek.unavailableModels).toEqual(["deepseek-v4-pro"]);
+    expect(deepseek.unavailableModels).toEqual([removedModel]);
   });
 
   it("reports provider, method, credential store and catalog models", async () => {

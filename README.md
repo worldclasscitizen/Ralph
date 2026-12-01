@@ -4,7 +4,7 @@
 
 Ralph reads your Git project and turns a request into a plan you can approve. Independent steps can run in parallel, dependent steps wait for their inputs, and code changes are verified before delivery. The dashboard shows what each node did, which model it used, and what happened when a step needed another attempt.
 
-[한국어](./README.ko.md) · [Quick start](#quick-start) · [Dashboard](#ralph-dashboard) · [0.4.0 release notes](./docs/releases/0.4.0.md)
+[한국어](./README.ko.md) · [Quick start](#quick-start) · [Dashboard](#ralph-dashboard) · [0.5.0 release notes](./docs/releases/0.5.0.md)
 
 ## When to use Ralph
 
@@ -45,7 +45,7 @@ The first command opens the current Git project's sessions. The second brings to
 Use Node.js 22 or newer, a clean Git repository with an initial commit, and at least one authenticated provider connection.
 
 ```bash
-npm install -g @worldclasscitizen/ralph@0.4.0
+npm install -g @worldclasscitizen/ralph@0.5.0
 ralph --version
 ```
 
@@ -86,7 +86,7 @@ Cancelling with discard applies to Ralph's isolated Git changes before delivery.
 | API key | OpenAI, Anthropic, Google Gemini, DeepSeek, GLM, compatible endpoints |
 | Custom process | A local program that implements the Ralph process protocol |
 
-Gemini subscription routes through Antigravity are limited to Gemini models. The signed catalog bundled with 0.4.0 is **v7** and includes GPT-6.2 Sol for the Codex subscription and OpenAI API. Ralph 0.4.0 trusts the new signing key. Update the catalog and check your project’s routes with these commands.
+Gemini subscription routes through Antigravity support Gemini models. Ralph 0.5.0 bundles signed catalog **v0.1**, with GPT-6.2 Astra and Gemini 4 models. The catalog follows Ralph’s major version and counts its own updates. Use these commands to update the catalog and refresh the project routes.
 
 ```bash
 ralph auth status
@@ -100,14 +100,14 @@ Catalog entries describe available candidates. Live verification applies to the 
 <!-- provider-verification:start -->
 | Connection / model | Support | Verified environment |
 |---|---|---|
-| codex-builtin / gpt-6.2-sol | verified | codex-cli 0.170.0 · darwin · v26.7.0 · 2026-11-18 |
+| codex-builtin / gpt-6.2-sol | verified | codex-cli 0.172.0 · darwin · v26.7.0 · 2026-12-01 |
 | Claude Code, Gemini CLI | compatible | Protocol tests; no current live verification |
 | OpenAI, Anthropic, Gemini, DeepSeek, GLM APIs | compatible | Protocol tests; no current live verification |
 | Gemini subscription (Antigravity) | compatible | Gemini models via the CLI; no packaged verification |
 | Other compatible endpoints | compatible | No live verification |
 <!-- provider-verification:end -->
 
-[Provider setup and catalog](./docs/providers/index.md) · [0.4.0 live graph trial](./docs/project/evidence/live-functional.json)
+[Provider setup and catalog](./docs/providers/index.md) · [0.5.0 live graph trial](./docs/project/evidence/live-functional.json)
 
 ## Commands and AI integrations
 

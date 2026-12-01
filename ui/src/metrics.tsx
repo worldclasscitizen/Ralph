@@ -46,6 +46,7 @@ export type ProviderRow = {
   authentication: string;
   support: string;
   catalogVersion: number;
+  catalogVersionLabel?: string;
   routingCatalogVersion: number;
   routableModels: number;
   models: {
@@ -234,7 +235,7 @@ export function Metrics({
           </h2>
           {catalog && (
             <span>
-              {t("모델 카탈로그", "Model catalog")} v{catalog.catalogVersion}
+              {t("모델 카탈로그", "Model catalog")} v{catalog.catalogVersionLabel ?? catalog.catalogVersion}
             </span>
           )}
         </div>

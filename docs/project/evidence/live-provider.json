@@ -2,14 +2,14 @@
   "schemaVersion": 1,
   "kind": "provider",
   "subject": {
-    "version": "0.4.0",
-    "sourceCommit": "90aaa1a7b78edc6ca4b183a98095406df0e47525",
-    "sourceTree": "a0f628e3ef1cc8b26e5e085591f04b84e67e8afe",
-    "runtimeDigest": "e121d9939c9dbc0bcd02c88d73e95f0621c462817e2e51c2519f15e976357983",
-    "dependencyDigest": "0924dc222ba008773fe67c5ca3a86e41015159e332c702e7fec03a0809553a70",
-    "testDigest": "ba924f0aae9d9f2610de2eb12f09116d502898edcc441a37a9291f04dabd3d34"
+    "version": "0.5.0",
+    "sourceCommit": "f23af2a64ba78b2a659a578304d121b11eababaf",
+    "sourceTree": "e5b409e5c403a1893bf1032861f02942e493c182",
+    "runtimeDigest": "942db89279446a2e9d3398c354597439d061743729e3150ca9d11b2a560df66a",
+    "dependencyDigest": "e3abc108f833b098c8b6e910a51c70568403756cbf19d6dc13fd265ea1e83a98",
+    "testDigest": "05de5ff9229c57622ecba8a502fe9e5a1f074f525bebe3cd7e07f663f5a214e3"
   },
-  "checkedAt": "2026-11-18T21:46:07.836Z",
+  "checkedAt": "2026-12-01T16:40:12.323Z",
   "runner": {
     "platform": "darwin",
     "node": "v26.7.0"
@@ -36,49 +36,49 @@
   "details": {
     "adapter": "codex-builtin",
     "model": "gpt-6.2-sol",
-    "cliVersion": "codex-cli 0.170.0",
+    "cliVersion": "codex-cli 0.172.0",
     "observations": [
       {
         "name": "structured_output",
         "status": "pass",
-        "durationMs": 4585,
+        "durationMs": 6618,
         "usage": {
-          "inputTokens": 23523,
+          "inputTokens": 25219,
           "outputTokens": 16,
           "cachedTokens": 14720,
           "reasoningTokens": 0,
-          "totalTokens": 23539
+          "totalTokens": 25235
         }
       },
       {
         "name": "file_change_and_deterministic_verification",
         "status": "pass",
-        "durationMs": 9463,
+        "durationMs": 9847,
         "usage": {
-          "inputTokens": 48017,
-          "outputTokens": 95,
-          "cachedTokens": 38400,
+          "inputTokens": 42828,
+          "outputTokens": 140,
+          "cachedTokens": 29440,
           "reasoningTokens": 0,
-          "totalTokens": 48112
+          "totalTokens": 42968
         },
         "artifact": "conformance.txt"
       },
       {
         "name": "fresh_request_isolation",
         "status": "pass",
-        "durationMs": 4475,
+        "durationMs": 4504,
         "usage": {
-          "inputTokens": 23524,
+          "inputTokens": 25220,
           "outputTokens": 12,
-          "cachedTokens": 14720,
+          "cachedTokens": 8320,
           "reasoningTokens": 0,
-          "totalTokens": 23536
+          "totalTokens": 25232
         }
       },
       {
         "name": "cancel_and_await_close",
         "status": "pass",
-        "durationMs": 270,
+        "durationMs": 258,
         "confirmed": "adapter returned after subprocess close"
       }
     ],

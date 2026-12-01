@@ -1,6 +1,6 @@
-# Ralph v0.3: start here
+# Start here
 
-Read [README](README.md) or [한국어](README.ko.md) first. This checkout implements local graph runs; stable release depends on [readiness evidence](docs/project/v0.3-readiness.md).
+Read [README](README.md) or [한국어](README.ko.md) first. The [release notes](docs/releases/0.5.0.md) describe the current package and its signed model catalog.
 
 1. Build this checkout: `npm ci`, `npm run build`, `npm link`.
 2. In a clean Git project, run `ralph init` and `ralph doctor`.

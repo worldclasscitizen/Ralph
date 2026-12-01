@@ -45,26 +45,24 @@ For another compatible endpoint, add an explicit connection with adapter `openai
 
 ## Model catalog
 
-The candidate model pool is data, not code. The router reads only the Ed25519-signed `assets/catalog-v2.json` (with `assets/catalog-v2.sig` and the public trust anchor in `src/catalog-key.ts`), filtered by configured connection adapter, capability and expiry in `src/router.ts`. Inspect it with `ralph catalog show`, `ralph catalog diff` and `ralph catalog update`; `npm run catalog:audit` verifies the v2 signature, the trust anchor, the six official evidence hosts and that the legacy `assets/catalog.json`/`catalog.sig` pair stays byte-identical to the frozen v0.2 channel.
+Automatic routing draws from the signed catalog, including models that match an enabled connection and its selections. The signature is checked with the Ed25519 key in `src/catalog-key.ts`. Use `ralph catalog status` to inspect the active catalog, `ralph catalog diff` to compare it with the remote catalog, and `ralph catalog update` followed by `ralph config refresh` to update the catalog and regenerate the project's candidates. The dashboard shows which models are in use.
 
-Ralph 0.4.0 bundles catalog version 7 and trusts the signing key introduced in this release. Ralph uses a signature-verified cache when its catalog version is newer than the one bundled with the package.
+Ralph 0.5.0 ships model catalog `v0.1`. The public version starts with Ralph's major version. Ralph `2.0.2`, for example, can use catalog `v2`, `v2.1`, or `v2.2` as the catalog changes. The signed file `assets/catalog-v2.json` uses schema 2, and its numeric `version` field counts updates for clients that previously used a single integer. The public version is in `catalogVersion`.
 
-| Adapter | Candidate models | Vision | Effort strings |
-|---|---|---|---|
-| codex-builtin | gpt-6-astra, gpt-6-sol, gpt-6-luna | no | low, medium, high |
-| codex-builtin | gpt-6.2-sol | no | low, medium, high, xhigh, max, ultra |
-| openai-api | gpt-6-astra, gpt-6-sol, gpt-6-luna, gpt-6.2-sol | yes | low, medium, high |
-| claude-code-builtin | claude-opus-5-5, claude-fable-5-1 | yes | low, medium, high |
-| anthropic-api | claude-opus-5-5, claude-fable-5-1 | yes | low, medium, high |
-| gemini-cli-builtin | gemini-3.8-flash | yes | low, medium, high |
-| gemini-api | gemini-3.8-flash | yes | low, medium, high |
-| deepseek-api | deepseek-flash (`DeepSeek-V4.1-Flash`) | yes | low, medium, high |
-| zai-general-api | glm-5.3, glm-5.3-flash | glm-5.3 no, flash yes | low, high, max |
-| zai-coding-plan | glm-5.3, glm-5.3-flash | glm-5.3 no, flash yes | low, high, max |
+| Adapter | Catalog models |
+|---|---|
+| codex-builtin | GPT-6.2 Astra, GPT-6.2 Sol, GPT-6.1 Terra, GPT-6.1 Sol, GPT-6 Astra, GPT-6 Sol, GPT-6 Luna |
+| openai-api | GPT-6.2 Astra, GPT-6.2 Sol, GPT-6 Astra, GPT-6 Sol, GPT-6 Luna |
+| claude-code-builtin | Claude Opus 5.5, Claude Sonnet 5.5, Claude Haiku 5.5, Claude Fable 5.1 |
+| anthropic-api | Claude Opus 5.5, Claude Sonnet 5.5, Claude Haiku 5.5, Claude Fable 5.2 and 5.1 |
+| antigravity-builtin | Gemini 4 Neon, Carbon and Hydrogen, with the CLI model IDs for each supported effort |
+| gemini-api | Gemini 4 Neon, Carbon, Hydrogen and Argon, Gemini 3.8 Flash |
+| gemini-cli-builtin | Gemini 3.8 Flash |
+| deepseek-api | DeepSeek V4.1 Flash, DeepSeek V4 Pro |
+| zai-general-api | GLM-5.3, GLM-5.3 Flash |
+| zai-coding-plan | GLM-5.4, GLM-5.3, GLM-5.3 Flash |
 
-Each entry cites an official provider page and remains `unrated` until comparable quality measurements are available. Entries expire after six months. Add benchmark results with the provenance defined in `gateway/measurements.ts`.
-
-The table describes candidates bundled with Ralph 0.4.0. Use `ralph catalog status` to check the active version and the dashboard's connection list to see which models are configured for use. The separate Gemini subscription connection uses eligible Gemini models exposed through Antigravity.
+Entries cite official provider docs and expire within six months of their last check. All current entries are unrated until measurements are available. A verified cache takes precedence only if its signed sequence is newer than the bundled one. `npm run catalog:audit` checks the signature, the package major version, evidence sources and the original legacy catalog.
 
 ## Assignment
 
@@ -84,7 +82,7 @@ Worker context overflow uses a bounded evidence-backed prompt retaining the full
 
 Support statuses are `verified`, `experimental`, `compatible`, `unavailable`. Installation and authentication alone never grant `verified`. The probe can report verification only when a packaged evidence record matches the installed CLI version, platform, Node.js major version and freshness window. Records come from release reports; README, CLI and dashboard share this data. Mock tests exercise error handling and usage normalization separately.
 
-For 0.4.0, the [provider checks](../project/evidence/live-provider-current.json) passed with Codex CLI 0.170.0, GPT-6.2 Sol, macOS, and Node.js 26.7.0. The [live graph trial](../project/evidence/live-functional.json) exercised two isolated workers, integration, final review, and Git delivery in the same environment. The OpenAI API entry for GPT-6.2 Sol has its own connection and support status.
+For Ralph 0.5.0, the [provider checks](../project/evidence/live-provider-current.json) passed with Codex CLI 0.172.0, GPT-6.2 Sol, macOS, and Node.js 26.7.0. The [live graph trial](../project/evidence/live-functional.json) exercised two isolated workers, integration, final review, and Git delivery in the same environment. The OpenAI API entry for GPT-6.2 Sol has its own connection and support status.
 
 The 0.3.3 campaign verified Codex CLI 0.155.1, gpt-6-sol, Windows and Node.js 24.11.1. Four [transport checks](../project/evidence/history/live-provider-f6f34178620c218f38cf31bc441ed797f8e050c0a443c0ebdcc190f89bba5e86.json) passed, and the [natural-language graph trial](../project/evidence/history/live-functional-a4a5d31ce0f206e6fa0d70ad7590e45143b07abc55a9311cd9c4445786ff4695.json) completed a generated four-node graph in eight model calls through verified branch delivery, with two isolated workers, independent reviews, integration, final validation and an external oracle. Transport reuse proves unchanged source files, requests, dependency lock and environment; original dates and results are preserved. Windows sandbox sessions receive an exact-worktree, process-scoped Git trust setting without changing global Git configuration or sandbox permissions. Earlier comparison and failed trials remain in the [campaign review](../project/release-campaign-2026-09-05.md).
 

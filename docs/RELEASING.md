@@ -26,6 +26,8 @@ The required live test supplies a natural-language request without an injected c
 
 ## Catalog signing
 
+The public catalog version starts with Ralph's major version. Ralph `2.0.2` uses catalog `v2`, followed by `v2.1`, `v2.2`, and so on as the catalog changes. Ralph `0.5.0` introduces `v0.1`. Put the public version without the `v` prefix in the signed `catalogVersion` field. Increment the signed integer `version` on every update across all major series so existing clients can still check for rollbacks. The `schemaVersion` and the filenames are separate from the public version.
+
 The Ed25519 private key is in the GitHub Actions environment secret `RALPH_CATALOG_ED25519_PRIVATE_KEY`. Only the protected `main` branch can use the `catalog-signing` environment. The repository contains the public key and its fingerprint.
 
 For a catalog update, commit the new `assets/catalog-v2.json` on a branch and run **Sign model catalog** from `main` with the full SHA of that commit. The workflow reads the JSON from the chosen commit, validates it, and returns the JSON and verified signature as the `signed-catalog` artifact. Commit that signature with the catalog before running release CI. A separately encrypted backup can restore the individual key if the environment secret is lost. Verify the recovered public-key fingerprint against `src/catalog-key.ts`.
