@@ -4,9 +4,11 @@ import { basename, dirname } from "node:path";
 import { atomicJson, sha256 } from "./release.mjs";
 import { LiveTestBudgetSchema, assertReleaseSchema } from "../../dist/release/schema.js";
 
+const releaseVersion = JSON.parse(await readFile(new URL("../../package.json", import.meta.url), "utf8")).version;
+
 /** Persistent call accounting with a shared active-time ceiling; no call-count cap. */
 export class LiveBudget {
-  constructor(path, releaseId = "ralph-0.4.0") { this.path = path; this.releaseId = releaseId; }
+  constructor(path, releaseId = `ralph-${releaseVersion}`) { this.path = path; this.releaseId = releaseId; }
   async locked(fn) {
     await mkdir(dirname(this.path), { recursive: true });
     const guard = await open(`${this.path}.lock`, "wx", 0o600);

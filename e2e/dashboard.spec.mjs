@@ -1,4 +1,8 @@
 import { test, expect } from "@playwright/test";
+import { readFile } from "node:fs/promises";
+
+const catalog = JSON.parse(await readFile(new URL("../assets/catalog-v2.json", import.meta.url), "utf8"));
+
 test("graph canvas, inspector and provider evidence", async ({ page }) => {
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
@@ -120,7 +124,7 @@ test("graph canvas, inspector and provider evidence", async ({ page }) => {
   await expect(page.locator('.metrics-limits [data-logo="gemini"]'))
     .toHaveJSProperty("complete", true);
   const providerCards = page.getByRole("region", { name: "공급자 연결" });
-  await expect(providerCards.getByText(/^모델 카탈로그 v\d+$/)).toBeVisible();
+  await expect(providerCards.getByText(`모델 카탈로그 v${catalog.catalogVersion ?? catalog.version}`, { exact: true })).toBeVisible();
   await providerCards.getByText("그 외 공급자", { exact: true }).click();
   const openai = providerCards.getByRole("article").filter({ hasText: "OpenAI API" });
   await expect(openai).toContainText("API 키 필요");

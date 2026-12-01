@@ -14,7 +14,7 @@ import { RalphError } from "../util.js";
 import { createAdapter } from "../providers/index.js";
 import { providerAllowsModel } from "../providers/models.js";
 import { probeProvider } from "../gateway/capabilities.js";
-import { loadCatalog } from "../catalog.js";
+import { catalogVersionLabel, loadCatalog } from "../catalog.js";
 import { readExplanationItems, type DashboardExplanations } from "./explanations.js";
 export const controlToken = randomUUID();
 function json(res: ServerResponse, status: number, value: unknown) {
@@ -215,6 +215,7 @@ export async function handleGraphApi(
               mode: connection.mode,
               enabled: connection.enabled,
               catalogVersion: catalog.version,
+              catalogVersionLabel: catalogVersionLabel(catalog),
               routingCatalogVersion: config.catalogVersion,
               models,
               routableModels: models.filter((model) => model.inRoute).length,

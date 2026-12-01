@@ -25,11 +25,13 @@ export interface CatalogStatus {
   bundledVersion: number;
   cacheVersion?: number;
   selectedVersion: number;
+  selectedCatalogVersion: string;
   signatureValid: boolean;
   lastCheckedAt?: string;
   stale: boolean;
   remoteChecked: boolean;
   remoteVersion?: number;
+  remoteCatalogVersion?: string;
   changes?: { added: string[]; removed: string[]; modified: string[] };
   message: string;
 }
@@ -58,6 +60,10 @@ function canonicalBytes(catalog: ModelCatalog): Buffer {
   return Buffer.from(JSON.stringify(catalog), "utf8");
 }
 
+export function catalogVersionLabel(catalog: ModelCatalog): string {
+  return catalog.catalogVersion ?? String(catalog.version);
+}
+
 export function validateCatalog(catalog: ModelCatalog): void {
   if (
     ![1, 2].includes(catalog.schemaVersion) ||
@@ -68,6 +74,12 @@ export function validateCatalog(catalog: ModelCatalog): void {
   }
   if (catalog.schemaVersion === 2 && catalog.keyId !== CATALOG_KEY_ID)
     throw new Error("Unknown catalog signing key");
+  if (catalog.catalogVersion !== undefined && (
+    catalog.schemaVersion !== 2 ||
+    typeof catalog.catalogVersion !== "string" ||
+    !/^(0|[1-9]\d*)(\.[1-9]\d*)?$/.test(catalog.catalogVersion) ||
+    catalog.catalogVersion.split(".").some((part) => !Number.isSafeInteger(Number(part)))
+  )) throw new Error("지원하지 않는 카탈로그 버전 표기입니다.");
   if (!Number.isFinite(Date.parse(catalog.generatedAt)))
     throw new Error("카탈로그 생성 시각이 올바르지 않습니다.");
   if (!Array.isArray(catalog.models) || catalog.models.length > 500)
@@ -257,6 +269,7 @@ export async function catalogStatus(
     bundledVersion: bundled.catalog.version,
     ...(cached ? { cacheVersion: cached.catalog.version } : {}),
     selectedVersion: selected.version,
+    selectedCatalogVersion: catalogVersionLabel(selected),
     signatureValid: cached ? true : bundled.signatureValid,
     ...(lastCheckedAt ? { lastCheckedAt } : {}),
     stale,
@@ -268,8 +281,10 @@ export async function catalogStatus(
   if (options.checkRemote && !options.offline) {
     try {
       const remote = await fetchRemote(cached?.meta.etag, true);
+      const remoteCatalog = remote?.catalog ?? cached?.catalog ?? selected;
       status.remoteChecked = true;
-      status.remoteVersion = remote?.catalog.version ?? selected.version;
+      status.remoteVersion = remoteCatalog.version;
+      status.remoteCatalogVersion = catalogVersionLabel(remoteCatalog);
       if (remote) status.changes = compareCatalogs(selected, remote.catalog);
       status.message = remote
         ? "서명된 원격 카탈로그를 확인했습니다."
@@ -369,7 +384,7 @@ export async function updateCatalog(): Promise<ModelCatalog> {
         lastCheckSucceeded: true,
         lastError: undefined,
       });
-    return cached?.catalog ?? bundled.catalog;
+    return current;
   }
   if (remote.catalog.version < currentVersion)
     throw new Error("카탈로그 rollback을 거부했습니다.");
@@ -438,14 +453,14 @@ export async function maybeRefreshCatalog(): Promise<void> {
 }
 
 export async function catalogDiff(): Promise<Record<string, unknown>> {
-  const bundled = await readBundled();
-  const cached = await readCache();
-  const current = cached?.catalog ?? bundled.catalog;
+  const current = await loadCatalog();
   const remote = await fetchRemote();
   const target = remote?.catalog ?? current;
   return {
     from: current.version,
     to: target.version,
+    fromCatalogVersion: catalogVersionLabel(current),
+    toCatalogVersion: catalogVersionLabel(target),
     ...compareCatalogs(current, target),
   };
 }
