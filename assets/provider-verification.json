@@ -7,9 +7,9 @@
     "platform": "darwin",
     "node": "v26.7.0",
     "checkedAt": "2026-12-01T16:40:12.323Z",
-    "runtimeDigest": "942db89279446a2e9d3398c354597439d061743729e3150ca9d11b2a560df66a",
+    "runtimeDigest": "3ff06da7a8cb9dca0c60581a8761382030e1e4d27ce9f87f035df5ca6349903d",
     "testDigest": "05de5ff9229c57622ecba8a502fe9e5a1f074f525bebe3cd7e07f663f5a214e3",
-    "reportDigest": "2e61ec533cf3e17aacd119385d38eedd8c126d01d0caf832b732be0c31cdea47",
+    "reportDigest": "b4a438b6aa52b39bf50ae8a3ed74e909f28fcc0de5787f6af79e875cbb75fc1a",
     "features": [
       "structured_output",
       "file_change_and_deterministic_verification",

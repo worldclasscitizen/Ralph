@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { mkdtemp, readFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import {
@@ -125,6 +126,33 @@ describe("signed catalog and deterministic router", () => {
     expect(catalogVersionLabel(legacyNumbering)).toBe(String(catalog.version));
     for (const catalogVersion of ["2", "2.1", "2.10"]) {
       validateCatalog({ ...catalog, catalogVersion });
+    }
+  });
+
+  it("reports a remote 304 at the cached version while retaining the newer bundle", async () => {
+    const bundled = JSON.parse(await readFile("assets/catalog-v2.json", "utf8"));
+    const cache = await mkdtemp(join(tmpdir(), "ralph-old-catalog-"));
+    const dir = join(cache, "ralph", "catalog-v2");
+    const previous = (name: string) => execFileSync("git", ["show", `df156aa5e21dbb171f14387b1ec3b5fc6c8ffc0e:assets/catalog-v2.${name}`]);
+    const catalog = previous("json");
+    try {
+      await mkdir(dir, { recursive: true });
+      const version = JSON.parse(catalog.toString("utf8")).version;
+      await Promise.all([
+        writeFile(join(dir, "catalog.json"), catalog),
+        writeFile(join(dir, "catalog.sig"), previous("sig")),
+        writeFile(join(dir, "catalog-meta.json"), JSON.stringify({ version, etag: "previous", lastCheckedAt: new Date().toISOString() })),
+      ]);
+      vi.stubEnv("XDG_CACHE_HOME", cache);
+      vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 304 })));
+      const status = await catalogStatus({ checkRemote: true });
+      expect(status.remoteCatalogVersion).toBe(String(version));
+      expect(status.selectedCatalogVersion).toBe(bundled.catalogVersion);
+      expect((await updateCatalog()).catalogVersion).toBe(bundled.catalogVersion);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+      await rm(cache, { recursive: true, force: true });
     }
   });
 
