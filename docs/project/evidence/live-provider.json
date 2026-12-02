@@ -2,14 +2,14 @@
   "schemaVersion": 1,
   "kind": "provider",
   "subject": {
-    "version": "0.5.0",
-    "sourceCommit": "f23af2a64ba78b2a659a578304d121b11eababaf",
-    "sourceTree": "e5b409e5c403a1893bf1032861f02942e493c182",
-    "runtimeDigest": "942db89279446a2e9d3398c354597439d061743729e3150ca9d11b2a560df66a",
-    "dependencyDigest": "e3abc108f833b098c8b6e910a51c70568403756cbf19d6dc13fd265ea1e83a98",
+    "version": "0.4.1",
+    "sourceCommit": "c15db67232dab1ee6646c892eae26fe2cc2e630a",
+    "sourceTree": "c87603712161d94370cc534d8a0c35fdad2991fe",
+    "runtimeDigest": "9842d068429c2c21a8f6715cd7f6265d681b5909002930d38ed3c1b0158c5261",
+    "dependencyDigest": "31ef6f240919db546f93b63a5c868fdf2d125c5fc14a84927902060f0015f7a0",
     "testDigest": "05de5ff9229c57622ecba8a502fe9e5a1f074f525bebe3cd7e07f663f5a214e3"
   },
-  "checkedAt": "2026-12-01T16:40:12.323Z",
+  "checkedAt": "2026-12-02T05:14:29.129Z",
   "runner": {
     "platform": "darwin",
     "node": "v26.7.0"
@@ -41,44 +41,44 @@
       {
         "name": "structured_output",
         "status": "pass",
-        "durationMs": 6618,
+        "durationMs": 7730,
         "usage": {
-          "inputTokens": 25219,
+          "inputTokens": 25221,
           "outputTokens": 16,
-          "cachedTokens": 14720,
+          "cachedTokens": 8320,
           "reasoningTokens": 0,
-          "totalTokens": 25235
+          "totalTokens": 25237
         }
       },
       {
         "name": "file_change_and_deterministic_verification",
         "status": "pass",
-        "durationMs": 9847,
+        "durationMs": 8859,
         "usage": {
-          "inputTokens": 42828,
-          "outputTokens": 140,
-          "cachedTokens": 29440,
+          "inputTokens": 51459,
+          "outputTokens": 101,
+          "cachedTokens": 33792,
           "reasoningTokens": 0,
-          "totalTokens": 42968
+          "totalTokens": 51560
         },
         "artifact": "conformance.txt"
       },
       {
         "name": "fresh_request_isolation",
         "status": "pass",
-        "durationMs": 4504,
+        "durationMs": 5427,
         "usage": {
-          "inputTokens": 25220,
+          "inputTokens": 25222,
           "outputTokens": 12,
           "cachedTokens": 8320,
           "reasoningTokens": 0,
-          "totalTokens": 25232
+          "totalTokens": 25234
         }
       },
       {
         "name": "cancel_and_await_close",
         "status": "pass",
-        "durationMs": 258,
+        "durationMs": 257,
         "confirmed": "adapter returned after subprocess close"
       }
     ],
