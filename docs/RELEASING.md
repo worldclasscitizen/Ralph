@@ -26,7 +26,7 @@ The required live test supplies a natural-language request without an injected c
 
 ## Catalog signing
 
-The public catalog version starts with Ralph's major version. Ralph `2.0.2` uses catalog `v2`, followed by `v2.1`, `v2.2`, and so on as the catalog changes. Ralph `0.5.0` introduces `v0.1`. Put the public version without the `v` prefix in the signed `catalogVersion` field. Increment the signed integer `version` on every update across all major series so existing clients can still check for rollbacks. The `schemaVersion` and the filenames are separate from the public version.
+The public catalog version starts with Ralph's major version. Ralph `2.0.2` can use catalog `v2`, followed by `v2.1`, `v2.2`, and so on as the catalog changes. The Ralph `0.4.x` line uses catalog `v0.1` as of `0.4.1`. Put the public version without the `v` prefix in the signed `catalogVersion` field. Increment the signed integer `version` on every update across all major series so existing clients can still check for rollbacks. The `schemaVersion` and the filenames are separate from the public version.
 
 The Ed25519 private key is in the GitHub Actions environment secret `RALPH_CATALOG_ED25519_PRIVATE_KEY`. Only the protected `main` branch can use the `catalog-signing` environment. The repository contains the public key and its fingerprint.
 
@@ -37,6 +37,8 @@ Ralph 0.4.0 establishes a new v2 catalog trust key. Clients with the 0.3.x trust
 Schema v2 uses keyId and checkedAt, a separate cache/channel, and null/unrated values where measured quality is absent. Original catalog.json and catalog.sig remain byte-preserved release assets for older clients. Their original expiry is not extended without their original key. Run npm run catalog:audit before release.
 
 ## GitHub and npm configuration
+
+Increment the patch number for routine updates, for example from `0.4.0` to `0.4.1`. Before changing the major or minor number, state the proposed version and why it is needed, then obtain the maintainer's explicit approval for that version. Approval to implement or deploy changes is separate from approval to change the major or minor version.
 
 Configure the npm package's Trusted Publisher with repository worldclasscitizen/Ralph, workflow filename release.yml and environment npm-release. Enable direct publishing for that publisher; a staging-only publisher cannot complete this automated release. Node 24 and npm ≥11.5.1 are required. Only the publish job receives id-token: write. The environment admits main only and concurrent releases are serialized.
 

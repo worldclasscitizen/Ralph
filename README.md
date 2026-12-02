@@ -4,7 +4,7 @@
 
 Ralph reads your Git project and turns a request into a plan you can approve. Independent steps can run in parallel, dependent steps wait for their inputs, and code changes are verified before delivery. The dashboard shows what each node did, which model it used, and what happened when a step needed another attempt.
 
-[한국어](./README.ko.md) · [Quick start](#quick-start) · [Dashboard](#ralph-dashboard) · [0.5.0 release notes](./docs/releases/0.5.0.md)
+[한국어](./README.ko.md) · [Quick start](#quick-start) · [Dashboard](#ralph-dashboard) · [0.4.1 release notes](./docs/releases/0.4.1.md)
 
 ## When to use Ralph
 
@@ -45,7 +45,7 @@ The first command opens the current Git project's sessions. The second brings to
 Use Node.js 22 or newer, a clean Git repository with an initial commit, and at least one authenticated provider connection.
 
 ```bash
-npm install -g @worldclasscitizen/ralph@0.5.0
+npm install -g @worldclasscitizen/ralph@0.4.1
 ralph --version
 ```
 
@@ -86,7 +86,7 @@ Cancelling with discard applies to Ralph's isolated Git changes before delivery.
 | API key | OpenAI, Anthropic, Google Gemini, DeepSeek, GLM, compatible endpoints |
 | Custom process | A local program that implements the Ralph process protocol |
 
-Gemini subscription routes through Antigravity support Gemini models. Ralph 0.5.0 bundles signed catalog **v0.1**, with GPT-6.2 Astra and Gemini 4 models. The catalog follows Ralph’s major version and counts its own updates. Use these commands to update the catalog and refresh the project routes.
+Gemini subscription routes through Antigravity support Gemini models. Ralph 0.4.1 bundles signed catalog **v0.1**, with GPT-6.2 Astra and Gemini 4 models. The catalog follows Ralph’s major version and counts its own updates. Use these commands to update the catalog and refresh the project routes.
 
 ```bash
 ralph auth status
@@ -107,7 +107,7 @@ Catalog entries describe available candidates. Live verification applies to the 
 | Other compatible endpoints | compatible | No live verification |
 <!-- provider-verification:end -->
 
-[Provider setup and catalog](./docs/providers/index.md) · [0.5.0 live graph trial](./docs/project/evidence/live-functional.json)
+[Provider setup and catalog](./docs/providers/index.md) · [0.4.1 live graph trial](./docs/project/evidence/live-functional.json)
 
 ## Commands and AI integrations
 
