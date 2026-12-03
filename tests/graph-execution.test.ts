@@ -23,6 +23,7 @@ import { DEFAULT_BUDGET } from "../src/graph/schema.js";
 import { RalphError } from "../src/util.js";
 import { BASELINE_NODE, CONVENTION_NODE } from "../src/playbooks.js";
 import * as verifierModule from "../src/verifier.js";
+import * as qualityModule from "../src/runtime/quality.js";
 export async function fixture() {
   const root = await mkdtemp(join(tmpdir(), "ralph-graph-e2e-"));
   await git(root, ["init"]);
@@ -364,11 +365,12 @@ it("persists command results, pauses before dispatch and resumes the same read r
     commandId: "stop-once",
     expectedRevision: 1,
     type: "stop",
+    note: "Waiting for project feedback",
   });
   const paused = await startRun(plan);
   expect(paused.status).toBe("paused");
   expect(paused.attempts).toBe(0);
-  expect(paused.commands["stop-once"]).toEqual({ accepted: true });
+  expect(paused.commands["stop-once"]).toEqual({ accepted: true, note: "Waiting for project feedback" });
   const result = await resumeGraphRun(root, plan.runId);
   expect(result.status).toBe("completed");
   expect(result.attempts).toBe(1);
@@ -790,6 +792,45 @@ it("reuses the integrated verification when only the final review transport fail
     verifier.mockRestore();
   }
 });
+
+it.each([true, false])("requires integrated Todo browser evidence before delivery (browser passed: %s)", async (ok) => {
+  const { root, config, contract: base } = await fixture();
+  // Use an isolated process for the permitted same-model API fallback.
+  config.benchmarkRouting = "todo";
+  config.connections[0]!.provider = "deepseek";
+  for (const routes of Object.values(config.routes)) {
+    for (const route of routes) route.provider = "deepseek";
+  }
+  config.verifierCommands = ["node --check update.mjs", "git diff --check"];
+  const contract = validateContract({
+    ...base, include: ["update.mjs"], requiredArtifacts: ["update.mjs"],
+    conventionReview: true, verifierCommands: config.verifierCommands,
+  }, root);
+  const plan = approvePlan(await planRun(root, contract.goal, {
+    contract, config, mode: "single", budget: { ...DEFAULT_BUDGET, maxRepairs: 0 },
+  }));
+  const summary = ok ? "Browser verified the integrated result" : "Browser detected a regression";
+  const browser = vi.spyOn(qualityModule, "verifyTodoBrowser").mockResolvedValue({ ok, summary });
+  try {
+    const state = await startRun(plan);
+    expect(state.status, state.message).toBe(ok ? "completed" : "failed");
+    expect(state.nodes[CONVENTION_NODE]?.status).toBe("completed");
+    const integrated = state.nodes.integrate!.result!;
+    expect(browser).toHaveBeenCalledWith(expect.anything(), integrated.workspace, integrated.outputHead, expect.any(AbortSignal));
+    const final = state.nodes.validate!.result!;
+    const store = await storeFor(root, plan.runId);
+    expect(await store.artifact(final.evidenceIds[0]!)).toMatchObject({
+      verifier: { ok, summary: expect.stringContaining(summary) },
+    });
+    expect(await git(root, ["rev-parse", "HEAD"])).toBe(ok ? state.resultHead : plan.baseHead);
+    if (ok) {
+      const expectedTree = await git(root, ["rev-parse", final.outputHead + "^{tree}"]);
+      expect(await git(root, ["rev-parse", "HEAD^{tree}"])).toBe(expectedTree);
+    }
+  } finally {
+    browser.mockRestore();
+  }
+}, 30_000);
 
 it.each([false, true])("retries only the failed review while a sibling is running (permanent failure: %s)", async (permanent) => {
   const { root, config } = await fixture();
