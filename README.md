@@ -1,422 +1,143 @@
-<p align="right">
-  <strong>English</strong> | <a href="./README.ko.md">한국어</a>
-</p>
+# Ralph
 
-<div align="center">
-  <h1>Ralph</h1>
-  <p><strong>Evidence-first, graph-native multi-agent orchestration for software delivery.</strong></p>
-  <p>
-    Turn one natural-language request into an approved execution graph, run independent work in isolated Ralph Loops,
-    and bring the results together with verification evidence and recoverable Git history.
-  </p>
-  <p>
-    <a href="#quick-start"><strong>Quick start</strong></a> ·
-    <a href="#how-ralph-works">How it works</a> ·
-    <a href="#command-reference">Commands</a> ·
-    <a href="#ralph-control-center">Dashboard</a> ·
-    <a href="./docs/architecture/index.md">Architecture</a>
-  </p>
-  <p>
-    <img alt="Version: 0.4.1" src="https://img.shields.io/badge/version-v0.4.1-2563eb?style=flat-square">
-    <a href="https://github.com/worldclasscitizen/Ralph/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/worldclasscitizen/Ralph/ci.yml?branch=main&style=flat-square&label=CI"></a>
-    <img alt="Node.js 22 or 24" src="https://img.shields.io/badge/Node.js-22%20%7C%2024-339933?style=flat-square&logo=nodedotjs&logoColor=white">
-    <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-5.9-3178C6?style=flat-square&logo=typescript&logoColor=white">
-    <a href="./LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-2563eb?style=flat-square"></a>
-  </p>
-</div>
+**A local AI coding harness for work you want to split, verify, and review.**
 
-> [!IMPORTANT]
-> **Ralph 0.4.1:** catalog `v0.1` adds GPT-6.2 Astra and Gemini 4 models. Catalog versions follow Ralph’s major version and count catalog updates separately. [Release notes](./docs/releases/0.4.1.md)
+Ralph reads your Git project and turns a request into a plan you can approve. Independent steps can run in parallel, dependent steps wait for their inputs, and code changes are verified before delivery. The dashboard shows what each node did, which model it used, and what happened when a step needed another attempt.
 
-## Why Ralph?
+[한국어](./README.ko.md) · [Quick start](#quick-start) · [Dashboard](#ralph-dashboard) · [0.4.2 release notes](./docs/releases/0.4.2.md)
 
-An autonomous coding task needs more than another model call. It needs a clear scope, dependable inputs, reproducible checks, and a way to recover when work stops. Ralph connects those pieces in one inspectable run.
+## When to use Ralph
 
-| Typical failure | Ralph's answer |
-| :--- | :--- |
-| The agent edits code before the task is understood | Review and approve the contract, graph, verification plan, providers and budget first. |
-| Independent tasks wait for one long loop | A dependency-aware scheduler starts ready nodes with bounded concurrency. |
-| Parallel agents overwrite one another's changes | Writing workers use separate Git worktrees; overlapping write scopes are ordered. |
-| Retries repeat the same mistake | Each Ralph Loop carries verifier findings and unresolved criteria into its next iteration. |
-| A worker declares its own output complete | Local checks and an independent critic evaluate it; final integration is verified again. |
-| A process stops and nobody knows what ran | Durable events, artifacts and commit receipts preserve known outcomes; uncertainty requires inspection. |
-| One provider becomes unavailable | Bounded retries and approved alternatives handle transient errors; Hard Pins remain fixed. |
-| Progress lives only in a model's context window | Files, verifier evidence, events and Git state remain available outside the session. |
-| A terminal only says “running” | The Control Center shows the graph, iterations, model choices, changes and usage. |
+| Example | What Ralph gives you |
+| --- | --- |
+| Build a feature with frontend and backend changes | Plan the API dependency, run work with independent inputs in parallel, and verify the combined result. |
+| Fix a bug and check for regressions | Set the reproduction and tests as completion criteria, then inspect the recorded checks before accepting the result. |
+| Update several parts of a repository | Give workers separate Git worktrees and order steps with overlapping write scopes. |
+| Refine a request during a run | Steer a worker within the approved scope and reuse completed results whose inputs still apply. |
 
-## What makes it different?
+Each run ties the approved plan, model assignments, Git changes, and verification evidence to the graph you see in the dashboard.
 
-<table>
-  <tr>
-    <td align="left" width="33%"><strong>Contract before code</strong><br>Scope, completion criteria, checks, model candidates and execution limits are approved together.</td>
-    <td align="center" width="34%"><strong>Evidence before confidence</strong><br>Workers improve locally; deterministic checks and independent assessment decide whether results qualify.</td>
-    <td align="right" width="33%"><strong>Git before regret</strong><br>Isolated workspaces, retained checkpoints and guarded delivery protect work across interruptions.</td>
-  </tr>
-</table>
+## Ralph Dashboard
 
-- **One run, many local loops:** the DAG coordinates dependencies while each worker retains the iterative Ralph Loop.
-- **The right execution size:** read-only answers need no worker graph; small changes use one worker; separable work can use parallel branches.
-- **Platform-neutral control:** terminals and optional host Skills use the same CLI and approval contracts.
-- **Your configured model portfolio:** CLI subscriptions and API connections coexist with separate identities and limits.
-- **Quality-first routing:** approved capabilities and pins come first; comparable evidence informs later choices. Unmeasured quality stays unrated.
-- **Recoverable revisions:** repair creates new node generations without rewriting earlier execution history.
-- **Honest observability:** unknown usage stays unknown; work summaries and evidence do not expose hidden reasoning.
+![Ralph Dashboard in English with finished sessions, a four-node execution graph, and the selected node’s checks and report](./docs/public/graph-dashboard.png)
+
+*Screenshot of the running Ralph 0.4.0 dashboard. The example sessions use a mock provider.*
+
+```bash
+ralph dashboard --open
+ralph dashboard --all --open
+```
+
+The first command opens the current Git project's sessions. The second brings together sessions from registered projects on this machine. The dashboard ships with the npm package and listens on `127.0.0.1`.
+
+- **Find and reopen work.** Search the sidebar across running, waiting, and finished sessions. Finished sessions keep their last graph, and earlier versions of a graph are available from the run menu.
+- **Follow the graph live.** See dependencies and node states as they update. Drag to pan, scroll to zoom around the pointer, or fit the graph to the canvas.
+- **Inspect a node.** Open its task, model, completion criteria, verifier results, reports, and recorded activity. The **Reports** button collects updates and items that need attention across sessions.
+- **Manage a run.** Pause from the dashboard or a connected AI chat, then resume with completed nodes intact. Steer active work within the approved scope or cancel before delivery to discard its isolated Git changes.
+- **Delete a session.** Remove the run records and temporary work from the sidebar, and see which connected AI records were deleted or need follow-up with the provider.
+- **Review model usage.** Open **Usage & limits** to see recorded calls, tokens, and estimated costs where available. Provider connections show catalog entries and models configured for use. Remaining limits or balances depend on what each connection reports.
+- **Make it readable.** Switch between light and dark themes and Korean and English. In Korean, **Plain Korean** can use a configured lightweight Codex model to explain tasks and activity in simpler language.
+
+[Dashboard controls and event API](./docs/dashboard/index.md)
 
 ## Quick start
 
-### Requirements
-
-- Node.js 22 or 24
-- Git and a clean Git working tree
-- At least one configured, authenticated provider connection
-
-### Install from npm
-
-Install version 0.4.1 with:
+Use Node.js 22 or newer, a clean Git repository with an initial commit, and at least one authenticated provider connection.
 
 ```bash
-npm install -g @worldclasscitizen/ralph@0.4.1
+npm install -g @worldclasscitizen/ralph@0.4.2
 ralph --version
 ```
 
-Omit the version to install the npm `latest` version. Earlier betas remain available by their exact versions.
-
-### Install from source
+In your project directory, configure the providers and models you want Ralph to use, then request a plan.
 
 ```bash
-git clone --branch v0.4.1 https://github.com/worldclasscitizen/Ralph.git
-cd Ralph
-npm ci
-npm run build
-npm link
-ralph --version
-```
-
-### Initialize and run
-
-```bash
-cd /absolute/path/to/a/clean/git-project
 ralph init
 ralph auth setup
 ralph doctor
 ralph plan "Improve login accessibility and add tests" --json
 ```
 
-`ralph auth setup` shows which providers are connected, asks which ones to connect, offers the transports each provider supports (CLI login or API key), reads the key without echoing it, and lets you choose any number of models. Answer with Enter to accept defaults, or skip it to keep using environment variables. Non-interactive hosts pass `--provider`, `--method`, `--key-stdin` or `--key-env` and `--models`.
-
-Ralph collects context, resolves configured providers, and saves a contract and graph. Review the paths, acceptance criteria, verifier commands, models and budget. Then use the returned `runId` to approve that exact plan:
+Review the files, completion criteria, checks, model candidates, and budget in the plan. Copy its `runId`, replace `RUN_ID` below, and start the approved run. Open the dashboard from another terminal to follow it live.
 
 ```bash
-ralph run --plan <run-id> --yes
-ralph graph show <run-id> --format mermaid
+ralph run --plan RUN_ID --yes
 ralph dashboard --open
 ```
 
-For an interactive flow, `ralph run "your request"` connects planning and approval. An unseen request with `--yes` is rejected. Keep exported JSON outside the target working tree; reviewed plans can also be passed through `ralph run --plan-stdin --yes`.
-
-From another directory, select the project explicitly:
-
-```bash
-ralph plan --project /absolute/path/to/project "Refactor the cache layer" --json
-```
-
-See the [first-run guide](./docs/getting-started.md).
+For a guided session, run `ralph run "your request"` to plan and approve in the terminal. [First-run guide](./docs/getting-started.md)
 
 ## How Ralph works
 
-```mermaid
-flowchart LR
-    A[Request and context] --> B[Contract and graph planning]
-    B --> Q{Clarification needed?}
-    Q -- Yes --> I[Save questions and await input]
-    Q -- No --> C{Exact plan approval}
-    C -- Approve --> S[Run Supervisor]
-    S --> W1[Worker A: Ralph Loop]
-    S --> W2[Worker B: Ralph Loop]
-    W1 --> M[Isolated integration]
-    W2 --> M
-    M --> V[Checks and independent critic]
-    V -- Pass --> D[Guarded Git delivery]
-    V -- Repair needed --> R[New graph revision]
-```
+1. **Plan and approve.** Ralph gathers local project context, chooses an execution mode, and saves the plan. Read-only requests can use an answer path. Small edits can use one worker. Work with independent inputs can use a graph.
+2. **Execute by dependency.** Ready nodes can run together within the run and provider limits. Workers write in separate Git worktrees, and Ralph orders overlapping write scopes. It selects models from the approved candidates based on task requirements, routing policy, and available evidence.
+3. **Verify and recover.** Worker iterations use check results and review findings to improve the output. The approved plan determines verification depth. Ralph verifies the integrated changes and can retry or add a repair step within the budget. Uncertain outcomes or changes beyond the approved scope require review.
+4. **Deliver and keep the record.** Ralph checks the original Git branch and working tree before delivery. If they changed, Ralph keeps the verified result on a local result branch for inspection. Run history, events, and evidence stay in the project’s Ralph directory, located with `git rev-parse --git-path ralph`.
 
-TypeScript enforces graph validity, scope, scheduling, budgets and completion. Models propose work and assess evidence. Every revision remains acyclic: iterations happen inside a worker, and repair creates a new revision while preserving prior results.
+Cancelling with discard applies to Ralph's isolated Git changes before delivery. External effects, such as writes to a remote service by a project command, require separate handling. [Architecture](./docs/architecture/index.md) · [Recovery](./docs/architecture/recovery.md)
 
-### From Loop to Graph
+## Providers and model catalog
 
-| Concern | v0.2 Loop | v0.3 Graph |
-| :--- | :--- | :--- |
-| Execution | Sequential role pipeline | Dependency-ready nodes containing local loops |
-| Workspace | Shared checkout | Separate worktree per writing worker |
-| History | Loop iterations | Run → revision → node generation → iteration → attempt |
-| Recovery | Iteration checkpoints | Events, evidence, immutable inputs and commit receipts |
-| Integration | Worker checkpoints | Separate integration, final validation and guarded delivery |
+`ralph auth setup` guides you through CLI sign-in or API credentials according to the connection. Choose the models to use for each connection. CLI and API connections have separate credentials and usage records.
 
-### Evaluation and stopping
+| Connection | Examples |
+| --- | --- |
+| CLI sign-in | Codex, Claude Code, Gemini CLI, Gemini subscription via Antigravity |
+| API key | OpenAI, Anthropic, Google Gemini, DeepSeek, GLM, compatible endpoints |
+| Custom process | A local program that implements the Ralph process protocol |
 
-- Workers act, run deterministic verifiers, receive independent assessment, then complete or improve.
-- The rubric combines 40 common points and 60 task-specific points; the default passing threshold is 85.
-- Boundary adjudication handles scores from 80 to 90 or unclear hard gates.
-- Each logical worker has at most six iterations, including later generations. A first pass ends immediately.
-- Repeated failures, stagnant progress and uncertain evidence stop work with an explanation.
-- A successful provider exit never suffices; the final run completes only after verified result delivery.
-
-Defaults allow four workers, one active invocation per connection, 32 nodes per revision, eight revisions, two integration repairs, 256 attempts and two active hours. The approved plan exposes these limits. Waiting for user input is excluded from active time.
-
-### Risk-tier verification
-
-| Tier | Typical scope | Protection |
-| :--- | :--- | :--- |
-| `T0` | Documentation and low-risk planning | Artifact, scope and evidence checks |
-| `T1` | Normal code changes | Registered project tests, lint, types and build |
-| `T2` | Public API, schema or large refactor | Isolated re-verification and conditional mutation checks |
-| `T3` | Authentication, payment, permissions, migration or secrets | T2 checks plus mandatory final confirmation |
-
-Coverage baselines, protected invariants and test-tampering checks are enforced locally. Verifiers should demonstrate the requested behavior, not just syntax. [Architecture](./docs/architecture/index.md)
-
-## Task-aware routing
-
-| Task type | Optimized for |
-| :--- | :--- |
-| `planning_architecture` | Requirements, trade-offs and system boundaries |
-| `frontend_visual` | UI, responsive behavior and accessibility |
-| `backend_core` | APIs, data models and business logic |
-| `tdd_debugging` | Reproduction, root causes and regression tests |
-| `static_review` | Types, security and maintainability |
-| `delivery_evidence` | Technical evidence and delivery readiness |
-
-### Execution profiles
-
-| Profile | Priority among qualified candidates |
-| :--- | :--- |
-| `balanced` | Balance reliability, time and available cost evidence |
-| `quality` | Prefer verified task fit and reliability |
-| `fast` | Prefer lower latency when quality is equivalent |
-| `budget` | Prefer lower known cost when quality is equivalent |
+Gemini subscription routes through Antigravity support Gemini models. Ralph 0.4.2 bundles signed catalog **v0.1**, with GPT-6.2 Astra and Gemini 4 models. The catalog follows Ralph’s major version and counts its own updates. Use these commands to update the catalog and refresh the project routes.
 
 ```bash
-ralph config pipelines
-ralph config explain --profile quality
-ralph config preset fast
-ralph config route list
-```
-
-Approved capabilities and availability are checked before assignment. Fixed routes and Hard Pins take priority. Comparable local completion samples require the same task category and verification protocol, with at least 20 observations. Different external benchmark families are not added into one score. [Routing evidence](./docs/providers/index.md)
-
-## Providers and authentication
-
-| Connection family | Examples | Authentication |
-| :--- | :--- | :--- |
-| Built-in CLI | Codex, Claude Code, Gemini CLI; experimental Antigravity | That CLI's stored login |
-| Native API | OpenAI, Anthropic, Google Gemini | Credential reference or environment variable |
-| Compatible API | DeepSeek, GLM, configured compatible endpoints | Provider API-key reference |
-| Custom process | Ralph JSON/NDJSON protocol | Defined by the process adapter |
-
-CLI login and API connections remain separate. Configure only what you use: DeepSeek and GLM can supply planning, work and evaluation without a Codex login. `ralph auth setup` stores an API key in the OS keychain when one exists, otherwise in a per-user `credentials.json` outside every repository (DPAPI-encrypted on Windows); environment variables remain supported for CI and `RALPH_CREDENTIAL_STORE=file` forces the file store. A CLI that cannot report its login state is enabled only after you confirm it.
-
-```bash
-ralph auth setup
 ralph auth status
-ralph providers list
+ralph catalog status
+ralph catalog update
 ralph config refresh
 ```
+
+Catalog entries describe available candidates. Live verification applies to the connection, model, and environment recorded in the evidence.
 
 <!-- provider-verification:start -->
 | Connection / model | Support | Verified environment |
 |---|---|---|
-| codex-builtin / gpt-6.2-sol | verified | codex-cli 0.172.0 · darwin · v26.7.0 · 2026-12-02 |
+| codex-builtin / gpt-6.2-sol | verified | codex-cli 0.172.0 · darwin · v26.7.0 · 2026-12-03 |
 | Claude Code, Gemini CLI | compatible | Protocol tests; no current live verification |
 | OpenAI, Anthropic, Gemini, DeepSeek, GLM APIs | compatible | Protocol tests; no current live verification |
 | Gemini subscription (Antigravity) | compatible | Gemini models via the CLI; no packaged verification |
 | Other compatible endpoints | compatible | No live verification |
 <!-- provider-verification:end -->
 
-Installation and login are distinct from verified behavior. Support records identify the actual model, CLI version, environment and verification date; mock tests do not establish live support. [Configuration and support evidence](./docs/providers/index.md)
+[Provider setup and catalog](./docs/providers/index.md) · [0.4.2 live graph trial](./docs/project/evidence/live-functional.json)
 
-## Command reference
-
-### Core workflow
+## Commands and AI integrations
 
 | Command | Purpose |
-| :--- | :--- |
-| `ralph init` | Register the project and discover connections |
-| `ralph plan "request" --json` | Save a reviewable contract and graph |
-| `ralph run --plan <run-id> --yes` | Approve and execute the reviewed plan |
-| `ralph status <run-id> --watch` | Follow the run state |
-| `ralph stop <run-id>` | Request controlled interruption |
-| `ralph resume <run-id>` | Reconcile saved state and continue eligible work |
-| `ralph respond <run-id> --request <question-id> --stdin` | Answer a saved clarification request |
+| --- | --- |
+| `ralph status RUN_ID --watch` | Follow a run in the terminal |
+| `ralph graph show RUN_ID --format mermaid` | Export the compiled graph |
+| `ralph explain RUN_ID --node NODE_ID` | Inspect one node's result and events |
+| `ralph logs RUN_ID --follow` | Follow the durable event log |
+| `ralph stop RUN_ID` / `ralph resume RUN_ID` | Pause and continue retained work |
+| `ralph usage` | Inspect recorded usage across runs |
+| `ralph integrations install` | Install optional host Skills |
 
-### Diagnosis and configuration
+Host Skills use the same CLI as a terminal run. A host can pass conversation context explicitly with `--host-context`. For scripted workflows, pass reviewed plan JSON to `ralph run --plan-stdin --yes --events ndjson` and read execution events as they arrive. [CLI and automation reference](./docs/reference/cli.md)
 
-| Command | Purpose |
-| :--- | :--- |
-| `ralph doctor` | Diagnose Git, authentication and routing |
-| `ralph auth setup` | Connect providers: status, transports, API key and model selection |
-| `ralph config explain` | Explain routes and policies |
-| `ralph providers list` | Inspect connections and verification scope |
-| `ralph auth status` | Inspect authentication separately from installation |
-| `ralph catalog status` | Inspect the signed catalog |
-| `ralph inspect-interruption <run-id> --json` | Inspect a retained worker before reconciliation |
-
-### Evidence and observability
-
-| Command | Purpose |
-| :--- | :--- |
-| `ralph graph show <run-id> --format mermaid` | View the compiled graph |
-| `ralph explain <run-id> --node <node-id>` | Inspect node results and events |
-| `ralph logs <run-id> --follow` | Follow execution events |
-| `ralph usage` | Inspect recorded provider/model usage |
-| `ralph dashboard --open` | Open the local Control Center |
-| `ralph migrate --to 0.3 --dry-run` | Preview migration of older records |
-
-See the [complete CLI reference](./docs/reference/cli.md) and [interruption recovery procedure](./docs/architecture/recovery.md).
-
-## Structured automation
-
-Hosts use the same saved-plan and event boundary as the terminal:
-
-```bash
-ralph plan "Implement a bounded change and verify it" --json
-ralph run --plan-stdin --yes --events ndjson
-ralph status --json
-```
-
-Pass the reviewed JSON to the second command's stdin. JSON/NDJSON goes to stdout; human guidance goes to stderr. Required input returns exit code 10 and a run ID. Questions persist across processes; elapsed time never implies consent. Host context can add information but cannot expand the approval scope.
-
-## Optional AI-platform Skills
-
-The terminal command is canonical. Host Skills invoke the same CLI and do not implement a separate execution loop.
-
-```bash
-ralph integrations install
-ralph integrations status
-```
-
-| Host | Invocation after installation |
-| :--- | :--- |
-| Codex | `$ralph Improve the login flow` |
-| Claude Code | `/ralph Improve the login flow` |
-| Antigravity | `/ralph Improve the login flow`, where supported |
-| Gemini CLI | The installed Ralph Skill interface |
-| Terminal or IDE terminal | `ralph run "Improve the login flow"` |
-
-## Git-backed state and safety
-
-State stays under `git rev-parse --git-path ralph`. Worker worktrees receive that resolved path; they do not create competing run stores.
-
-```text
-ralph/
-  config.json
-  locks/
-  runs/<run-id>/
-    plan.json
-    context.json
-    events.jsonl
-    snapshot.json
-    nodes/<node-id>/<generation>/
-    artifacts/
-    workspaces/
-    integration/delivery.json
-```
-
-- Artifacts and sequence-numbered events preserve the input and evidence behind each result.
-- Replay reconstructs state without invoking models or repeating Git operations.
-- Final validation runs in an integration worktree; delivery rechecks the original branch, HEAD and user files.
-- User changes preserve the validated result on `ralph/result-<run-id>` and pause delivery.
-- Unconfirmed process outcomes require inspection before another worker can start.
-- Worktrees isolate changes but are not security sandboxes. Consumer runs do not automatically push, deploy or roll back.
-
-## Ralph Control Center
-
-```bash
-ralph dashboard --open
-```
-
-![Ralph graph dashboard captured from a real mock-provider run](./docs/public/graph-dashboard.png)
-
-*Actual packaged dashboard capture using a mock-provider fixture; this is not evidence of a live-provider run.*
-
-The Control Center binds to `127.0.0.1` and ships with the npm package. No separate frontend server is needed.
-
-- One history entry per run, with graph revisions and node generations
-- Dependency canvas with model identity, state, duration and iteration counts
-- Inspector for work summaries, verifier evidence, file diffs and provider errors
-- Provider usage distributions and task-category counts, with unknown values left explicit
-- Sequence-based SSE reconnection and stable positions during status updates
-- Keyboard navigation, responsive inspection and virtualized long logs
-
-Control commands require a local token and matching Origin. Initial approval and clarification use the CLI or library. [Control Center guide](./docs/dashboard/index.md)
-
-## Model catalog and fallback policy
-
-Ralph bundles an Ed25519-signed v2 catalog with a separate update/cache channel. The original v0.2 catalog and signature remain available for older clients.
-
-- Official sources identify model entries; unsupported quality measurements stay `unrated`.
-- Signature, schema, version and expiry checks precede catalog replacement.
-- Approved runs freeze the catalog, candidate portfolio and execution policy.
-- The gateway permits two attempts per candidate and six per logical invocation, within the run budget.
-- Transient errors use bounded delay and approved alternatives. Authentication or policy failures pause; Hard Pins never silently rotate.
-- Unknown cancellation outcomes are inspected before retrying. Usage and cost retain their actual measurement level.
-
-```bash
-ralph catalog status
-ralph catalog diff
-ralph catalog update
-```
-
-## Legacy migration
-
-History, credential references, provider identities and Hard Pins are preserved. Preview the conversion before writing its manifest:
-
-```bash
-ralph migrate --to 0.3 --dry-run
-ralph migrate --to 0.3
-```
-
-Completed v0.2 runs remain read-only history. Interrupted work requires inspection and a new approved graph; old approvals and session IDs are not reused. Original records are not automatically deleted. The Bash-template importer remains a separate compatibility path. [Migration guide](./docs/migration/v0.3.md)
-
-## Development
+## Development and upgrades
 
 ```bash
 npm ci
 npm run build
 npm test
-npm run test:coverage
-npm run check:core
 npm run test:e2e
 npm run docs:check
-npm run docs:build
 npm run smoke
 ```
 
-CI covers Windows, macOS and Linux with Node.js 22 and 24. One archive is installed across the matrix. Recovery checks terminate real fixture processes; browser cases cover 32 nodes, eight revisions and 100,000 log lines. Ten critical modules require at least 90% line and branch coverage.
+The browser suite exercises the packaged dashboard with a mock provider. The smoke test installs the packed CLI in a temporary Git project. The release trial linked above records a real Codex run.
 
-Mock tests make no paid model calls. Live release checks are opt-in, with no cumulative call-count cap. They retain a shared 30-active-minute ceiling and use no additional paid API connection. All calls, failures and cancellations are recorded; reruns do not reset consumption. [Release verification](./docs/project/v0.3-readiness.md)
-
-## Documentation
-
-| Document | Purpose |
-| :--- | :--- |
-| [Start here](./START_HERE.md) | User and AI onboarding |
-| [First run](./docs/getting-started.md) | Installation and reviewed-plan execution |
-| [Architecture](./docs/architecture/index.md) | Graph state, loops, scheduling and integration |
-| [Recovery](./docs/architecture/recovery.md) | Interrupted calls and guarded delivery |
-| [Providers](./docs/providers/index.md) | Connections, routing and support evidence |
-| [Control Center](./docs/dashboard/index.md) | Dashboard and event API |
-| [CLI reference](./docs/reference/cli.md) | Commands and structured input |
-| [Migration](./docs/migration/v0.3.md) | Preserving v0.2 history and settings |
-| [Release readiness](./docs/project/v0.3-readiness.md) | Measured checks and remaining gates |
-| [Release guide](./docs/RELEASING.md) | npm publication and GitHub Releases |
-
-## Project status
-
-Live verification completed natural-language planning, two isolated module workers, independent reviews, integration, all five approved checks, starting-branch delivery and an external oracle. The recorded environment is Codex CLI 0.155.1, gpt-6-sol, Windows and Node.js 24.11.1, in eight model calls. The [campaign review](./docs/project/release-campaign-2026-09-05.md) retains the earlier 0.3.0 failures and measured usage; no general quality, speed or cost advantage is claimed.
-
-Version 0.4.1 targets one local machine. Remote execution, arbitrary conditional graphs and guaranteed automatic recovery of every external action are outside its scope. Report reproducible defects through [GitHub Issues](https://github.com/worldclasscitizen/Ralph/issues).
+For v0.2 history, start with `ralph migrate --to 0.3 --dry-run` to preview the migration. [Legacy migration](./docs/migration/v0.3.md) · [Release guide](./docs/RELEASING.md)
 
 ## License
 
 [MIT](./LICENSE)
-
-Ralph builds on the autonomous iteration pattern popularized by Geoffrey Huntley, adding explicit contracts, graph orchestration, multi-provider routing, evidence-based evaluation and Git-backed recovery.

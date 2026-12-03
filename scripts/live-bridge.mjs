@@ -11,14 +11,31 @@ const gates = ["worker_execution_failed", "deterministic_verifier_failed", "secr
 try {
   if (mode === "mock") {
     let text;
-    if (request.nodeId === "contract-planner") text = JSON.stringify(task);
-    else if (request.nodeId === "contract-critic") text = JSON.stringify({ status: "pass", issues: [] });
+    const risk = { riskTier: "T1", riskReason: "Reversible changes to local, independent utility functions." };
+    if (request.nodeId === "contract-planner") {
+      const contract = { ...task, ...risk };
+      text = JSON.stringify(request.prompt.includes("\nRequest JSON Schema:\n") ? { intent: "change", contract } : contract);
+    }
+    else if (request.nodeId === "contract-critic") text = JSON.stringify({ status: "pass", issues: [], ...risk });
     else if (request.nodeId === "graph-planner") text = JSON.stringify({ ...graphFor(task), runId: request.runId });
     else if (request.role === "worker") {
       for (const file of request.writePaths ?? Object.keys(solutions)) if (solutions[file]) await writeFile(join(request.projectRoot, file), solutions[file]);
       text = "Implemented and verified the assigned modules.";
     } else if (request.role === "metaPrompter") text = JSON.stringify({ workerInstructions: "Implement the approved contract.", guardrailCandidate: "" });
-    else text = JSON.stringify({ criteria: criteria.map(id => ({ id, level: "complete", evidence: ["MOCK ONLY: deterministic fixture"] })), hardGates: gates.map(id => ({ id, status: "pass", evidence: ["MOCK ONLY"] })), findings: [] });
+    else {
+      const lines = request.prompt.split("\n");
+      const rubrics = ["공통 rubric:", "작업별 rubric:"].flatMap((label) => {
+        const index = lines.indexOf(label);
+        return index < 0 ? [] : [JSON.parse(lines[index + 1])];
+      });
+      const criterionIds = rubrics.length ? rubrics.flatMap((rubric) => rubric.criteria.map(({ id }) => id)) : criteria;
+      const gateIds = rubrics.length ? rubrics.flatMap((rubric) => rubric.hardGates.map(({ id }) => id)) : gates;
+      text = JSON.stringify({
+        criteria: criterionIds.map((id) => ({ id, level: "complete", evidence: ["MOCK ONLY: deterministic fixture"] })),
+        hardGates: gateIds.map((id) => ({ id, status: "pass", evidence: ["MOCK ONLY"] })),
+        findings: [],
+      });
+    }
     const counter = JSON.parse(await readFile(budgetPath, "utf8")); counter.calls++; await writeFile(budgetPath, JSON.stringify(counter));
     console.log(JSON.stringify({ text, exitCode: 0 }));
   } else {

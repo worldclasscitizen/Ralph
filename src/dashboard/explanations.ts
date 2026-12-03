@@ -43,12 +43,27 @@ export class DashboardExplanations {
   private readonly adapter = new CodexBuiltinAdapter();
   private readonly cache = new Map<string, string | null>();
   private readonly models = new Map<string, { id?: string; expires: number }>();
+  private readonly pending = new Map<string, Set<AbortController>>();
   private queue: Promise<unknown> = Promise.resolve();
 
-  request(root: string, items: ExplanationItem[]): Promise<ExplanationResponse> {
-    const pending = this.queue.then(() => this.explain(root, items));
+  request(root: string, items: ExplanationItem[], runId = ""): Promise<ExplanationResponse> {
+    const scope = sha256(JSON.stringify([root, runId])) + "/";
+    const controller = new AbortController();
+    const requests = this.pending.get(scope) ?? new Set<AbortController>();
+    requests.add(controller);
+    this.pending.set(scope, requests);
+    const pending = this.queue.then(() => this.explain(root, scope, items, controller.signal))
+      .finally(() => {
+        requests.delete(controller);
+        if (!requests.size && this.pending.get(scope) === requests) this.pending.delete(scope);
+      });
     this.queue = pending.catch(() => undefined);
     return pending;
+  }
+  forget(root: string, runId: string) {
+    const scope = sha256(JSON.stringify([root, runId])) + "/";
+    for (const request of this.pending.get(scope) ?? []) request.abort();
+    for (const key of this.cache.keys()) if (key.startsWith(scope)) this.cache.delete(key);
   }
 
   private async model(root: string): Promise<string | undefined> {
@@ -73,8 +88,8 @@ export class DashboardExplanations {
     return id;
   }
 
-  private async explain(root: string, items: ExplanationItem[]): Promise<ExplanationResponse> {
-    const keys = items.map(({ kind, text }) => sha256(JSON.stringify([root, kind, text])));
+  private async explain(root: string, scope: string, items: ExplanationItem[], signal: AbortSignal): Promise<ExplanationResponse> {
+    const keys = items.map(({ kind, text }) => scope + sha256(JSON.stringify([kind, text])));
     const missing = new Map<string, ExplanationItem>();
     keys.forEach((key, index) => {
       if (!this.cache.has(key)) missing.set(key, items[index]!);
@@ -82,18 +97,19 @@ export class DashboardExplanations {
     let status: ExplanationResponse["status"] = "ready";
     if (missing.size > 0) {
       try {
+        signal.throwIfAborted();
         const model = await this.model(root);
-        if (model) await this.generate(model, missing);
+        if (model) await this.generate(model, missing, signal);
         else status = "unavailable";
       } catch {
-        this.models.set(root, { expires: Date.now() + unavailableForMs });
+        if (!signal.aborted) this.models.set(root, { expires: Date.now() + unavailableForMs });
         status = "unavailable";
       }
     }
     return { status, explanations: keys.map((key) => this.cache.get(key) ?? null) };
   }
 
-  private async generate(model: string, missing: Map<string, ExplanationItem>) {
+  private async generate(model: string, missing: Map<string, ExplanationItem>, signal: AbortSignal) {
     const input = [...missing.values()].map(({ kind, text }) => ({
       kind,
       text: redact(text)
@@ -109,7 +125,8 @@ export class DashboardExplanations {
       "원문에 없는 작업, 성공, 원인이나 세부 사항은 추가하지 마세요. Markdown과 표시는 빼세요.",
       JSON.stringify(input),
     ].join("\n");
-    const result = await this.adapter.invokeText(model, prompt, schema, AbortSignal.timeout(45_000));
+    const result = await this.adapter.invokeText(model, prompt, schema, AbortSignal.any([signal, AbortSignal.timeout(45_000)]));
+    signal.throwIfAborted();
     if (result.exitCode !== 0) throw new Error("Dashboard explanation unavailable");
     const { explanations } = parseJsonObject<{ explanations?: unknown[] }>(result.text);
     if (!Array.isArray(explanations) || explanations.length !== missing.size) {

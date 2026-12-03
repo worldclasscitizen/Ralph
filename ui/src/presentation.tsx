@@ -3,7 +3,7 @@ import type { CSSProperties } from "react";
 import { type Language, useText } from "./locale";
 
 export type Row = Record<string, any>;
-export type Tone = "done" | "active" | "error" | "wait";
+export type Tone = "done" | "active" | "error" | "wait" | "paused";
 
 const iconSizes = {
   search: 17,
@@ -28,6 +28,8 @@ const iconSizes = {
   "branch-direction": 16,
   close: 17,
   "close-capacity": 16,
+  "cost-chevron": 14,
+  "cost-close": 16,
   run: 14,
   check: 14,
   "check-footer": 15,
@@ -36,6 +38,11 @@ const iconSizes = {
   activity: 16,
   file: 16,
   tool: 16,
+  "session-more": 16,
+  "session-trash": 16,
+  "session-warning": 16,
+  "session-pause": 18,
+  "session-resume": 16,
 } as const;
 type IconName = keyof typeof iconSizes;
 export function Icon({ name }: { name: IconName }) {
@@ -66,7 +73,7 @@ const statusLabels: Record<string, [string, string]> = {
   pending: ["시작 전", "Pending"],
   awaiting_input: ["확인 필요", "Needs input"],
   paused: ["일시 정지", "Paused"],
-  stopping: ["중지 중", "Stopping"],
+  stopping: ["정지 중", "Stopping"],
   planning: ["계획 중", "Planning"],
   ready: ["준비됨", "Ready"],
 };
@@ -77,7 +84,8 @@ export function statusLabel(status?: string, language: Language = "ko") {
 
 export function statusTone(status?: string): Tone {
   if (status === "completed") return "done";
-  if (["running", "verifying", "planning", "stopping"].includes(status ?? ""))
+  if (status === "paused" || status === "stopping") return "paused";
+  if (["running", "verifying", "planning"].includes(status ?? ""))
     return "active";
   if (
     [
@@ -96,7 +104,13 @@ const statusIcons = {
   active: "run",
   error: "fail",
   wait: "wait",
+  paused: "session-pause",
 } as const;
+export function visibleNodeStatus(status?: string, run?: string): string | undefined {
+  if (run === "paused" && ["running", "verifying", "retry_wait", "interrupted"].includes(status ?? "")) return "paused";
+  if (run === "failed" && ["running", "verifying", "retry_wait", "interrupted"].includes(status ?? "")) return "interrupted";
+  return status;
+}
 export function StatusBadge({
   status,
   footer,

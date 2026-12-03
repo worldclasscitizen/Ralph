@@ -17,6 +17,7 @@ export function projectEvent(
     case "run.status":
       Object.assign(next, p);
       next.message = p.message;
+      next.pauseSource = p.pauseSource;
       break;
     case "graph.revised":
       next.revision = p.graph.revision;

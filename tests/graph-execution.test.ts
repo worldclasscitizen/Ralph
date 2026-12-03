@@ -19,6 +19,11 @@ import { workerContract } from "../src/loop/runner.js";
 import { criticPrompt } from "../src/prompts.js";
 import { ProviderGateway } from "../src/gateway/gateway.js";
 import { loadRubric } from "../src/evaluator.js";
+import { DEFAULT_BUDGET } from "../src/graph/schema.js";
+import { RalphError } from "../src/util.js";
+import { BASELINE_NODE, CONVENTION_NODE } from "../src/playbooks.js";
+import * as verifierModule from "../src/verifier.js";
+import * as qualityModule from "../src/runtime/quality.js";
 export async function fixture() {
   const root = await mkdtemp(join(tmpdir(), "ralph-graph-e2e-"));
   await git(root, ["init"]);
@@ -91,7 +96,8 @@ export async function fixture() {
   return { root, config, contract };
 }
 it("executes the real graph loop in isolated workspaces and delivers once", async () => {
-  const { root, contract } = await fixture();
+  const { root, contract: baseContract } = await fixture();
+  const contract = validateContract({ ...baseContract, playbook: "feature" }, root);
   const plan = await planRun(root, contract.goal, { contract, mode: "single" });
   await expect(startRun(plan)).rejects.toThrow(/approve/);
   const state = await startRun(approvePlan(plan));
@@ -100,6 +106,13 @@ it("executes the real graph loop in isolated workspaces and delivers once", asyn
   const store = await storeFor(root, plan.runId);
   const worker = plan.graph.nodes.find((n) => n.kind === "worker")!;
   const validation = plan.graph.nodes.find((n) => n.kind === "validate")!;
+  const tagged = (await store.readAfter()).flatMap((e) => e.type === "invocation.started" && e.payload.playbook
+    ? [{ node: e.payload.nodeId, ...e.payload.playbook }] : []);
+  expect(tagged).toEqual([
+    { node: worker.nodeId, id: "feature", phase: "implementation" },
+    { node: worker.nodeId, id: "feature", phase: "review" },
+    { node: validation.nodeId, id: "feature", phase: "review" },
+  ]);
   const workerEvidence = await store.artifact(state.nodes[worker.nodeId]!.result!.evidenceIds[0]!) as any;
   expect(workerEvidence.scope.stage).toBe("worker");
   expect(workerEvidence.execution).toMatchObject({ exitCode: 0, connectionId: "mock:process", modelId: "mock-1" });
@@ -116,6 +129,73 @@ it("executes the real graph loop in isolated workspaces and delivers once", asyn
   expect((await resumeGraphRun(root, plan.runId)).status).toBe("completed");
   expect(await git(root, ["rev-parse", "HEAD"])).toBe(head);
 }, 30000);
+
+it.each([true, false])("requires a reproduced bug before implementation (expected symptom: %s)", async (matches) => {
+  const { root, config, contract: base } = await fixture();
+  const command = "node reproduce.mjs";
+  await writeFile(join(root, "reproduce.mjs"), [
+    'import { existsSync } from "node:fs";',
+    'if (!existsSync("ralph-smoke.txt")) { console.log("missing smoke result"); process.exitCode = 1; }',
+  ].join("\n"));
+  await git(root, ["add", "reproduce.mjs"]);
+  await git(root, ["commit", "-m", "Add frozen reproduction"]);
+  config.verifierCommands = [command, "git diff --check"];
+  const contract = validateContract({
+    ...base, playbook: "bugfix", verifierCommands: config.verifierCommands,
+    playbookProof: { command, failureMarker: matches ? "missing smoke result" : "unrelated symptom" },
+  }, root);
+  const plan = await planRun(root, contract.goal, { contract, config, mode: "single" });
+  const state = await startRun(approvePlan(plan));
+  const store = await storeFor(root, plan.runId);
+  const events = await store.readAfter();
+  const baseline = events.find((event) => event.type === "evidence.saved" && event.payload.nodeId === BASELINE_NODE);
+  expect(baseline?.payload).toHaveProperty("artifactId");
+  const artifactId = (baseline!.payload as { artifactId: string }).artifactId;
+  expect(await store.artifact(artifactId)).toMatchObject({ command, exitCode: 1, stdout: expect.stringContaining("missing smoke result") });
+  if (matches) {
+    expect(state.status).toBe("completed");
+    const validate = plan.graph.nodes.find((node) => node.kind === "validate")!;
+    const id = state.nodes[validate.nodeId]!.result!.evidenceIds[0]!;
+    expect(await store.artifact(id)).toMatchObject({
+      verifier: { summary: expect.stringContaining("수정 전에는 재현됐고") },
+    });
+  } else {
+    expect(state.status).toBe("failed");
+    expect(events.some((event) => event.type === "invocation.started" && event.payload.role === "worker")).toBe(false);
+    expect(await git(root, ["rev-parse", "HEAD"])).toBe(plan.baseHead);
+  }
+}, 30_000);
+
+it.each([
+  { source: undefined, expected: "completed" },
+  { source: "example.mjs", expected: "completed" },
+  { source: "CONTRIBUTING.md", expected: "failed" },
+])("checks conventions against $source before delivering", async ({ source, expected }) => {
+  const { root, config, contract: base } = await fixture();
+  await writeFile(join(root, "example.mjs"), "export const example = 'ok';\n");
+  await writeFile(join(root, "CONTRIBUTING.md"), "New modules use named exports.\n");
+  await git(root, ["add", "example.mjs", "CONTRIBUTING.md"]);
+  await git(root, ["commit", "-m", "Add samples and repository rules"]);
+  config.verifierCommands = ["node --check update.mjs", "git diff --check"];
+  if (source) config.connections[0]!.command!.push("--fixture-convention-source", source);
+  const contract = validateContract({
+    ...base, include: ["update.mjs"], requiredArtifacts: ["update.mjs"],
+    conventionReview: true, verifierCommands: config.verifierCommands,
+    goal: "Add a module within the approved scope",
+  }, root);
+  const plan = await planRun(root, contract.goal, { contract, config, mode: "single" });
+  expect(plan.conventions?.independent).toBe(true);
+  const state = await startRun(approvePlan(plan));
+  expect(state.status).toBe(expected);
+  expect(state.nodes[CONVENTION_NODE]?.status).toBe(expected);
+  const evidenceId = state.nodes[CONVENTION_NODE]!.result!.evidenceIds[0]!;
+  expect(await (await storeFor(root, plan.runId)).artifact(evidenceId)).toMatchObject({
+    findings: source ? [{ path: "update.mjs", rulePath: source }] : [],
+    sources: ["CONTRIBUTING.md", "example.mjs"],
+  });
+  if (expected === "failed") expect(await git(root, ["rev-parse", "HEAD"])).toBe(plan.baseHead);
+  else expect(await readFile(join(root, "update.mjs"), "utf8")).toContain("export default");
+}, 30_000);
 
 it("projects local acceptance while preserving global requirements for final assessment and all safety constraints", async () => {
   const parent = validateContract({ taskType: "backend_core", goal: "Deliver two modules", include: ["left.mjs", "right.mjs"], exclude: ["*.test.mjs"], requirements: ["Use two workers", "Both modules pass full validation"], constraints: ["Never modify tests"], acceptanceCriteria: ["Both modules pass"], verifierCommands: ["left-check", "right-check"], requiredArtifacts: ["left.mjs", "right.mjs"] }, "/project");
@@ -285,11 +365,12 @@ it("persists command results, pauses before dispatch and resumes the same read r
     commandId: "stop-once",
     expectedRevision: 1,
     type: "stop",
+    note: "Waiting for project feedback",
   });
   const paused = await startRun(plan);
   expect(paused.status).toBe("paused");
   expect(paused.attempts).toBe(0);
-  expect(paused.commands["stop-once"]).toEqual({ accepted: true });
+  expect(paused.commands["stop-once"]).toEqual({ accepted: true, note: "Waiting for project feedback" });
   const result = await resumeGraphRun(root, plan.runId);
   expect(result.status).toBe("completed");
   expect(result.attempts).toBe(1);
@@ -315,11 +396,10 @@ it("cancellation is terminal and does not dispatch pending workers", async () =>
   expect((await startRun(plan)).status).toBe("cancelled");
   expect((await resumeGraphRun(root, plan.runId)).attempts).toBe(0);
 });
-it("resume refuses unconfirmed invocations and exhausted active budgets", async () => {
-  for (const kind of ["uncertain", "budget"]) {
+it.each(["uncertain", "legacy-elapsed"])("resumes safely with %s history", async (kind) => {
     const { root, contract } = await fixture();
     const plan = approvePlan(
-      await planRun(root, contract.goal, { contract, mode: "single" }),
+      await planRun(root, contract.goal, { contract, mode: "single", budget: { ...DEFAULT_BUDGET, activeMs: 1 } }),
     );
     const store = await storeFor(root, plan.runId);
     await writeFile(join(store.directory, "plan.json"), JSON.stringify(plan));
@@ -341,17 +421,19 @@ it("resume refuses unconfirmed invocations and exhausted active budgets", async 
       );
     else
       await store.append(
-        { type: "runtime.elapsed", payload: { ms: plan.budget.activeMs } },
+        { type: "runtime.elapsed", payload: { ms: 7_200_000 } },
         1,
       );
     await store.release();
     const state = await resumeGraphRun(root, plan.runId);
-    expect(state.status).toBe("awaiting_input");
-    expect(state.message).toMatch(
-      kind === "uncertain" ? /no confirmed outcome/ : /budget exhausted/,
-    );
-    expect(state.nodes.work?.status).toBe("pending");
-  }
+    if (kind === "uncertain") {
+      expect(state.status).toBe("awaiting_input");
+      expect(state.message).toMatch(/no confirmed outcome/);
+      expect(state.nodes.work?.status).toBe("pending");
+    } else {
+      expect(state.status).toBe("completed");
+      expect(state.activeMs).toBeGreaterThan(7_200_000);
+    }
 });
 it("resumes explicitly reconciled calls without resetting attempt accounting", async () => {
   const { root, contract } = await fixture();
@@ -430,7 +512,7 @@ it.each(["running", "verifying", "retry_wait", "blocked"])(
     expect(result.attempts).toBe(1);
   },
 );
-it("records stale queued commands as conflicts and keeps provider failures blocked", async () => {
+it("records stale queue conflicts and ends the run when its provider cannot execute", async () => {
   const { root, contract, config } = await fixture();
   config.connections = [];
   const plan = approvePlan(
@@ -448,7 +530,7 @@ it("records stale queued commands as conflicts and keeps provider failures block
     JSON.stringify({ commandId: "stale", expectedRevision: 9, type: "cancel" }),
   );
   const result = await startRun(plan);
-  expect(result.status).toBe("awaiting_input");
+  expect(result.status).toBe("failed");
   expect(result.commands.stale).toEqual({ error: "revision_conflict" });
   expect(result.nodes.answer?.status).toBe("blocked");
   expect(result.attempts).toBe(0);
@@ -631,7 +713,7 @@ if (request.nodeId === "validate") {
       }),
     })]));
     if (location !== "relative") {
-      expect(result.status).toBe("awaiting_input");
+      expect(result.status).toBe("failed");
       if (location === "without-audit") expect(result.message).toContain("별도 승인 경로");
       expect(result.latestRecovery).toBeUndefined();
       expect(result.nodes.validate?.error).toContain("evidence/validate.json");
@@ -681,6 +763,150 @@ it("retries a transient final review without running the completed nodes again",
     expect(result.nodes.work?.iteration).toBe(1);
   } finally {
     spy.mockRestore();
+  }
+});
+
+it("reuses the integrated verification when only the final review transport fails", async () => {
+  const { root, contract } = await fixture();
+  const plan = approvePlan(await planRun(root, contract.goal, { contract, mode: "single" }));
+  const verify = verifierModule.runVerifier;
+  const invoke = ProviderGateway.prototype.invoke;
+  let integratedChecks = 0;
+  let finalReviews = 0;
+  const verifier = vi.spyOn(verifierModule, "runVerifier").mockImplementation(async (...args) => {
+    if (args[0].endsWith("integrate-0")) integratedChecks++;
+    return verify(...args);
+  });
+  const provider = vi.spyOn(ProviderGateway.prototype, "invoke").mockImplementation(async function (this: ProviderGateway, ...args) {
+    if (args[1].nodeId === "validate" && ++finalReviews === 1)
+      throw new RalphError("All reviewer responses were invalid", "providers_blocked", 10);
+    return invoke.apply(this, args);
+  });
+  try {
+    const result = await startRun(plan);
+    expect(result.status, result.message).toBe("completed");
+    expect([integratedChecks, finalReviews]).toEqual([1, 2]);
+    expect(result.nodes.integrate?.generation).toBe(0);
+  } finally {
+    provider.mockRestore();
+    verifier.mockRestore();
+  }
+});
+
+it.each([true, false])("requires integrated Todo browser evidence before delivery (browser passed: %s)", async (ok) => {
+  const { root, config, contract: base } = await fixture();
+  // Use an isolated process for the permitted same-model API fallback.
+  config.benchmarkRouting = "todo";
+  config.connections[0]!.provider = "deepseek";
+  for (const routes of Object.values(config.routes)) {
+    for (const route of routes) route.provider = "deepseek";
+  }
+  config.verifierCommands = ["node --check update.mjs", "git diff --check"];
+  const contract = validateContract({
+    ...base, include: ["update.mjs"], requiredArtifacts: ["update.mjs"],
+    conventionReview: true, verifierCommands: config.verifierCommands,
+  }, root);
+  const plan = approvePlan(await planRun(root, contract.goal, {
+    contract, config, mode: "single", budget: { ...DEFAULT_BUDGET, maxRepairs: 0 },
+  }));
+  const summary = ok ? "Browser verified the integrated result" : "Browser detected a regression";
+  const browser = vi.spyOn(qualityModule, "verifyTodoBrowser").mockResolvedValue({ ok, summary });
+  try {
+    const state = await startRun(plan);
+    expect(state.status, state.message).toBe(ok ? "completed" : "failed");
+    expect(state.nodes[CONVENTION_NODE]?.status).toBe("completed");
+    const integrated = state.nodes.integrate!.result!;
+    expect(browser).toHaveBeenCalledWith(expect.anything(), integrated.workspace, integrated.outputHead, expect.any(AbortSignal));
+    const final = state.nodes.validate!.result!;
+    const store = await storeFor(root, plan.runId);
+    expect(await store.artifact(final.evidenceIds[0]!)).toMatchObject({
+      verifier: { ok, summary: expect.stringContaining(summary) },
+    });
+    expect(await git(root, ["rev-parse", "HEAD"])).toBe(ok ? state.resultHead : plan.baseHead);
+    if (ok) {
+      const expectedTree = await git(root, ["rev-parse", final.outputHead + "^{tree}"]);
+      expect(await git(root, ["rev-parse", "HEAD^{tree}"])).toBe(expectedTree);
+    }
+  } finally {
+    browser.mockRestore();
+  }
+}, 30_000);
+
+it.each([false, true])("retries only the failed review while a sibling is running (permanent failure: %s)", async (permanent) => {
+  const { root, config } = await fixture();
+  config.verifierCommands = ["git diff --check"];
+  const contract = validateContract({
+    taskType: "backend_core", goal: "Build independent outputs", include: ["left.txt", "right.txt"],
+    acceptanceCriteria: ["Both files exist"], verifierCommands: config.verifierCommands,
+    requiredArtifacts: ["left.txt", "right.txt"],
+  }, root);
+  const graph = singleGraph("proposed", {
+    taskType: contract.taskType, goal: "Write left", readPaths: ["**"], writePaths: ["left.txt"],
+    acceptanceCriteria: ["Left exists"], requiredCapabilities: [], inputArtifacts: [],
+    verifierIds: config.verifierCommands, budget: { maxIterations: 1 },
+  });
+  const left = graph.nodes[0]!;
+  left.nodeId = "left";
+  graph.edges[0]!.from = "left";
+  graph.edges.push({ from: "right", to: "integrate", kind: "artifact" });
+  graph.nodes.splice(1, 0, { ...left, nodeId: "right", goal: "Write right", writePaths: ["right.txt"] });
+  const plan = approvePlan(await planRun(root, contract.goal, { contract, config, graph }));
+  const stop = new AbortController();
+  const timeout = setTimeout(() => stop.abort(), 15_000);
+  let rightStarted!: () => void;
+  let releaseRight!: () => void;
+  const started = new Promise<void>((resolve) => { rightStarted = resolve; });
+  const released = new Promise<void>((resolve) => {
+    releaseRight = resolve;
+    stop.signal.addEventListener("abort", resolve as () => void, { once: true });
+  });
+  let writes = 0;
+  let reviews = 0;
+  let callsToVerifier = 0;
+  const verify = verifierModule.runVerifier;
+  const verifier = vi.spyOn(verifierModule, "runVerifier").mockImplementation(async (...args) => {
+    if (args[0].endsWith("left-0")) callsToVerifier++;
+    return verify(...args);
+  });
+  const invoke = ProviderGateway.prototype.invoke;
+  const provider = vi.spyOn(ProviderGateway.prototype, "invoke").mockImplementation(async function (this: ProviderGateway, ...args) {
+    const [routes, request] = args;
+    if (request.nodeId === "right" && request.role === "worker") {
+      rightStarted();
+      await released;
+    }
+    if (request.nodeId === "left" && request.role === "worker") writes++;
+    if (request.nodeId === "left" && request.role === "critic") {
+      await started;
+      reviews++;
+      if (reviews === 2) {
+        const current = await (await storeFor(root, plan.runId)).state();
+        expect(current.nodes.right?.status).toBe("running");
+        expect(await readFile(join(request.projectRoot, "left.txt"), "utf8")).toBe("initial\n");
+        releaseRight();
+      }
+      if (reviews === 1 || permanent) throw new RalphError("Invalid review output", "providers_blocked", 10);
+      expect(request.iteration).toBe(1);
+      expect(routes.length).toBeGreaterThan(0);
+    }
+    return invoke.apply(this, args);
+  });
+  try {
+    const result = await startRun(plan, { signal: stop.signal });
+    expect(result.status, result.message).toBe(permanent ? "failed" : "completed");
+    expect(result.nodes.right?.status).toBe("completed");
+    expect(result.nodes.left?.iteration).toBe(1);
+    expect([writes, reviews, callsToVerifier]).toEqual([1, 2, 1]);
+    if (permanent) {
+      expect(result.message).toContain("검토만 다시 시도했지만 실패했습니다");
+      expect(result.resultHead).toBeUndefined();
+      expect(await git(root, ["rev-parse", "HEAD"])).toBe(plan.baseHead);
+    } else expect(result.resultHead).toBeTruthy();
+  } finally {
+    clearTimeout(timeout);
+    releaseRight();
+    provider.mockRestore();
+    verifier.mockRestore();
   }
 });
 

@@ -5,7 +5,10 @@ export class ProviderCircuits {
     this.openUntil.set(key, retryAt);
   }
   available(key: string, now = Date.now()): boolean {
-    return !this.probes.has(key) && (this.openUntil.get(key) ?? 0) <= now;
+    return !this.probes.has(key) && this.retryAt(key) <= now;
+  }
+  retryAt(key: string): number {
+    return this.openUntil.get(key) ?? 0;
   }
   claim(key: string) {
     if (this.openUntil.has(key)) this.probes.add(key);

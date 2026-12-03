@@ -19,6 +19,7 @@ export interface ContextSnapshot {
     truncated: boolean;
   }>;
   hostStatus: "provided" | "unavailable";
+  requestedMode?: "answer" | "single" | "graph";
 }
 export async function collectContext(
   projectRoot: string,

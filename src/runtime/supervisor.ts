@@ -9,6 +9,7 @@ import {
 } from "../interaction/approval.js";
 import { statePaths } from "../state.js";
 import { RunStore } from "../storage/run-store.js";
+import { providerHistoryWriter } from "../storage/provider-history.js";
 import { durableWrite } from "../storage/journal.js";
 import { NodeExecutionError, schedule } from "../graph/scheduler.js";
 import {
@@ -21,13 +22,20 @@ import {
   type NodeResult,
   type NodeSpec,
   type GraphRunState,
+  type GraphRevision,
+  type PauseSource,
 } from "../graph/schema.js";
 import { ProviderGateway } from "../gateway/gateway.js";
 import { routesFor } from "../gateway/routing.js";
 import { BudgetCounter } from "./budget.js";
 import { pendingCommands } from "./commands.js";
 import { applyDirection, directionConstraint } from "./direction.js";
-import { recoverFailedNode, reviewerRepairAudit } from "./failure-recovery.js";
+import { recoverFailedNode, recoveryCandidates, reviewerRepairAudit } from "./failure-recovery.js";
+import { executeResearch } from "./research.js";
+import { todoCrossReviewRoutes } from "../gateway/benchmark-routing.js";
+import { BASELINE_NODE, CONVENTION_NODE } from "../playbooks.js";
+import { conventionGuidance, parseConventionReview } from "../conventions.js";
+import { captureBaseline, comparePlaybookProof, verifyTodoBrowser } from "./quality.js";
 import {
   IntegrationConflict,
   WorkspaceManager,
@@ -35,12 +43,26 @@ import {
 } from "../workspace/manager.js";
 import { deliverResult } from "../workspace/integration.js";
 import { runRalphLoop } from "../loop/runner.js";
-import { runVerifier } from "../verifier.js";
+import { runVerifier, type VerifierResult } from "../verifier.js";
 import { gitHead, gitStatus } from "../git.js";
 import { classifyRisk } from "../policy.js";
 import { criticPrompt } from "../prompts.js";
-import { evaluateAssessment, validateAssessment } from "../evaluator.js";
-import { parseJsonObject, RalphError, redact } from "../util.js";
+import { evaluateAssessment, assessmentReader } from "../evaluator.js";
+import { RalphError, redact } from "../util.js";
+
+interface RecoveryJob {
+  revision: number;
+  key: string;
+  promise: Promise<void>;
+  result?: { value: Awaited<ReturnType<typeof recoverFailedNode>> } | { error: unknown };
+}
+
+function implementedRoutes(graph: GraphRevision, state: GraphRunState) {
+  return graph.nodes.filter((node) => node.kind === "worker").flatMap((node) => {
+    const connectionId = state.nodes[node.nodeId]?.connectionId;
+    return connectionId ? [{ connectionId }] : [];
+  });
+}
 
 export async function storeFor(
   projectRoot: string,
@@ -50,19 +72,22 @@ export async function storeFor(
 }
 export async function startRun(
   approved: ExecutionPlan,
-  options: { signal?: AbortSignal; resume?: boolean } = {},
+  options: { signal?: AbortSignal; resume?: boolean; hostComputerUse?: boolean } = {},
 ): Promise<GraphRunState> {
   assertPlanApproved(approved);
   let plan = structuredClone(approved);
   const store = await storeFor(plan.projectRoot, plan.runId);
   if (options.resume) await recoverOwner(store.root);
-  await store.acquire();
+  await store.acquire(undefined, true);
   let lastClock = Date.now();
   let clockActive = false;
   const controller = new AbortController();
   let timer: NodeJS.Timeout | undefined;
   let cancelled = false;
+  let pauseSource: PauseSource | undefined;
+  let finishing = false;
   let commandLoop: Promise<void> = Promise.resolve();
+  const recoveryJobs = new Map<string, RecoveryJob>();
   const stop = () =>
     controller.abort(new Error("Execution stopped; partial work is retained"));
   process.on("SIGINT", stop);
@@ -132,18 +157,14 @@ export async function startRun(
         "uncertain_invocation",
         10,
       );
-    const budget = new BudgetCounter(
-      plan.budget,
-      state.attempts,
-      state.activeMs,
-    );
+    const budget = new BudgetCounter(plan.budget, state.attempts);
     const signal = AbortSignal.any([
       controller.signal,
-      AbortSignal.timeout(budget.remainingMs()),
       ...(options.signal ? [options.signal] : []),
     ]);
-    const gateway = new ProviderGateway(plan.config, budget, (event) =>
-      store.append(event, plan.graph.revision),
+    const gateway = new ProviderGateway(plan.config, budget,
+      (event) => store.append(event, plan.graph.revision),
+      undefined, providerHistoryWriter(store.directory),
     );
     for (const e of events)
       if (e.type === "circuit.changed")
@@ -193,8 +214,22 @@ export async function startRun(
           );
           continue;
         }
+        if (cmd.type === "pause" || cmd.type === "stop" || cmd.type === "cancel") {
+          const latest = await store.state();
+          if (finishing || signal.aborted || ["completed", "failed", "cancelled"].includes(latest.status)) {
+            await store.append(
+              { type: "command.applied", payload: { commandId: cmd.commandId, result: { error: "The run is no longer active." } } },
+              plan.graph.revision,
+            );
+            continue;
+          }
+        }
         if (cmd.type === "approve_final") finalApproved = true;
         if (cmd.type === "cancel") cancelled = true;
+        const shouldPause = cmd.type === "pause" || cmd.type === "stop";
+        if (shouldPause)
+          pauseSource = cmd.source ?? "cli";
+        if (shouldPause || cmd.type === "cancel") stop();
         await store.append(
           {
             type: "command.applied",
@@ -211,26 +246,30 @@ export async function startRun(
           },
           plan.graph.revision,
         );
-        if (cmd.type === "stop" || cmd.type === "cancel") stop();
+        if (shouldPause) {
+          await store.append(
+            { type: "run.status", payload: { status: "stopping", pauseSource } },
+            plan.graph.revision,
+          );
+        }
       }
       const now = Date.now();
       await store.append(
         { type: "runtime.elapsed", payload: { ms: now - lastClock } },
         plan.graph.revision,
       );
-      budget.activeMs += now - lastClock;
       lastClock = now;
     };
+    await store.append(
+      { type: "run.status", payload: { status: "running" } },
+      plan.graph.revision,
+    );
     await processCommands();
     timer = setInterval(() => {
       commandLoop = commandLoop
         .then(processCommands)
         .catch((e) => controller.abort(e));
     }, 1000);
-    await store.append(
-      { type: "run.status", payload: { status: "running" } },
-      plan.graph.revision,
-    );
     if (options.resume) {
       state = await store.state();
       for (const n of plan.graph.nodes) {
@@ -325,32 +364,109 @@ export async function startRun(
           ? { ...outcome, inputHead: recovery.patchBase }
           : outcome;
       }
+      if (node.nodeId === BASELINE_NODE && plan.contract.playbook) {
+        const workspace = await manager.prepare(node.nodeId, node.generation, []);
+        const before = await captureBaseline(workspace.root, plan.contract, signal);
+        const artifactId = await store.putArtifact(before.result);
+        const summary = before.expected ? "기준 동작을 기록했습니다." : "변경 전 실행에서 예상한 증상 또는 기준값을 확인하지 못했습니다.";
+        await store.append({
+          type: "evidence.saved", payload: { nodeId: node.nodeId, artifactId, summary },
+        }, plan.graph.revision);
+        if (!before.expected) throw new RalphError(summary, "playbook_evidence_missing", 10);
+        return {
+          nodeId: node.nodeId, generation: node.generation, inputDigest: workspace.inputDigest,
+          outcome: "completed", artifactIds: [artifactId], evidenceIds: [artifactId], summary,
+        };
+      }
+      if (node.nodeId === CONVENTION_NODE && plan.conventions?.independent) {
+        const current = await store.state();
+        const integrated = plan.graph.nodes.find((entry) => entry.kind === "integrate");
+        const parent = integrated && current.nodes[integrated.nodeId]?.result;
+        if (!parent?.workspace) throw new RalphError("Convention review needs integrated files", "invalid_graph", 4);
+        const conventions = plan.conventions;
+        const { routes, hardPin } = routesFor(plan.config, plan.contract, "critic");
+        const reviews = plan.config.benchmarkRouting === "todo"
+          ? todoCrossReviewRoutes(plan.config, implementedRoutes(plan.graph, current))
+          : routes;
+        const diff = await git(parent.workspace, ["diff", plan.baseHead, "HEAD", "--"]);
+        const prompt = [
+          "Review the integrated diff for repository coding conventions. Check only material inconsistencies introduced by the diff.",
+          'Return {"findings":[{"path":"changed file","rulePath":"supplied rule or example file","detail":"specific observation with a relevant line"}]}. Use an empty list if none. Report observed issues only.',
+          conventionGuidance(conventions), diff,
+        ].join("\n");
+        const response = await (async () => {
+          await gateway.waitForReviewRoute(hardPin ? reviews.slice(0, 1) : reviews, signal);
+          return gateway.invoke(reviews, {
+            runId: plan.runId, nodeId: node.nodeId, generation: node.generation,
+            role: "critic", projectRoot: parent.workspace!, writePaths: [], prompt,
+          }, signal, (text) => parseConventionReview(text, conventions), hardPin);
+        })().catch((error) => { throw new NodeExecutionError("review", error); });
+        const findings = parseConventionReview(response.result.text, conventions);
+        const blocked = findings.some((finding) =>
+          conventions.sources.some((source) => source.kind === "document" && source.path === finding.rulePath));
+        const summary = findings.length
+          ? findings.map((finding) => finding.path + " · " + finding.rulePath + " · " + finding.detail).join("\n")
+          : "변경한 코드에서 적용 가능한 규칙 위반을 발견하지 않았습니다.";
+        const artifactId = await store.putArtifact({ findings, sources: conventions.sources.map((source) => source.path) });
+        await store.append({
+          type: "evidence.saved", payload: { nodeId: node.nodeId, artifactId, summary },
+        }, plan.graph.revision);
+        return {
+          nodeId: node.nodeId, generation: node.generation,
+          inputDigest: digest({ input: parent.inputDigest, head: parent.outputHead, conventions }),
+          outcome: blocked ? "failed" : "completed", artifactIds: [artifactId], evidenceIds: [artifactId], summary,
+        };
+      }
       if (node.kind === "read") {
-        const r = routesFor(plan.config, plan.contract, "contractPlanner");
-        const outcome = await gateway.invoke(
-          r.routes,
-          {
-            runId: plan.runId,
-            nodeId: node.nodeId,
-            role: "contractPlanner",
-            projectRoot: plan.projectRoot,
-            prompt: `Read-only response. Do not modify files. ${plan.context.request}\nContext: ${JSON.stringify(plan.context.sources)}`,
-          },
-          signal,
-          undefined,
-          r.hardPin,
-        );
+        let summary: string;
+        const inputs = plan.research ? await dependencies(node, plan) : [];
+        const answer = plan.preparedAnswer;
+        if (plan.research) {
+          summary = await executeResearch({
+            plan, node, inputs, gateway, store, signal,
+            hostAvailable: options.hostComputerUse === true,
+          });
+        } else if (answer) {
+          await store.append({
+            type: "route.selected",
+            payload: {
+              nodeId: node.nodeId,
+              connectionId: answer.connectionId,
+              modelId: answer.modelId,
+              reason: "Answer prepared during request planning",
+            },
+          }, plan.graph.revision);
+          summary = redact(answer.text);
+        } else {
+          const r = routesFor(plan.config, plan.contract, "contractPlanner");
+          const outcome = await gateway.invoke(
+            r.routes,
+            {
+              runId: plan.runId,
+              nodeId: node.nodeId,
+              role: "contractPlanner",
+              projectRoot: plan.projectRoot,
+              prompt: `Read-only response. Do not modify files. ${plan.context.request}\nContext: ${JSON.stringify(plan.context.sources)}`,
+            },
+            signal,
+            undefined,
+            r.hardPin,
+          );
+          summary = redact(outcome.result.text);
+        }
         const artifactId = await store.putArtifact({
-          summary: redact(outcome.result.text),
+          summary,
         });
         return {
           nodeId: node.nodeId,
           generation: node.generation,
-          inputDigest: digest(plan.context),
+          inputDigest: plan.research
+            ? digest({ context: plan.context, node, inputs: inputs.map((input) => input.artifactIds) })
+            : digest(plan.context),
           outcome: "completed",
           artifactIds: [artifactId],
           evidenceIds: [],
-          summary: redact(outcome.result.text),
+          summary,
         };
       }
       if (node.kind === "integrate") {
@@ -411,18 +527,41 @@ export async function startRun(
           "invalid_graph",
           4,
         );
-      const result = await runVerifier(
-        workspace,
-        plan.config,
-        plan.envelope.verifierIds,
-        plan.contract.requiredArtifacts,
-        {
-          riskTier: classifyRisk(plan.contract),
-          contract: plan.contract,
-          signal,
-          baseHead: plan.baseHead,
-        },
-      );
+      const verifyHead = async () => {
+        if (await gitHead(workspace) !== parent.outputHead)
+          throw new RalphError("Integrated files changed after preparation", "input_changed", 10);
+      };
+      await verifyHead();
+      const verificationReceipt = join(store.directory, "nodes", node.nodeId, String(node.generation), "integrated-verification.json");
+      const verificationInput = digest({ node, input: parent.inputDigest, head: parent.outputHead, contract: plan.contract });
+      let result: VerifierResult | undefined;
+      try {
+        const receipt = JSON.parse(await readFile(verificationReceipt, "utf8"));
+        const evidence = await store.artifact(receipt.artifactId) as { input: string; result: VerifierResult };
+        if (evidence.input !== verificationInput || (await gitStatus(workspace)).trim())
+          throw new RalphError("Integrated verification input changed", "input_changed", 10);
+        result = evidence.result;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      }
+      if (!result) {
+        result = await runVerifier(workspace, plan.config, plan.envelope.verifierIds, plan.contract.requiredArtifacts, {
+          riskTier: classifyRisk(plan.contract), contract: plan.contract, signal, baseHead: plan.baseHead,
+        });
+        const playbookProof = await comparePlaybookProof(store, plan.contract, result);
+        if (playbookProof) result.summary += "\n" + playbookProof;
+        if (result.ok && plan.config.benchmarkRouting === "todo") {
+          const browser = await verifyTodoBrowser(store, workspace, parent.outputHead!, signal);
+          result.ok = browser.ok;
+          result.summary += "\n" + browser.summary;
+        }
+        await verifyHead();
+        if (!(await gitStatus(workspace)).trim()) {
+          const artifactId = await store.putArtifact({ input: verificationInput, result });
+          await durableWrite(verificationReceipt, JSON.stringify({ artifactId }));
+        }
+      }
+      const verification = result;
       const diff = await git(workspace, [
         "diff",
         plan.baseHead,
@@ -446,41 +585,44 @@ export async function startRun(
         ? { ...plan.contract, constraints: [...plan.contract.constraints, ...directions] }
         : plan.contract;
       const { assessment, evaluation } = await (async () => {
+        const readAssessment = await assessmentReader(plan.contract.taskType, plan.contract.playbook);
         const { routes, hardPin } = routesFor(plan.config, plan.contract, "critic");
+        const reviewRoutes = plan.config.benchmarkRouting === "todo"
+          ? todoCrossReviewRoutes(plan.config, implementedRoutes(plan.graph, current))
+          : routes;
+        await gateway.waitForReviewRoute(hardPin ? reviewRoutes.slice(0, 1) : reviewRoutes, signal);
         const review = await gateway.invoke(
-          routes,
+          reviewRoutes,
           {
             runId: plan.runId,
             nodeId: node.nodeId,
             generation: node.generation,
             role: "critic",
+            ...(reviewContract.playbook ? { playbook: { id: reviewContract.playbook, phase: "review" } } : {}),
             projectRoot: workspace,
-            prompt: await criticPrompt(reviewContract, "post", {
+            prompt: (await criticPrompt(reviewContract, "post", {
               head: await gitHead(workspace),
               status: await gitStatus(workspace),
               diff,
-              verifier: result.summary,
+              verifier: verification.summary,
               scope,
-            }),
+            })) + "\n" + conventionGuidance(plan.conventions?.independent ? undefined : plan.conventions),
           },
           signal,
-          (text) => {
-            if (!validateAssessment(parseJsonObject(text)))
-              throw new Error("Invalid final assessment");
-          },
+          readAssessment,
           hardPin,
         );
-        const assessment = parseJsonObject(review.result.text);
-        if (!validateAssessment(assessment))
-          throw new Error("Invalid assessment");
+        const assessment = readAssessment(review.result.text);
         const evaluation = await evaluateAssessment(plan.contract.taskType, assessment, {
           workerOk: true,
-          verifierOk: result.ok,
+          verifierOk: verification.ok,
+          playbook: plan.contract.playbook,
         });
         return { assessment, evaluation };
       })().catch((error) => {
         throw new NodeExecutionError("review", error);
       });
+      await verifyHead();
       const artifactId = await store.putArtifact({
         scope,
         verifier: result,
@@ -510,14 +652,53 @@ export async function startRun(
         summary: evaluation.reason,
       };
     };
-    for (
-      let repairs = events.filter(
-        (e) =>
-          e.type === "graph.revised" && e.payload.graph.reason === "repair",
-      ).length;
-      ;
-      repairs++
-    ) {
+    let repairs = events.filter((e) => e.type === "graph.revised" && e.payload.graph.reason === "repair").length;
+    const attemptedRecovery = new Set<string>();
+    const recoveryWaits = new Map<string, string>();
+    const pollRecovery = async (current: GraphRunState) => {
+      for (const [nodeId, finished] of recoveryJobs) {
+        const result = finished.result;
+        if (!result) continue;
+        recoveryJobs.delete(nodeId);
+        if (finished.revision !== plan.graph.revision) {
+          attemptedRecovery.delete(finished.key);
+          continue;
+        }
+        if ("error" in result) throw result.error;
+        const recovered = result.value;
+        if (recovered && "apply" in recovered) {
+          try {
+            const applied = await recovered.apply();
+            if (applied.requeued) attemptedRecovery.delete(finished.key);
+            else {
+              repairs++;
+              finalApproved = false;
+            }
+            plan = { ...plan, graph: applied.graph };
+            recoveryWaits.delete(nodeId);
+            return { graph: plan.graph, refresh: true, background: true };
+          } catch (error) {
+            if (!(error instanceof RalphError)) throw error;
+            recoveryWaits.set(nodeId, error.message);
+          }
+        } else if (recovered) {
+          recoveryWaits.set(nodeId, recovered.waiting);
+        }
+      }
+      for (const { key, target } of recoveryCandidates(plan, current)) {
+        if (recoveryJobs.size >= plan.budget.concurrency) break;
+        if (attemptedRecovery.has(key) || recoveryJobs.has(target.node.nodeId)) continue;
+        attemptedRecovery.add(key);
+        const job: RecoveryJob = { revision: plan.graph.revision, key, promise: Promise.resolve() };
+        job.promise = recoverFailedNode(store, plan, current, gateway, manager, signal, repairs, target).then(
+          (value) => { job.result = { value }; },
+          (error: unknown) => { job.result = { error }; },
+        );
+        recoveryJobs.set(target.node.nodeId, job);
+      }
+      return { graph: plan.graph, background: recoveryJobs.size > 0 };
+    };
+    for (;;) {
       state = await schedule(
         plan.graph,
         store,
@@ -579,10 +760,15 @@ export async function startRun(
             if (nextHeld) break;
           }
           held = nextHeld;
-          return { graph: plan.graph, held };
+          if (held?.size || current.revision !== plan.graph.revision)
+            return { graph: plan.graph, held, background: recoveryJobs.size > 0 };
+          return pollRecovery(current);
         },
       );
+      finishing = true;
+      await commandLoop;
       if (signal.aborted) {
+        await Promise.all([...recoveryJobs.values()].map((job) => job.promise));
         if (discardRequested) {
           await discard();
           break;
@@ -591,8 +777,8 @@ export async function startRun(
           {
             type: "run.status",
             payload: {
-              status: cancelled ? "cancelled" : "paused",
-              message: String(signal.reason),
+              status: cancelled ? "cancelled" : pauseSource ? "paused" : "failed",
+              ...(pauseSource ? { pauseSource } : { message: redact(String(signal.reason)) }),
             },
           },
           plan.graph.revision,
@@ -600,19 +786,16 @@ export async function startRun(
         break;
       }
       if (Object.values(state.nodes).some((n) => n.status !== "completed")) {
-        const recovery = await recoverFailedNode(store, plan, state, gateway, manager, signal, repairs);
-        if (recovery && "graph" in recovery) {
-          plan = { ...plan, graph: recovery.graph };
-          finalApproved = false;
-          continue;
-        }
-        if (signal.aborted) continue;
+        const computerUseBlock = Object.values(state.nodes).find(
+          (node) => node.failure?.code === "computer_use_unavailable",
+        );
+        const recoveryWait = Object.keys(state.nodes).find((id) => ["blocked", "failed"].includes(state.nodes[id]!.status) && recoveryWaits.has(id));
         await store.append(
           {
             type: "run.status",
             payload: {
-              status: "awaiting_input",
-              message: recovery?.waiting ??
+              status: computerUseBlock ? "awaiting_input" : "failed",
+            message: computerUseBlock?.error ?? (recoveryWait && recoveryWaits.get(recoveryWait)) ??
                 "One or more required nodes are blocked; inspect node evidence",
             },
           },
@@ -674,6 +857,10 @@ export async function startRun(
     );
   } finally {
     if (timer) clearInterval(timer);
+    if (recoveryJobs.size) {
+      controller.abort();
+      await Promise.all([...recoveryJobs.values()].map((job) => job.promise));
+    }
     await commandLoop;
     process.off("SIGINT", stop);
     process.off("SIGTERM", stop);
@@ -694,12 +881,13 @@ export async function resumeGraphRun(
   projectRoot: string,
   runId: string,
   signal?: AbortSignal,
+  hostComputerUse?: boolean,
 ): Promise<GraphRunState> {
   const store = await storeFor(projectRoot, runId);
   const plan = JSON.parse(
     await readFile(join(store.directory, "plan.json"), "utf8"),
   ) as ExecutionPlan;
-  return startRun(plan, { resume: true, signal });
+  return startRun(plan, { resume: true, signal, hostComputerUse });
 }
 export async function* watchRun(
   projectRoot: string,
@@ -715,7 +903,7 @@ export async function* watchRun(
     }
     const state = await store.state();
     if (
-      ["completed", "failed", "cancelled", "paused", "awaiting_input"].includes(
+      ["completed", "failed", "cancelled", "paused", "awaiting_input", "ready"].includes(
         state.status,
       )
     )

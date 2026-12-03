@@ -1,11 +1,16 @@
 import { describe, expect, it } from "vitest";
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   compareBenchmarkResults,
   loadBenchmarkSuite,
+  resolveSuitePath,
   summarizeBenchmark,
   wilsonInterval,
 } from "../src/benchmark.js";
 import type { BenchmarkResult } from "../src/benchmark.js";
+import { writeBenchmarkHistory } from "../src/benchmark-history.js";
 
 describe("quality benchmark", () => {
   it("ships 24 real task cases across all six task types", async () => {
@@ -56,6 +61,58 @@ describe("quality benchmark", () => {
       "reject_quality_regression",
     );
   });
+});
+
+it("retains one private versioned text record per benchmark after deleting its artifacts", async () => {
+  const root = await mkdtemp(join(tmpdir(), "ralph-benchmark-history-"));
+  const history = join(root, ".ralph/benchmark-history");
+  try {
+    const artifacts = join(root, "Downloads");
+    await mkdir(artifacts);
+    const suite = await loadBenchmarkSuite(resolveSuitePath("todo"));
+    const result: BenchmarkResult = {
+      schemaVersion: 1,
+      id: "bench-20261201065957-sample",
+      suite: suite.name,
+      startedAt: "2026-12-01T06:59:57.000Z",
+      endedAt: "2026-12-01T07:02:15.000Z",
+      repetitions: 2,
+      observations: [
+        {
+          caseId: "todo-app", repetition: 1, ralphStatus: "pass", qualifiedSuccess: true,
+          hiddenVerifierPassed: true, iterations: 1, durationMs: 75000, score: 100,
+          estimatedCostUsd: 0.25, pricedCalls: 1, modelCalls: 2, projectRoot: artifacts,
+          benchmarkChecks: { maximum: 100 },
+        },
+        {
+          caseId: "todo-app", repetition: 2, ralphStatus: "needs_operator", qualifiedSuccess: false,
+          hiddenVerifierPassed: false, iterations: 1, durationMs: 60000,
+          benchmarkChecks: { status: "not_run", reason: "private execution details" },
+        },
+      ],
+      summary: summarizeBenchmark([]),
+    };
+    await writeBenchmarkHistory(result, root);
+    await expect(readdir(history)).rejects.toMatchObject({ code: "ENOENT" });
+
+    await writeFile(join(root, ".gitignore"), "/.ralph/benchmark-history/\n");
+    await writeBenchmarkHistory(result, root);
+    await writeBenchmarkHistory(result, root);
+    await rm(artifacts, { recursive: true });
+
+    expect(await readdir(history)).toEqual([`${result.id}.md`]);
+    const record = await readFile(join(history, `${result.id}.md`), "utf8");
+    expect(record).toContain("ralph-todo-app-v1 (v1)");
+    expect(record).toContain("2026-12-01T06:59:57.000Z");
+    expect(record).toContain("전체 소요 시간 2분 18.0초");
+    expect(record).toContain("통과 1/2회");
+    expect(record).toContain("| 통과 | 100/100 | 1분 15.0초 | $0.2500 (1/2회 가격 반영) | 2 |");
+    expect(record).toContain("| 실행 실패 | 미채점 | 1분 0.0초 | 미집계 | 미집계 |");
+    expect(record).not.toContain(artifacts);
+    expect(record).not.toContain("private execution details");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });
 
 it("does not treat absent token measurements as a Pareto improvement", () => {

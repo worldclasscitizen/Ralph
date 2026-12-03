@@ -83,6 +83,30 @@ abstract class NativeApiAdapter implements ProviderAdapter {
 
 export class OpenAIResponsesAdapter extends NativeApiAdapter {
   id = "openai-api";
+  async deleteHistory(ids: string[]): Promise<boolean> {
+    const baseUrl = this.connection.baseUrl?.replace(/\/$/, "");
+    const key = await this.key();
+    if (!baseUrl || !key || !ids.length || ids.some((id) => !/^resp_[A-Za-z0-9_-]+$/.test(id))) return false;
+    const deadline = AbortSignal.timeout(15_000);
+    let confirmed = true;
+    for (const id of ids) {
+      if (deadline.aborted) return false;
+      try {
+        const response = await fetch(`${baseUrl}/responses/${id}`, {
+          method: "DELETE",
+          headers: { Authorization: `Bearer ${key}` },
+          redirect: "error",
+          signal: AbortSignal.any([deadline, AbortSignal.timeout(8_000)]),
+        });
+        const body = await response.json().catch(() => undefined);
+        confirmed = (response.ok && body?.id === id && body?.deleted === true) && confirmed;
+      } catch {
+        confirmed = false;
+      }
+    }
+    return confirmed;
+  }
+
   async listModels(): Promise<ModelDescriptor[]> {
     const key = await this.key();
     if (!key) return [];
@@ -180,6 +204,7 @@ export class OpenAIResponsesAdapter extends NativeApiAdapter {
           },
         );
         const body = await this.json(response);
+        if (typeof body.id === "string") await request.onHistoryId?.(body.id);
         previousResponseId = String(body.id ?? previousResponseId ?? "");
         const rawUsage = body.usage as Record<string, unknown> | undefined;
         measured &&=
@@ -326,6 +351,7 @@ export class AnthropicMessagesAdapter extends NativeApiAdapter {
       inputTokens: 0,
       outputTokens: 0,
       cachedTokens: 0,
+      cacheWriteTokens: 0,
       totalTokens: 0,
     };
     try {
@@ -371,12 +397,13 @@ export class AnthropicMessagesAdapter extends NativeApiAdapter {
         measured &&=
           typeof raw?.input_tokens === "number" &&
           typeof raw?.output_tokens === "number";
-        usage.inputTokens += raw?.input_tokens ?? 0;
+        const cacheRead = raw?.cache_read_input_tokens ?? 0;
+        const cacheWrite = raw?.cache_creation_input_tokens ?? 0;
+        usage.inputTokens += (raw?.input_tokens ?? 0) + cacheRead + cacheWrite;
         usage.outputTokens += raw?.output_tokens ?? 0;
-        usage.cachedTokens +=
-          (raw?.cache_read_input_tokens ?? 0) +
-          (raw?.cache_creation_input_tokens ?? 0);
-        usage.totalTokens += raw?.input_tokens ?? 0;
+        usage.cachedTokens += cacheRead;
+        usage.cacheWriteTokens += cacheWrite;
+        usage.totalTokens += (raw?.input_tokens ?? 0) + cacheRead + cacheWrite;
         usage.totalTokens += raw?.output_tokens ?? 0;
         const content = Array.isArray(body.content)
           ? (body.content as AnthropicBlock[])

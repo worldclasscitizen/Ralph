@@ -8,6 +8,13 @@ import {
 } from "../graph/schema.js";
 import { compileGraph, type GraphEnvelope } from "../graph/compiler.js";
 import { RalphError } from "../util.js";
+
+export interface PreparedAnswer {
+  text: string;
+  connectionId: string;
+  modelId: string;
+}
+
 export interface ExecutionPlan {
   schemaVersion: 2;
   runId: string;
@@ -21,6 +28,10 @@ export interface ExecutionPlan {
   graph: GraphRevision;
   envelope: GraphEnvelope;
   budget: RunBudget;
+  planOnly?: true;
+  preparedAnswer?: PreparedAnswer;
+  research?: true;
+  conventions?: import("../conventions.js").ConventionPlan;
   originRunId?: string;
   approvedHash?: string;
   approvedAt?: string;
@@ -29,9 +40,33 @@ export function planHash(plan: ExecutionPlan): string {
   const { approvedHash, approvedAt, ...unsigned } = plan;
   return digest(unsigned);
 }
+
+function validatePreparedAnswer(plan: ExecutionPlan): void {
+  if (plan.research && (
+    plan.mode !== "answer" ||
+    plan.preparedAnswer !== undefined ||
+    !plan.graph.nodes.some((node) => node.nodeId === "answer")
+  ))
+    throw new RalphError("Invalid read-only research plan", "approval_required", 10);
+  if (plan.preparedAnswer === undefined) return;
+  const answer = plan.preparedAnswer;
+  if (
+    plan.mode !== "answer" ||
+    plan.graph.nodes.length !== 1 ||
+    plan.graph.nodes[0]?.nodeId !== "answer" ||
+    !answer ||
+    ![answer.text, answer.connectionId, answer.modelId].every(
+      (value) => typeof value === "string" && value.trim(),
+    ) ||
+    answer.text.length > 24_000
+  )
+    throw new RalphError("Invalid prepared answer", "approval_required", 10);
+}
+
 export function approvePlan(plan: ExecutionPlan): ExecutionPlan {
   validateBudget(plan.budget);
   compileGraph(plan.graph, plan.envelope);
+  validatePreparedAnswer(plan);
   if (plan.mode === "answer" && plan.graph.nodes.some((n) => n.kind !== "read"))
     throw new RalphError(
       "Answer mode must be read only",
@@ -71,4 +106,5 @@ export function assertPlanApproved(plan: ExecutionPlan): void {
     throw new RalphError("Budget mismatch", "approval_required", 10);
   if (digest(compileGraph(plan.graph, plan.envelope)) !== digest(plan.graph))
     throw new RalphError("Graph is not compiled", "invalid_graph", 4);
+  validatePreparedAnswer(plan);
 }

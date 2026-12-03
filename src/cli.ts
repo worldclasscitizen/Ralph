@@ -3,7 +3,7 @@ import { graphCli } from "./cli-graph.js";
 import { spawn } from "node:child_process";
 import { openSync, closeSync } from "node:fs";
 import { readFile, rm } from "node:fs/promises";
-import { isAbsolute, join } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { stdin as input, stdout as output } from "node:process";
 import {
@@ -94,7 +94,7 @@ import {
 } from "./util.js";
 import { readCoverageSummary } from "./verifier.js";
 
-const VERSION = "0.4.1";
+const VERSION = "0.4.2";
 const argv = process.argv.slice(2);
 
 function takeFlag(args: string[], name: string): boolean {
@@ -600,6 +600,19 @@ async function commandConfig(args: string[]): Promise<void> {
   }
   if (sub === "route") {
     await commandConfigRoute(root, config, args);
+    return;
+  }
+  if (sub === "conventions") {
+    const mode = args.shift();
+    if (mode === undefined) {
+      print(config.verification?.conventions ?? "auto", true);
+      return;
+    }
+    if (mode !== "auto" && mode !== "inline" && mode !== "off")
+      throw new RalphError("Use ralph config conventions auto|inline|off", "invalid_argument", 2);
+    config.verification = { ...(config.verification ?? { frozenInvariants: [] }), conventions: mode };
+    await saveConfig(root, config);
+    print(mode, true);
     return;
   }
   if (sub === "coverage") {
@@ -1137,9 +1150,11 @@ async function commandBenchmark(args: string[]): Promise<void> {
   const sub = args.shift() ?? "report";
   const root = await projectRoot(args);
   if (sub === "run") {
-    const suitePath = resolveSuitePath(takeOption(args, "--suite"));
+    const suite = takeOption(args, "--suite");
+    const suitePath = resolveSuitePath(suite);
+    const keep = takeOption(args, "--keep");
     const caseId = takeOption(args, "--case");
-    const repetitions = Number(takeOption(args, "--repetitions") ?? 5);
+    const repetitions = Number(takeOption(args, "--repetitions") ?? (suite === "todo" ? 1 : 5));
     if (!Number.isInteger(repetitions) || repetitions < 1 || repetitions > 20)
       throw new RalphError(
         "--repetitions는 1~20 정수여야 합니다.",
@@ -1150,6 +1165,7 @@ async function commandBenchmark(args: string[]): Promise<void> {
       await runBenchmark(root, {
         ...(suitePath ? { suitePath } : {}),
         ...(caseId ? { caseId } : {}),
+        ...(keep ? { keep: resolve(keep) } : {}),
         repetitions,
       }),
       true,
@@ -1279,7 +1295,7 @@ async function commandShow(args: string[]): Promise<void> {
 }
 function help(): void {
   print(
-    `Ralph ${VERSION}\n\n사용법: ralph <command> [options]\n\ninit, doctor, plan, run, graph, explain, respond, draft, status, stop, resume, recover\nusage, capacity, dashboard, history, config, auth, providers\nintegrations, catalog, benchmark, migrate, show, logs\n\n공급자 연동: ralph auth setup — 연동 상태를 보고, 공급자·방식·모델을 고르고, API 키를 저장합니다.\\n\\nGit 저장소 밖에서는 --project /absolute/path/to/project를 사용합니다.`,
+    `Ralph ${VERSION}\n\n사용법: ralph <command> [options]\n\ninit, doctor, plan, run, graph, explain, respond, computer-use, draft, status, pause, stop, resume, recover\nusage, capacity, dashboard, history, config, auth, providers\nintegrations, catalog, benchmark, migrate, show, logs\n\n공급자 연동: ralph auth setup — 연동 상태를 보고, 공급자·방식·모델을 고르고, API 키를 저장합니다.\\n\\nGit 저장소 밖에서는 --project /absolute/path/to/project를 사용합니다.`,
   );
 }
 

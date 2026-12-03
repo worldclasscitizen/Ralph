@@ -11,6 +11,7 @@ function Segment({
   first,
   onClick,
   disabled = false,
+  divided = false,
 }: {
   label: string;
   left: string;
@@ -18,17 +19,20 @@ function Segment({
   first: boolean;
   onClick: () => void;
   disabled?: boolean;
+  divided?: boolean;
 }) {
   return (
     <button
       type="button"
       className="setting-segment"
+      data-divided={divided}
       aria-label={label}
       aria-pressed={first}
       disabled={disabled}
       onClick={onClick}
     >
       <span data-active={first}>{left}</span>
+      {divided && <span className="theme-divider" aria-hidden="true" />}
       <span data-active={!first}>{right}</span>
     </button>
   );
@@ -39,7 +43,7 @@ export function Settings({
   language,
   setLanguage,
   theme,
-  setTheme,
+  toggleTheme,
   notify,
   setNotify,
   easyKorean,
@@ -49,7 +53,7 @@ export function Settings({
   language: Language;
   setLanguage: (language: Language) => void;
   theme: Theme;
-  setTheme: (theme: Theme) => void;
+  toggleTheme: () => void;
   notify: boolean;
   setNotify: (enabled: boolean) => void;
   easyKorean: boolean;
@@ -97,7 +101,8 @@ export function Settings({
             left={t("라이트", "Light")}
             right={t("다크", "Dark")}
             first={theme === "light"}
-            onClick={() => setTheme(theme === "light" ? "dark" : "light")}
+            divided
+            onClick={toggleTheme}
           />
         </div>
         <div className="settings-row" data-disabled={language === "en"}>

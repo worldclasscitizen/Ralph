@@ -199,6 +199,16 @@ describe("API transport conformance with recorded protocol shapes", () => {
     expect(r.usage).toBeUndefined();
     expect(fetch).toHaveBeenCalledTimes(2);
   });
+  it.each(["deepseek-api", "zai-general-api"] as const)("requests structured JSON from %s", async (id) => {
+    vi.stubEnv("RALPH_PROTOCOL_FIXTURE_KEY", "fixture-value");
+    const fetch = vi.fn().mockResolvedValue(Response.json({ choices: [{ message: { content: '{"ok":true}' } }] }));
+    vi.stubGlobal("fetch", fetch);
+    const result = await createAdapter(connection(id), config).invoke(
+      { ...request, role: "critic", responseFormat: "json" }, new AbortController().signal,
+    );
+    expect(result.exitCode).toBe(0);
+    expect(JSON.parse(fetch.mock.calls[0]![1].body).response_format).toEqual({ type: "json_object" });
+  });
   it("builds every role from just DeepSeek and GLM and recovers a failed candidate", async () => {
     vi.stubEnv("RALPH_PROTOCOL_FIXTURE_KEY", "fixture-value");
     const connections = [

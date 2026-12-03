@@ -3,6 +3,7 @@ import {
   approveContract,
   assertApproved,
   validateContract,
+  validateAssessedContractDraft,
   validateContractDraft,
 } from "../src/contracts.js";
 import { contractPlannerPrompt } from "../src/prompts.js";
@@ -31,9 +32,16 @@ describe("approval contract integrity", () => {
       verifierCommands: ["node --test left.test.mjs"],
       requiredArtifacts: ["left.mjs", "right.mjs"],
       executionProfile: "balanced",
+      riskTier: "T1",
+      riskReason: "Two local utility modules with isolated tests",
     };
     expect(accepts(valid)).toBe(true);
-    expect(validateContractDraft(valid, "/fixture").goal).toBe(valid.goal);
+    expect(validateAssessedContractDraft(valid, "/fixture").goal).toBe(
+      valid.goal,
+    );
+    const { riskTier, riskReason, ...legacy } = valid;
+    expect(accepts(legacy)).toBe(false);
+    expect(validateContractDraft(legacy, "/fixture").goal).toBe(valid.goal);
     // Shape observed twice in the real failed planning attempt. The runtime must
     // reject it with the actual missing field name, never silently rename it.
     const { goal, ...rest } = valid;
@@ -44,12 +52,20 @@ describe("approval contract integrity", () => {
       constraints: { noNetwork: true },
     };
     expect(accepts(observed)).toBe(false);
-    expect(() => validateContractDraft(observed, "/fixture")).toThrow(/goal/);
+    expect(() => validateAssessedContractDraft(observed, "/fixture")).toThrow(
+      /goal/,
+    );
     expect(() =>
-      validateContractDraft({ ...valid, verifierCommands: {} }, "/fixture"),
+      validateAssessedContractDraft(
+        { ...valid, verifierCommands: {} },
+        "/fixture",
+      ),
     ).toThrow(/verifierCommands/);
     expect(() =>
-      validateContractDraft({ ...valid, approvedHash: "invented" }, "/fixture"),
+      validateAssessedContractDraft(
+        { ...valid, approvedHash: "invented" },
+        "/fixture",
+      ),
     ).toThrow(/additional/);
   });
   it("accepts the unchanged approved contract and rejects a changed goal", () => {

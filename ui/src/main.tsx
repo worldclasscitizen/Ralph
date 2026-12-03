@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "@xyflow/react/dist/style.css";
 import "./styles.css";
@@ -17,13 +17,18 @@ import {
   StatusBadge,
   statusLabel,
   statusTone,
+  visibleNodeStatus,
   type Row,
 } from "./presentation";
 import { projectEvent } from "./projection";
 import { useExplanations } from "./explanations";
+import { SessionCostButton, SessionCostPopover } from "./session-cost";
+import { DeleteSessionDialog, SessionDeletionReceipt } from "./session-deletion";
+import { NoticeDetails, RunNotice } from "./notice";
+import type { SessionDeletion } from "../../src/dashboard/session-deletion-result";
 
 type View = "runs" | "metrics";
-type Panel = "inbox" | "capacity" | "commands";
+type Panel = "inbox" | "capacity" | "commands" | "cost";
 type SessionRow = Row & { runId: string; projectRoot?: string; status: string };
 type Report = {
   id: string;
@@ -61,11 +66,6 @@ function sessionGroup(status: string) {
   return group < 0 ? 1 : group;
 }
 
-const themes = [
-  { key: "light", icon: "sun", label: "라이트", english: "Light" },
-  { key: "dark", icon: "moon", label: "다크", english: "Dark" },
-] as const;
-
 function reportsFor(runs: SessionRow[]): Report[] {
   return runs
     .flatMap((run) => {
@@ -91,7 +91,7 @@ function reportsFor(runs: SessionRow[]): Report[] {
       if (
         run.message &&
         run.updatedAt &&
-        ["failed", "paused", "awaiting_input"].includes(run.status)
+        ["failed", "awaiting_input"].includes(run.status)
       ) {
         reports.push({
           id: `${run.runId}/status/${run.status}/${String(run.message).slice(0, 200)}`,
@@ -164,11 +164,29 @@ function App({ language, setLanguage }: {
   const [providers, setProviders] = useState<ProviderRow[]>();
   const [metricsFailed, setMetricsFailed] = useState(false);
   const [error, setError] = useState("");
+  const [sessionMenu, setSessionMenu] = useState<{ key: string; top: number; left: number }>();
+  const sessionMenuButton = useRef<HTMLButtonElement>(null);
+  const sessionMenuTrigger = useRef<HTMLButtonElement>(null);
+  const [deleteTarget, setDeleteTarget] = useState<SessionRow>();
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
+  const [deletion, setDeletion] = useState<SessionDeletion>();
+  const [runControl, setRunControl] = useState<{ session: string; type: "pause" | "resume"; id?: string }>();
   const [search, setSearch] = useState("");
   const [revision, setRevision] = useState("latest");
   const [theme, setTheme] = useState<Theme>(() =>
-    localStorage.getItem("ralph.dashboard.theme") === "dark" ? "dark" : "light",
+    document.documentElement.dataset.theme === "dark" ? "dark" : "light",
   );
+  const themeTransitionTimer = useRef<number>(undefined);
+  function toggleTheme() {
+    const root = document.documentElement;
+    root.dataset.themeTransition = "";
+    window.clearTimeout(themeTransitionTimer.current);
+    themeTransitionTimer.current = window.setTimeout(() => {
+      delete root.dataset.themeTransition;
+    }, 300);
+    setTheme((current) => current === "light" ? "dark" : "light");
+  }
   const [notify, setNotify] = useState(
     () => localStorage.getItem("ralph.dashboard.notify") !== "off",
   );
@@ -177,6 +195,7 @@ function App({ language, setLanguage }: {
     () => localStorage.getItem("ralph.dashboard.easyKorean") !== "off",
   );
   const [toast, setToast] = useState<Report>();
+  const [noticeDetails, setNoticeDetails] = useState<{ message: string; report?: Report }>();
   const [directionRequest, setDirectionRequest] = useState<{
     session: string;
     commandId: string;
@@ -222,9 +241,16 @@ function App({ language, setLanguage }: {
     setSelection(first ? sessionKey(first) : "");
   }, [runs, selected]);
   useEffect(() => {
+    if (sessionMenu) sessionMenuButton.current?.focus();
+  }, [sessionMenu]);
+  useLayoutEffect(() => {
     document.documentElement.dataset.theme = theme;
     localStorage.setItem("ralph.dashboard.theme", theme);
   }, [theme]);
+  useEffect(() => () => {
+    window.clearTimeout(themeTransitionTimer.current);
+    delete document.documentElement.dataset.themeTransition;
+  }, []);
   useEffect(() => {
     localStorage.setItem("ralph.dashboard.notify", notify ? "on" : "off");
   }, [notify]);
@@ -317,6 +343,8 @@ function App({ language, setLanguage }: {
           );
           if (event.type === "graph.revised")
             setGraph({ ...event.payload.graph, sessionKey: selection });
+          if (event.type === "invocation.started" || event.type === "invocation.finished")
+            recover();
         });
         stream.onerror = recover;
       })
@@ -330,7 +358,13 @@ function App({ language, setLanguage }: {
     };
   }, [selected, selectedProject, selection, revision]);
 
-  const currentRun = run?.sessionKey === selection ? run : undefined;
+  const currentRun = useMemo(() => {
+    if (run?.sessionKey !== selection) return undefined;
+    // The list can detect a process exit that left no final journal record.
+    if (revision === "latest" && selectedRun && selectedRun.seq === run.seq && selectedRun.status === "failed")
+      return { ...run, status: selectedRun.status, message: selectedRun.message, pauseSource: undefined };
+    return run;
+  }, [run, selection, selectedRun, revision]);
   const currentGraph =
     graph?.sessionKey === selection &&
     (revision === "latest" || graph?.revision === Number(revision))
@@ -411,8 +445,54 @@ function App({ language, setLanguage }: {
     setNode((previous) => (previous === id ? "" : id));
   }, []);
   function changeView(next: View) {
+    setSessionMenu(undefined);
     setPanel(undefined);
     setView(next);
+  }
+  async function removeSession(entry: SessionRow) {
+    if (deleting) return;
+    setDeleting(true);
+    setDeleteError("");
+    try {
+      const { controlToken } = await api("session");
+      const project = entry.projectRoot !== dashboardRoot ? entry.projectRoot : undefined;
+      const response = await fetch(apiPath(`runs/${encodeURIComponent(entry.runId)}`, project), {
+        method: "DELETE",
+        headers: { "X-Ralph-Token": controlToken },
+      });
+      if (!response.ok) {
+        const message = await response.json();
+        throw new Error(response.status === 409
+          ? t("세션이 아직 정리 중이에요. 잠시 뒤 다시 시도해 주세요.", "The session hasn’t stopped yet. Try again shortly.")
+          : message.error);
+      }
+      const receipt = await response.json() as SessionDeletion;
+      const key = sessionKey(entry);
+      listApplied.current = ++listRequest.current;
+      setRuns((current) => current.filter((row) => sessionKey(row) !== key));
+      setToast((current) => current && sessionKey(current) !== key ? current : undefined);
+      setReadReports((current) => current.filter((id) => !id.startsWith(`${entry.runId}/`)));
+      if (selection === key) {
+        setSelection("");
+        setRun(undefined);
+        setGraph(undefined);
+        setRevision("latest");
+        closeNode();
+      }
+      setDeleteTarget(undefined);
+      setError("");
+      setDeletion(receipt);
+      changeView("runs");
+      void loadRuns();
+    } catch (error) {
+      setDeleteError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setDeleting(false);
+    }
+  }
+  function closeDeleteDialog() {
+    setDeleteTarget(undefined);
+    sessionMenuTrigger.current?.focus();
   }
   function choose(entry: SessionRow) {
     if (entry.legacy) {
@@ -469,6 +549,7 @@ function App({ language, setLanguage }: {
           expectedRevision: currentRun?.revision,
           type,
           ...fields,
+          ...(type === "pause" ? { source: "dashboard" } : {}),
         }),
       });
       if (!response.ok) throw new Error((await response.json()).error);
@@ -480,6 +561,10 @@ function App({ language, setLanguage }: {
         });
       if (type === "discard")
         setDiscardRequest({ session: selection, commandId: submitted.commandId });
+      if (type === "pause" || type === "resume")
+        setRunControl((current) => current?.session === selection && current.type === type
+          ? { ...current, id: submitted.commandId }
+          : current);
       void loadRuns();
       return true;
     } catch (error) {
@@ -490,11 +575,22 @@ function App({ language, setLanguage }: {
   const togglePanel = (next: Panel) =>
     setPanel((current) => (current === next ? undefined : next));
   const state = currentRun?.status ?? selectedRun?.status;
+  const control = runControl?.session === selection ? runControl : undefined;
+  const controlResult = control?.id ? currentRun?.commands?.[control.id] : undefined;
+  useEffect(() => {
+    if (controlResult?.error) setError(controlResult.error);
+    if (control && (controlResult?.error ||
+      (control.type === "pause" && state !== "running" && state !== "stopping") ||
+      (control.type === "resume" && state !== "paused"))) setRunControl(undefined);
+  }, [control, controlResult, state]);
+  async function controlRun(type: "pause" | "resume") {
+    setRunControl({ session: selection, type });
+    if (!await command(type)) setRunControl(undefined);
+  }
   const latest = revision === "latest";
   const nodeRows: Row[] = currentGraph?.nodes ?? [];
-  const progress = nodeRows.map((task) =>
-    statusTone(currentRun?.nodes?.[task.nodeId]?.status),
-  );
+  const nodeStatuses = nodeRows.map((task) => visibleNodeStatus(currentRun?.nodes?.[task.nodeId]?.status, state));
+  const progress = nodeStatuses.map(statusTone);
   const done = progress.filter((tone) => tone === "done").length;
   const lastNode = nodeRows
     .map((spec) => ({ spec, info: currentRun?.nodes?.[spec.nodeId] }))
@@ -518,13 +614,29 @@ function App({ language, setLanguage }: {
     currentRun?.status === "running" &&
     inspected?.kind === "worker" &&
     !nodeRows.some((entry) => entry.nodeId === "repair");
+  const nodeDetail = detail ?? currentRun?.nodes?.[node];
+  const terminalMessage = currentRun?.message === "The runner exited before the session could finish." ||
+    currentRun?.message === "Execution ended before the session could finish." ||
+    currentRun?.message === "Error: Execution stopped; partial work is retained"
+    ? t("작업이 끝나기 전에 실행이 종료됐어요. 완료한 작업은 기록에 남아 있어요.", "Execution ended early. Completed work is still in the record.")
+    : explain("report", currentRun?.message) || currentRun?.message;
+  const showNotice = (message: string) => setNoticeDetails({ message });
+  const recovery = latest ? currentRun?.latestRecovery : undefined;
+  const recoveryLabel = recovery && t(`${recovery.nodeId} 복구`, `Recovered ${recovery.nodeId}`);
+  const recoverySuffix = recovery?.reused.length > 0
+    ? t(` · 완료 노드 ${recovery.reused.length}개 재사용`, ` · Reused ${recovery.reused.length} completed nodes`)
+    : "";
 
   return (
     <div
       className="shell"
       onKeyDown={(event) => {
         if (event.key !== "Escape") return;
-        if (panel) setPanel(undefined);
+        if (sessionMenu) {
+          setSessionMenu(undefined);
+          sessionMenuTrigger.current?.focus();
+        }
+        else if (panel) setPanel(undefined);
         else closeNode();
       }}
     >
@@ -546,7 +658,7 @@ function App({ language, setLanguage }: {
           <strong>{t("세션", "Sessions")}</strong>
           <span>{String(candidates.length).padStart(2, "0")}</span>
         </div>
-        <nav className="run-list" aria-label={t("실행 세션", "Run sessions")}>
+        <nav className="run-list" aria-label={t("실행 세션", "Run sessions")} onScroll={() => setSessionMenu(undefined)}>
           {sessionGroups.map((group, index) => {
             const rows = sessionRows.filter(({ status }) => sessionGroup(status) === index);
             if (!rows.length) return null;
@@ -557,19 +669,14 @@ function App({ language, setLanguage }: {
                   const count = unreadBySession.get(key) ?? 0;
                   const active = selection === key && view === "runs";
                   return (
-                    <button
-                      key={key}
-                      className="run-item"
-                      aria-current={active ? "true" : undefined}
-                      onClick={() => choose(entry)}
-                    >
+                    <div key={key} className="run-row" data-selected={active} data-menu={sessionMenu?.key === key}>
+                    <button className="run-item" aria-current={active ? "true" : undefined} onClick={() => choose(entry)}>
                       <span className="lamp" data-tone={statusTone(status)} />
                       <span className="run-name">
                         <strong>{entry.goal ?? entry.runId}</strong>
                         <small>
-                          {entry.legacy ? t("이전 버전", "Legacy") : entry.projectName ?? project}
-                          {" · "}
-                          {statusLabel(status, language)}
+                          <span className="run-project">{entry.legacy ? t("이전 버전", "Legacy") : entry.projectName ?? project}</span>
+                          <span className="run-row-status" data-tone={statusTone(status)}> · {statusLabel(status, language)}</span>
                         </small>
                       </span>
                       {count > 0 && (
@@ -580,8 +687,33 @@ function App({ language, setLanguage }: {
                           {count}
                         </span>
                       )}
-                      {active && <Icon name="chevron" />}
                     </button>
+                    <button type="button" className="session-more"
+                      aria-label={t(`${entry.goal ?? entry.runId} 더보기`, `More options for ${entry.goal ?? entry.runId}`)}
+                      aria-expanded={sessionMenu?.key === key}
+                      onClick={(event) => {
+                        sessionMenuTrigger.current = event.currentTarget;
+                        const rect = event.currentTarget.getBoundingClientRect();
+                        setSessionMenu(sessionMenu?.key === key ? undefined : {
+                          key, top: Math.min(rect.bottom + 4, window.innerHeight - 56), left: Math.max(6, rect.right - 151),
+                        });
+                      }}>
+                      <Icon name="session-more" />
+                    </button>
+                    {sessionMenu?.key === key && (
+                      <>
+                        <div className="session-menu-dismiss" aria-hidden="true" onClick={() => setSessionMenu(undefined)} />
+                        <div className="session-delete-menu" style={{ top: sessionMenu.top, left: sessionMenu.left }}>
+                          <button ref={sessionMenuButton} disabled={["planning", "running", "stopping", "retry"].includes(status)}
+                            title={["planning", "running", "stopping", "retry"].includes(status) ?
+                              t("작업을 멈춘 뒤 삭제할 수 있어요.", "Stop the work before deleting it.") : undefined}
+                            onClick={() => { setSessionMenu(undefined); setDeleteError(""); setDeleteTarget(entry); }}>
+                            <Icon name="session-trash" />{t("세션 삭제", "Delete session")}
+                          </button>
+                        </div>
+                      </>
+                    )}
+                    </div>
                   );
                 })}
               </section>
@@ -600,19 +732,23 @@ function App({ language, setLanguage }: {
             <Icon name="settings" />
             {t("설정", "Settings")}
           </button>
-          <div className="theme-switch" role="group" aria-label={t("화면 테마", "Theme")}>
-            {themes.map((option) => (
-              <button
-                key={option.key}
-                title={t(option.label, option.english)}
-                aria-label={t(`${option.label} 테마`, `${option.english} theme`)}
-                aria-pressed={theme === option.key}
-                onClick={() => setTheme(option.key)}
-              >
-                <Icon name={option.icon} />
-              </button>
-            ))}
-          </div>
+          <button
+            type="button"
+            className="theme-switch"
+            role="switch"
+            aria-label={t("다크 모드", "Dark mode")}
+            aria-checked={theme === "dark"}
+            title={theme === "dark" ? t("라이트 테마로 전환", "Switch to light theme") : t("다크 테마로 전환", "Switch to dark theme")}
+            onClick={toggleTheme}
+          >
+            <span className="theme-option" data-active={theme === "light"}>
+              <Icon name="sun" />
+            </span>
+            <span className="theme-divider" aria-hidden="true" />
+            <span className="theme-option" data-active={theme === "dark"}>
+              <Icon name="moon" />
+            </span>
+          </button>
         </footer>
       </aside>
       <main>
@@ -685,13 +821,26 @@ function App({ language, setLanguage }: {
                         key={nodeRows[index].nodeId}
                         className="lamp"
                         data-tone={tone}
-                        title={`${explain("title", nodeRows[index].goal) || nodeTitle(nodeRows[index])} · ${statusLabel(currentRun?.nodes?.[nodeRows[index].nodeId]?.status, language)}`}
+                        title={`${explain("title", nodeRows[index].goal) || nodeTitle(nodeRows[index])} · ${statusLabel(nodeStatuses[index], language)}`}
                       />
                     ))}
                   </div>
                 </>
               )}
             </div>
+          )}
+          {view === "runs" && latest && currentRun && ["running", "stopping", "paused"].includes(state) && (
+            <button className="run-pause-button" data-paused={state === "paused"}
+              disabled={state === "stopping" || Boolean(control)}
+              onClick={() => controlRun(state === "paused" ? "resume" : "pause")}>
+              <Icon name={state === "paused" ? "session-resume" : "session-pause"} />
+              {state === "paused"
+                ? (control ? t("이어가는 중…", "Resuming…") : t("이어서 실행", "Resume work"))
+                : (state === "stopping" || control ? t("정지 요청 중", "Pausing…") : t("일시 정지", "Pause work"))}
+            </button>
+          )}
+          {view === "runs" && selectedRun && !selectedRun.legacy && (
+            <SessionCostButton cost={currentRun?.sessionCost} open={panel === "cost"} toggle={() => togglePanel("cost")} />
           )}
         </header>
         {error && (
@@ -724,60 +873,61 @@ function App({ language, setLanguage }: {
               inspected={node}
               onInspect={inspect}
               onClose={closeNode}
+              statusNotice={currentRun && ["stopping", "paused", "failed"].includes(state) && (
+                <div role="status" className="run-status-notice" data-tone={statusTone(state)}>
+                  <Icon name={state === "failed" ? "session-warning" : "session-pause"} />
+                  <div>
+                    <strong>{state === "failed" ? t("작업이 실패했어요", "The run failed") : state === "paused"
+                      ? t("작업을 일시 정지했어요", "Work paused") : t("작업을 멈추는 중이에요", "Pausing work")}</strong>
+                    <p>{state === "failed"
+                      ? (terminalMessage || t("실패한 노드에서 이유를 확인할 수 있어요.", "Open a failed task to see what went wrong."))
+                      : state === "paused"
+                        ? t("완료한 작업은 그대로 두고, 이어서 실행하면 남은 작업부터 시작해요.", "Completed tasks are kept. Resume to continue with the remaining work.")
+                        : t("새 작업은 시작하지 않아요. 진행 중인 작업을 안전하게 멈추고 있어요.", "No new tasks will start. The active tasks are stopping safely.")}</p>
+                  </div>
+                  {currentRun.pauseSource && <small>{currentRun.pauseSource === "chat" ? t("AI 채팅에서 요청", "Requested from AI chat")
+                    : currentRun.pauseSource === "dashboard" ? t("대시보드에서 요청", "Requested from the dashboard") : t("터미널에서 요청", "Requested from the terminal")}</small>}
+                </div>
+              )}
             />
-            {currentRun?.message && (
-              <div className="notice">
-                {explain("report", currentRun.message) || currentRun.message}
+            {currentRun?.message && !["failed", "paused", "stopping"].includes(state) && (
+              <RunNotice onOpen={showNotice} message={explain("report", currentRun.message) || currentRun.message}
+                fullMessage={currentRun.message}>
                 {latest && currentRun.message.includes("T3") && (
                   <button onClick={() => command("approve_final")}>
                     {t("최종 결과 확인", "Review final result")}
                   </button>
                 )}
-              </div>
+              </RunNotice>
             )}
             {latest && discardId && !discardResult && (
-              <div role="status" className="notice">
-                {state === "running"
+              <RunNotice role="status" onOpen={showNotice} message={state === "running"
                   ? t("작업 취소와 변경 되돌리기를 요청했습니다.", "Requested cancellation and rollback.")
-                  : t("요청을 처리하기 전에 실행이 끝났거나 일시 정지됐습니다.", "The run finished or paused before the request was processed.")}
-              </div>
+                  : t("요청을 처리하기 전에 실행이 끝났거나 일시 정지됐습니다.", "The run finished or paused before the request was processed.")} />
             )}
             {latest && discardResult?.error && (
-              <div role="alert" className="notice">
-                {discardResult.error}
-              </div>
+              <RunNotice role="alert" onOpen={showNotice} message={discardResult.error} />
             )}
             {latest && pendingDirection && !directionResult && (
-              <div role="status" className="notice">
-                {state === "running"
+              <RunNotice role="status" onOpen={showNotice} message={state === "running"
                   ? t("방향 변경을 요청했습니다. 관련 작업이 안전하게 멈출 수 있는 지점까지 기다리는 중입니다.", "Direction change requested. Waiting for the affected work to reach a safe stopping point.")
-                  : t("방향을 바꾸기 전에 실행이 끝났거나 일시 정지됐습니다.", "The run finished or paused before the direction could change.")}
-              </div>
+                  : t("방향을 바꾸기 전에 실행이 끝났거나 일시 정지됐습니다.", "The run finished or paused before the direction could change.")} />
             )}
             {latest && directionResult?.error && (
-              <div role="alert" className="notice">
-                {directionResult.error}
-              </div>
+              <RunNotice role="alert" onOpen={showNotice} message={directionResult.error} />
             )}
-            {latest && currentRun?.latestRecovery && (
-              <div className="notice">
-                <span>
-                  {t(`${currentRun.latestRecovery.nodeId} 복구`, `Recovered ${currentRun.latestRecovery.nodeId}`)} ·{" "}
-                  {explain("report", currentRun.latestRecovery.diagnosis) || currentRun.latestRecovery.diagnosis}
-                  {currentRun.latestRecovery.reused.length > 0 &&
-                    t(` · 완료 노드 ${currentRun.latestRecovery.reused.length}개 재사용`, ` · Reused ${currentRun.latestRecovery.reused.length} completed nodes`)}
-                </span>
-              </div>
+            {recovery && (
+              <RunNotice onOpen={showNotice}
+                message={`${recoveryLabel} · ${explain("report", recovery.diagnosis) || recovery.diagnosis}${recoverySuffix}`}
+                fullMessage={`${recoveryLabel} · ${recovery.diagnosis}${recoverySuffix}`} />
             )}
             {latest && currentRun?.latestDirection && (
-              <div role="status" className="notice">
-                {t(
+              <RunNotice role="status" onOpen={showNotice} message={t(
                   `${currentRun.latestDirection.nodeId}의 방향을 바꿨어요. 변경된 작업 ${currentRun.latestDirection.rerun.join(", ")}.`,
                   `Updated the direction for ${currentRun.latestDirection.nodeId}. Affected tasks: ${currentRun.latestDirection.rerun.join(", ")}.`,
-                )}
-                {currentRun.latestDirection.reused.length > 0 &&
-                  t(` 다시 사용한 작업 ${currentRun.latestDirection.reused.join(", ")}.`, ` Reused tasks: ${currentRun.latestDirection.reused.join(", ")}.`)}
-              </div>
+                ) + (currentRun.latestDirection.reused.length > 0
+                  ? t(` 다시 사용한 작업 ${currentRun.latestDirection.reused.join(", ")}.`, ` Reused tasks: ${currentRun.latestDirection.reused.join(", ")}.`)
+                  : "")} />
             )}
             <footer className="run-footer">
               <div className="last-event">
@@ -818,7 +968,7 @@ function App({ language, setLanguage }: {
               easyKorean={easyKorean && language === "ko" && view === "runs"}
               key={`${selection}/${node}/${revision}`}
               spec={inspected}
-              detail={detail ?? currentRun?.nodes?.[node]}
+              detail={nodeDetail && { ...nodeDetail, status: visibleNodeStatus(nodeDetail.status, state) }}
               runId={selected}
               project={selectedProject}
               tab={tab}
@@ -855,6 +1005,9 @@ function App({ language, setLanguage }: {
             onClose={() => setPanel(undefined)}
             onMetrics={() => changeView("metrics")}
           />
+        )}
+        {panel === "cost" && (
+          <SessionCostPopover cost={currentRun?.sessionCost} close={() => setPanel(undefined)} />
         )}
         {panel === "inbox" && (
           <section className="popover inbox" aria-label={t("보고 센터", "Reports")}>
@@ -985,12 +1138,16 @@ function App({ language, setLanguage }: {
             </small>
           </section>
         )}
+        {deletion && view === "runs" && <SessionDeletionReceipt receipt={deletion} close={() => setDeletion(undefined)} />}
         {notify && toast && view === "runs" && (
           <div className="report-toast">
-            <button onClick={() => openReport(toast)}>
+            <button type="button" className="report-toast-open" aria-haspopup="dialog"
+              onClick={() => setNoticeDetails({ message: toast.text, report: toast })}>
               <Icon name="inbox" />
-              <span>
-                {t("확인이 필요한 보고", "Report needs attention")}<strong>{toast.goal}</strong>
+              <span className="report-toast-copy">
+                <span>{t("확인이 필요한 보고", "Report needs attention")}</span>
+                <strong className="notice-ellipsis">{toast.goal}</strong>
+                <span className="notice-ellipsis">{explain("report", toast.text) || toast.text}</span>
               </span>
             </button>
             <button
@@ -1003,12 +1160,24 @@ function App({ language, setLanguage }: {
           </div>
         )}
       </main>
+      {noticeDetails && (
+        <NoticeDetails message={noticeDetails.message} goal={noticeDetails.report?.goal}
+          onClose={() => setNoticeDetails(undefined)}
+          openRelated={noticeDetails.report && (() => openReport(noticeDetails.report!))} />
+      )}
+      {deleteTarget && <DeleteSessionDialog
+        goal={deleteTarget.goal ?? deleteTarget.runId}
+        busy={deleting}
+        error={deleteError}
+        close={closeDeleteDialog}
+        confirm={() => void removeSession(deleteTarget)}
+      />}
       <Settings
         dialog={settingsDialog}
         language={language}
         setLanguage={setLanguage}
         theme={theme}
-        setTheme={setTheme}
+        toggleTheme={toggleTheme}
         easyKorean={easyKorean}
         setEasyKorean={setEasyKorean}
         notify={notify}

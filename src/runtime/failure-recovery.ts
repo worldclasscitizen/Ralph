@@ -20,6 +20,7 @@ import type { ExecutionPlan } from "../interaction/approval.js";
 import type { RunStore } from "../storage/run-store.js";
 import { parseJsonObject, RalphError, redact } from "../util.js";
 import { checkGenerationBudget } from "./direction.js";
+import { CONVENTION_NODE } from "../playbooks.js";
 
 type Decision = {
   action: "repair" | "dependency" | "pause";
@@ -28,7 +29,8 @@ type Decision = {
   paths?: string[];
   dependencies?: string[];
 };
-type RecoveryResult = { graph: GraphRevision } | { waiting: string };
+type Applied = { graph: GraphRevision; requeued?: boolean };
+type RecoveryResult = { apply: () => Promise<Applied> } | { waiting: string };
 type Target = { node: NodeSpec; state: NodeState };
 
 const requiresInspection = new Set([
@@ -43,8 +45,10 @@ const requiresInspection = new Set([
   "invalid_transition",
   "git_failure",
   "authentication",
+  "playbook_evidence_missing",
 ]);
 const transient = new Set(["EAGAIN", "EMFILE", "ENFILE"]);
+const resumableReview = new Set(["providers_blocked", "timeout", ...transient]);
 
 function parseDecision(text: string): Decision {
   const value = parseJsonObject<Decision>(text);
@@ -75,7 +79,7 @@ function finalRepair(plan: ExecutionPlan, instruction: string): GraphRevision {
   const graph = plan.graph;
   const original = graph.nodes.filter(
     (node) =>
-      ["worker", "read"].includes(node.kind) && node.nodeId !== "repair",
+      ["worker", "read"].includes(node.kind) && node.nodeId !== "repair" && node.nodeId !== CONVENTION_NODE,
   );
   const worker = original.find((node) => node.kind === "worker")!;
   const repair: NodeSpec = {
@@ -90,11 +94,12 @@ function finalRepair(plan: ExecutionPlan, instruction: string): GraphRevision {
   };
   const integration = graph.nodes.find((node) => node.kind === "integrate")!;
   const validation = graph.nodes.find((node) => node.kind === "validate")!;
+  const conventions = graph.nodes.find((node) => node.nodeId === CONVENTION_NODE);
   const originalIds = new Set(original.map((node) => node.nodeId));
   return {
     ...graph,
     reason: "repair",
-    nodes: [...original, repair, integration, validation],
+    nodes: [...original, repair, integration, ...(conventions ? [conventions] : []), validation],
     edges: [
       ...graph.edges.filter(
         (edge) => originalIds.has(edge.from) && originalIds.has(edge.to),
@@ -106,6 +111,7 @@ function finalRepair(plan: ExecutionPlan, instruction: string): GraphRevision {
       })),
       { from: "repair", to: integration.nodeId, kind: "artifact" },
       { from: integration.nodeId, to: validation.nodeId, kind: "artifact" },
+      ...(conventions ? graph.edges.filter((edge) => edge.to === CONVENTION_NODE || edge.from === CONVENTION_NODE) : []),
     ],
   };
 }
@@ -214,10 +220,9 @@ function completedInputs(
   );
 }
 
-async function applyRecovery(
+function proposeRecovery(
   store: RunStore,
   plan: ExecutionPlan,
-  state: GraphRunState,
   target: Target,
   proposal: GraphRevision,
   change: Pick<AppliedRecovery, "action" | "diagnosis"> &
@@ -228,44 +233,59 @@ async function applyRecovery(
       >
     >,
   rerun: string[] = [],
-): Promise<RecoveryResult> {
-  const graph = reviseGraph(
-    plan.graph,
-    proposal,
-    state.nodes,
-    plan.envelope,
-    rerun,
-  );
-  await checkGenerationBudget(store, graph, plan.budget.maxTotalNodes);
-  const changed = graph.nodes.filter(
-    (node) => state.nodes[node.nodeId]?.generation !== node.generation,
-  );
-  const unchanged = graph.nodes.filter(
-    (node) =>
-      state.nodes[node.nodeId]?.generation === node.generation &&
-      state.nodes[node.nodeId]?.status === "completed",
-  );
-  await store.append(
-    {
-      type: "graph.revised",
-      payload: {
-        graph,
-        recovery: {
-          ...change,
-          nodeId: target.node.nodeId,
-          generation: target.state.generation,
-          rerun: changed.map((node) => node.nodeId),
-          reused: unchanged.map((node) => node.nodeId),
+): RecoveryResult {
+  return {
+    apply: async () => {
+      const state = await store.state();
+      const graph = reviseGraph(
+        plan.graph,
+        proposal,
+        state.nodes,
+        plan.envelope,
+        rerun,
+      );
+      await checkGenerationBudget(store, graph, plan.budget.maxTotalNodes);
+      const changed = graph.nodes.filter(
+        (node) => state.nodes[node.nodeId]?.generation !== node.generation,
+      );
+      const unchanged = graph.nodes.filter(
+        (node) =>
+          state.nodes[node.nodeId]?.generation === node.generation &&
+          state.nodes[node.nodeId]?.status === "completed",
+      );
+      await store.append(
+        {
+          type: "graph.revised",
+          payload: {
+            graph,
+            recovery: {
+              ...change,
+              nodeId: target.node.nodeId,
+              generation: target.state.generation,
+              rerun: changed.map((node) => node.nodeId),
+              reused: unchanged.map((node) => node.nodeId),
+            },
+          },
         },
-      },
+        graph.revision,
+      );
+      await store.append(
+        { type: "run.status", payload: { status: "running" } },
+        graph.revision,
+      );
+      return { graph };
     },
-    graph.revision,
-  );
-  await store.append(
-    { type: "run.status", payload: { status: "running" } },
-    graph.revision,
-  );
-  return { graph };
+  };
+}
+
+export function recoveryCandidates(plan: ExecutionPlan, state: GraphRunState) {
+  return topological(plan.graph).flatMap((id) => {
+    const previous = state.nodes[id];
+    if (!previous || !(previous.failure || previous.result) || !["failed", "blocked"].includes(previous.status)) return [];
+    const node = plan.graph.nodes.find((entry) => entry.nodeId === id)!;
+    const related = completedInputs(plan, state, node).map((entry) => [entry.nodeId, state.nodes[entry.nodeId]?.result?.outputHead]);
+    return [{ key: JSON.stringify([id, previous.generation, previous.iteration, related]), target: { node, state: previous } }];
+  });
 }
 
 export async function recoverFailedNode(
@@ -276,26 +296,33 @@ export async function recoverFailedNode(
   manager: WorkspaceManager,
   signal: AbortSignal,
   repairs: number,
+  target: Target,
 ): Promise<RecoveryResult | undefined> {
   if (plan.mode === "answer") return;
 
   const graph = plan.graph;
-  const failedId = topological(graph).find((id) => {
-    const node = state.nodes[id];
-    return (
-      node &&
-      (node.status === "failed" || node.status === "blocked") &&
-      (node.failure || node.result)
-    );
-  });
-  const target = failedId && {
-    node: graph.nodes.find((node) => node.nodeId === failedId)!,
-    state: state.nodes[failedId]!,
-  };
-  if (!target) return;
   const { node, state: failed } = target;
   const error =
     failed.error ?? failed.result?.summary ?? "The node did not complete.";
+  if (failed.failure?.stage === "review" && resumableReview.has(failed.failure.code) &&
+      (node.kind === "worker" || !transient.has(failed.failure.code))) {
+    const history = await store.readAfter();
+    const failures = history.filter((event) => event.type === "node.status" &&
+      event.payload.nodeId === node.nodeId && event.payload.generation === node.generation &&
+      event.payload.status === "blocked" && event.payload.failure?.stage === "review" &&
+      resumableReview.has(event.payload.failure.code));
+    if (failures.length > 1)
+      return { waiting: `${node.nodeId}: ${error} · 검토만 다시 시도했지만 실패했습니다.` };
+    return { apply: async () => {
+      await store.append({
+        type: "node.status", payload: { nodeId: node.nodeId, generation: node.generation, status: "pending" },
+      }, graph.revision);
+      await store.append({
+        type: "run.status", payload: { status: "running", message: `저장된 구현으로 ${node.nodeId} 검토를 다시 시작합니다.` },
+      }, graph.revision);
+      return { graph, requeued: true };
+    } };
+  }
   if (
     repairs >= plan.budget.maxRepairs ||
     graph.revision >= plan.budget.maxRevisions
@@ -319,28 +346,22 @@ export async function recoverFailedNode(
     failed.status === "failed" &&
     failed.result?.outputHead
   ) {
-    try {
-      return await applyRecovery(
-        store,
+    return proposeRecovery(
+      store,
+      plan,
+      target,
+      finalRepair(
         plan,
-        state,
-        target,
-        finalRepair(
-          plan,
-          `Repair final integration: ${redact(error).slice(0, 1000)}`,
-        ),
-        {
-          action: "repair",
-          diagnosis: redact(error).slice(0, 1000),
-          workerId: "repair",
-          inputHead: failed.result.outputHead,
-        },
-        ["repair"],
-      );
-    } catch (error) {
-      if (!(error instanceof RalphError)) throw error;
-      return { waiting: error.message };
-    }
+        `Repair final integration: ${redact(error).slice(0, 1000)}`,
+      ),
+      {
+        action: "repair",
+        diagnosis: redact(error).slice(0, 1000),
+        workerId: "repair",
+        inputHead: failed.result.outputHead,
+      },
+      ["repair"],
+    );
   }
 
   if (mayRetry(target)) {
@@ -354,23 +375,17 @@ export async function recoverFailedNode(
       return {
         waiting: `${node.nodeId}: ${error} · 자동 재시도 후에도 오류가 발생했습니다.`,
       };
-    try {
-      return await applyRecovery(
-        store,
-        plan,
-        state,
-        target,
-        newRevision,
-        {
-          action: "retry",
-          diagnosis: `Transient local error: ${failed.failure!.code}`,
-        },
-        [node.nodeId],
-      );
-    } catch (error) {
-      if (!(error instanceof RalphError)) throw error;
-      return { waiting: error.message };
-    }
+    return proposeRecovery(
+      store,
+      plan,
+      target,
+      newRevision,
+      {
+        action: "retry",
+        diagnosis: `Transient local error: ${failed.failure!.code}`,
+      },
+      [node.nodeId],
+    );
   }
 
   await store.append(
@@ -432,7 +447,7 @@ export async function recoverFailedNode(
       redact(JSON.stringify(details)).slice(0, 18000),
     ].join("\n");
     const workspace = await manager.prepare(
-      `diagnose-${graph.revision}-${state.seq}`,
+      `diagnose-${graph.revision}-${state.seq}-${graph.nodes.indexOf(node)}`,
       0,
       [],
       {
@@ -525,7 +540,7 @@ export async function recoverFailedNode(
             })),
           ],
         };
-        return await applyRecovery(store, plan, state, target, proposal, {
+        return proposeRecovery(store, plan, target, proposal, {
           action: "dependency",
           diagnosis,
           evidenceId,
@@ -564,7 +579,7 @@ export async function recoverFailedNode(
             to: edge.to === node.nodeId ? id : edge.to,
           })),
         };
-        return await applyRecovery(store, plan, state, target, proposal, {
+        return proposeRecovery(store, plan, target, proposal, {
           action: "repair",
           diagnosis,
           workerId: id,
@@ -583,10 +598,9 @@ export async function recoverFailedNode(
           return {
             waiting: `${node.nodeId}: ${diagnosis} · 검토 도구 수정을 확인할 별도 승인 경로가 필요합니다.`,
           };
-        return await applyRecovery(
+        return proposeRecovery(
           store,
           plan,
-          state,
           target,
           finalRepair(plan, `복구 · ${node.goal}`),
           {

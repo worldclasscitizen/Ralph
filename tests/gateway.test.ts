@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { ProviderGateway } from "../src/gateway/gateway.js";
 import { BudgetCounter } from "../src/runtime/budget.js";
 import { DEFAULT_BUDGET, type RunEvent } from "../src/graph/schema.js";
@@ -62,6 +62,44 @@ function setup(results: AgentResult[], auth = "authenticated") {
   return { gateway, events, budget, adapter, calls: () => calls };
 }
 describe("provider gateway", () => {
+  it("starts five calls per connection and queues the sixth", async () => {
+    const f = setup([{ text: "ok", exitCode: 0 }]);
+    const alternate = { ...route, connectionId: "another-login" };
+    const signal = new AbortController().signal;
+    const inFlight: string[] = [];
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    f.adapter.invoke = async (req) => {
+      inFlight.push(req.model.connectionId);
+      if (req.model.connectionId === route.connectionId) await held;
+      return { text: "ok", exitCode: 0 };
+    };
+    f.gateway.adapters.set(alternate.connectionId, f.adapter);
+    const calls = Array.from({ length: 6 }, () => f.gateway.invoke([route], request, signal));
+    try {
+      await vi.waitFor(() => expect(inFlight).toEqual(Array(5).fill(route.connectionId)));
+      expect(DEFAULT_BUDGET.concurrency).toBeGreaterThanOrEqual(5);
+      await f.gateway.invoke([alternate], request, signal);
+      expect(inFlight).toEqual([...Array(5).fill(route.connectionId), alternate.connectionId]);
+    } finally {
+      release();
+      await Promise.all(calls);
+    }
+    expect(inFlight.filter((id) => id === route.connectionId)).toHaveLength(6);
+  });
+  it("advances the Todo benchmark through unavailable and rejected candidates", async () => {
+    const absent = setup([{ text: "unreachable", exitCode: 0 }], "unauthenticated");
+    const rejected = setup([{ text: "", exitCode: 1,
+      error: { kind: "invalid_request", retryable: false, message: "model unavailable" } }]);
+    const working = setup([{ text: "ok", exitCode: 0 }]);
+    absent.gateway.config.benchmarkRouting = "todo";
+    absent.gateway.adapters.set("rejected", rejected.adapter);
+    absent.gateway.adapters.set("working", working.adapter);
+    const candidates = [route, { ...route, connectionId: "rejected" }, { ...route, connectionId: "working" }];
+    const result = await absent.gateway.invoke(candidates, { ...request, role: "contractPlanner" }, new AbortController().signal);
+    expect(result.route.connectionId).toBe("working");
+    expect([absent.calls(), rejected.calls(), working.calls()]).toEqual([0, 1, 1]);
+  });
   it("retries transient failures and records distinct attempts", async () => {
     const f = setup([
       {
@@ -137,17 +175,22 @@ describe("provider gateway", () => {
     ]);
     const r = await f.gateway.invoke(
       [route],
-      request,
+      { ...request, role: "critic", playbook: { id: "bugfix", phase: "review" } },
       new AbortController().signal,
       (text) => JSON.parse(text),
     );
     expect(JSON.parse(r.result.text)).toEqual({ ok: true });
+    const tagged = f.events.filter((event) => event.type === "invocation.started");
+    expect(new Set(tagged.map((event) => event.payload.attemptId)).size).toBe(2);
+    expect(tagged.map((event) => event.payload.playbook)).toEqual([
+      { id: "bugfix", phase: "review" }, { id: "bugfix", phase: "review" },
+    ]);
     const empty = setup([{ text: "", exitCode: 0 }]);
     await expect(
       empty.gateway.invoke([route], request, new AbortController().signal),
     ).rejects.toThrow(/Empty/);
   });
-  it("rejects delays beyond the active budget and unavailable routes", async () => {
+  it("moves past long provider retry delays without a session deadline", async () => {
     const f = setup([
       {
         text: "",
@@ -160,9 +203,12 @@ describe("provider gateway", () => {
         },
       },
     ]);
-    await expect(
-      f.gateway.invoke([route], request, new AbortController().signal),
-    ).rejects.toThrow(/remaining budget/);
+    const fallback = setup([{ text: "ok", exitCode: 0 }]);
+    f.gateway.adapters.set("fallback", fallback.adapter);
+    const result = await f.gateway.invoke([route, { ...route, connectionId: "fallback" }], request, new AbortController().signal);
+    expect(result.route.connectionId).toBe("fallback");
+    expect(f.calls()).toBe(1);
+    expect(f.gateway.circuits.available(route.connectionId)).toBe(false);
     await expect(
       f.gateway.invoke(
         [{ ...route, connectionId: "absent" }],

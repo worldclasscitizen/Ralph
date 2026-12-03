@@ -16,6 +16,7 @@ const DOC_ONLY = /\b(readme|docs?|documentation|copy|markdown)\b|문서|마크�
 
 export function classifyRisk(contract: TaskContract): RiskTier {
   if (contract.riskTier) return contract.riskTier;
+  // Compatibility for existing or supplied contracts without an assessment.
   const text = [contract.goal, ...contract.include, ...contract.requirements, ...contract.constraints].join("\n");
   if (HIGH_RISK.test(text)) return "T3";
   if (MEDIUM_RISK.test(text) || contract.include.length >= 12) return "T2";

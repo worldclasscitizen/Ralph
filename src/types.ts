@@ -9,7 +9,8 @@ export const TASK_TYPES = [
 
 export type TaskType = (typeof TASK_TYPES)[number];
 export type ExecutionProfile = "balanced" | "quality" | "fast" | "budget";
-export type RiskTier = "T0" | "T1" | "T2" | "T3";
+export const RISK_TIERS = ["T0", "T1", "T2", "T3"] as const;
+export type RiskTier = (typeof RISK_TIERS)[number];
 export type SessionPolicy = "fresh" | "continue";
 export type RouteMode = "adaptive" | "fixed";
 export type AgentRole =
@@ -21,6 +22,10 @@ export type AgentRole =
   | "adjudicator";
 
 export interface TaskContract {
+  playbook?: import("./playbooks.js").PlaybookId;
+  playbookVersion?: 1;
+  playbookProof?: import("./playbooks.js").PlaybookProof;
+  conventionReview?: true;
   id: string;
   taskType: TaskType;
   goal: string;
@@ -35,6 +40,7 @@ export interface TaskContract {
   executionProfile: ExecutionProfile;
   projectRoot: string;
   riskTier?: RiskTier;
+  riskReason?: string;
   modelOverride?: string;
   initialRouteDecision?: RouteDecision;
   routeSnapshot?: ProjectConfig["routes"];
@@ -68,6 +74,8 @@ export interface ModelDescriptor {
 }
 
 export interface AgentRequest {
+  responseFormat?: "json";
+  benchmarkProfile?: "todo";
   compactPrompt?: string;
   generation?: number;
   iteration?: number;
@@ -78,6 +86,7 @@ export interface AgentRequest {
   projectRoot: string;
   prompt: string;
   sessionId?: string;
+  onHistoryId?: (id: string) => Promise<void>;
   tools?: ToolDefinition[];
   writePaths?: string[];
   excludePaths?: string[];
@@ -88,6 +97,7 @@ export interface AgentUsage {
   inputTokens?: number;
   outputTokens?: number;
   cachedTokens?: number;
+  cacheWriteTokens?: number;
   reasoningTokens?: number;
   totalTokens?: number;
   estimatedCostUsd?: number;
@@ -171,6 +181,7 @@ export interface ProviderAdapter {
   listModels(): Promise<ModelDescriptor[]>;
   invoke(request: AgentRequest, signal: AbortSignal): Promise<AgentResult>;
   interrupt?(handle: SessionHandle): Promise<void>;
+  deleteHistory?(ids: string[], workspaceRoot: string): Promise<boolean>;
   capacity?(): Promise<CapacitySnapshot>;
 }
 
@@ -318,6 +329,7 @@ export interface EvidencePacket {
 }
 
 export interface ProjectConfig {
+  benchmarkRouting?: "todo";
   operationalMeasurements?: import("./gateway/measurements.js").OperationalMeasurement[];
   schemaVersion: 1;
   projectRoot: string;
@@ -330,6 +342,7 @@ export interface ProjectConfig {
   verifierCommands: string[];
   verification?: {
     frozenInvariants: string[];
+    conventions?: "auto" | "inline" | "off";
     coverageBaseline?: {
       lines?: number;
       branches?: number;

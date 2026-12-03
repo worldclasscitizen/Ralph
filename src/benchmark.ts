@@ -11,10 +11,18 @@ import { executeContract } from "./orchestrator.js";
 import { ensureState, loadConfig, saveConfig } from "./state.js";
 import type { RiskTier, TaskContract, TaskType } from "./types.js";
 import { makeId, now, readJson, runCommand, writeJson } from "./util.js";
+import { todoBenchmarkRouting } from "./gateway/benchmark-routing.js";
+import { sessionCost } from "./gateway/session-cost.js";
+import { registerProject } from "./registry.js";
+import { DEFAULT_BUDGET } from "./graph/schema.js";
+import { preflightTodoBrowser } from "./runtime/quality.js";
+import { writeBenchmarkHistory } from "./benchmark-history.js";
 
 const DEFAULT_SUITE = fileURLToPath(
   new URL("../assets/benchmarks/quality-suite.json", import.meta.url),
 );
+const TODO_SUITE = fileURLToPath(new URL("../assets/benchmarks/todo-suite.json", import.meta.url));
+const TODO_ORACLE = fileURLToPath(new URL("../assets/benchmarks/todo-oracle.mjs", import.meta.url));
 
 export interface BenchmarkCase {
   id: string;
@@ -27,6 +35,7 @@ export interface BenchmarkCase {
   verifierCommands: string[];
   hiddenVerifierCommands: string[];
   frozenInvariants?: string[];
+  routing?: "todo";
 }
 
 export interface BenchmarkSuite {
@@ -46,6 +55,11 @@ export interface BenchmarkObservation {
   durationMs: number;
   totalTokens?: number;
   estimatedCostUsd?: number;
+  sessionId?: string;
+  projectRoot?: string;
+  pricedCalls?: number;
+  modelCalls?: number;
+  benchmarkChecks?: unknown;
 }
 
 export interface BenchmarkResult {
@@ -253,7 +267,7 @@ export async function loadBenchmarkSuite(
 
 export async function runBenchmark(
   projectRoot: string,
-  options: { suitePath?: string; caseId?: string; repetitions?: number } = {},
+  options: { suitePath?: string; caseId?: string; repetitions?: number; keep?: string } = {},
 ): Promise<BenchmarkResult> {
   const suite = await loadBenchmarkSuite(options.suitePath);
   const selected = options.caseId
@@ -261,8 +275,10 @@ export async function runBenchmark(
     : suite.cases;
   if (!selected.length)
     throw new Error(`Benchmark case를 찾지 못했습니다: ${options.caseId}`);
+  if (selected.some((item) => item.routing === "todo")) await preflightTodoBrowser();
   const repetitions = options.repetitions ?? 5;
   const sourceConfig = await loadConfig(projectRoot);
+  if (options.keep) await mkdir(options.keep, { recursive: true });
   const result: BenchmarkResult = {
     schemaVersion: 1,
     id: makeId("bench"),
@@ -276,24 +292,29 @@ export async function runBenchmark(
   for (let repetition = 1; repetition <= repetitions; repetition += 1) {
     for (const testCase of selected) {
       const fixtureRoot = await mkdtemp(
-        join(tmpdir(), `ralph-bench-${testCase.id}-`),
+        join(options.keep ?? tmpdir(), `ralph-bench-${testCase.id}-`),
       );
       const started = Date.now();
+      let retainFixture = Boolean(options.keep);
       try {
         await initializeFixture(fixtureRoot, testCase);
-        await saveConfig(fixtureRoot, {
+        const fixtureConfig = {
           ...sourceConfig,
           projectRoot: fixtureRoot,
+          verifierCommands: testCase.verifierCommands,
           verification: {
             ...(sourceConfig.verification ?? { frozenInvariants: [] }),
             frozenInvariants: testCase.frozenInvariants ?? [],
           },
-        });
+        };
+        const config = testCase.routing === "todo" ? todoBenchmarkRouting(fixtureConfig) : fixtureConfig;
+        await saveConfig(fixtureRoot, config);
+        if (options.keep) await registerProject(fixtureRoot);
         const contract: TaskContract = approveContract({
           id: `${result.id}-${testCase.id}-${repetition}`,
           taskType: testCase.taskType,
           goal: testCase.request,
-          include: Object.keys(testCase.seedFiles),
+          include: Object.keys(testCase.seedFiles).filter((path) => testCase.routing !== "todo" || path !== "AGENTS.md"),
           exclude: [".git/**"],
           requirements: testCase.acceptanceCriteria,
           acceptanceCriteria: testCase.acceptanceCriteria,
@@ -304,8 +325,9 @@ export async function runBenchmark(
           executionProfile: "quality",
           projectRoot: fixtureRoot,
           riskTier: testCase.riskTier,
-          routeSnapshot: sourceConfig.routes,
-          routePolicySnapshot: sourceConfig.routePolicies,
+          ...(testCase.routing === "todo" ? { playbook: "feature" as const, playbookVersion: 1 as const } : {}),
+          routeSnapshot: config.routes,
+          routePolicySnapshot: config.routePolicies,
           approvedCatalogVersion: sourceConfig.catalogVersion,
         });
         const graphResult = await startRun(
@@ -313,6 +335,9 @@ export async function runBenchmark(
             await planRun(fixtureRoot, contract.goal, {
               contract,
               mode: "graph",
+              ...(testCase.routing === "todo" ? {
+                budget: { ...DEFAULT_BUDGET, maxAttempts: 30 },
+              } : {}),
             }),
           ),
         );
@@ -327,24 +352,42 @@ export async function runBenchmark(
           score: undefined as number | undefined,
           lastCheckpoint: graphResult.resultHead,
         };
-        const hiddenVerifierPassed = await runHiddenVerifiers(
+        let benchmarkChecks: unknown;
+        const delivered = run.status === "pass";
+        let hiddenVerifierPassed = (testCase.routing !== "todo" || delivered) && await runHiddenVerifiers(
           fixtureRoot,
           testCase.hiddenVerifierCommands,
         );
+        if (testCase.routing === "todo" && !delivered) {
+          retainFixture = true;
+          if (!options.keep) await registerProject(fixtureRoot);
+          benchmarkChecks = { status: "not_run", reason: "Ralph did not deliver a completed project" };
+        } else if (testCase.routing === "todo") {
+          const oracle = await runCommand(process.execPath, [TODO_ORACLE, fixtureRoot], { cwd: fixtureRoot, timeoutMs: 60_000 });
+          try { benchmarkChecks = JSON.parse(oracle.stdout); }
+          catch { benchmarkChecks = { error: (oracle.stderr || "Missing Todo score").slice(-2000) }; }
+          hiddenVerifierPassed &&= oracle.exitCode === 0;
+        }
         const usage = await usageTotals(fixtureRoot, run.id);
+        const cost = testCase.routing === "todo"
+          ? sessionCost(await new RunStore((await ensureState(fixtureRoot)).root, run.id).readAfter()) : undefined;
         result.observations.push({
           caseId: testCase.id,
           repetition,
           qualifiedSuccess: run.status === "pass" && hiddenVerifierPassed,
           ralphStatus: run.status,
           hiddenVerifierPassed,
-          score: run.score,
+          score: typeof (benchmarkChecks as { score?: unknown } | undefined)?.score === "number"
+            ? (benchmarkChecks as { score: number }).score : run.score,
           iterations: run.iteration,
           durationMs: Date.now() - started,
           ...usage,
+          ...(retainFixture ? { sessionId: run.id, projectRoot: fixtureRoot } : {}),
+          ...(cost ? { estimatedCostUsd: cost.usd ?? undefined, pricedCalls: cost.pricedCalls, modelCalls: cost.calls } : {}),
+          ...(benchmarkChecks ? { benchmarkChecks } : {}),
         });
       } finally {
-        await rm(fixtureRoot, { recursive: true, force: true });
+        if (!retainFixture) await rm(fixtureRoot, { recursive: true, force: true });
       }
     }
   }
@@ -354,6 +397,7 @@ export async function runBenchmark(
   const directory = join(paths.root, "benchmarks");
   await mkdir(directory, { recursive: true });
   await writeJson(join(directory, `${result.id}.json`), result);
+  await writeBenchmarkHistory(result);
   return result;
 }
 
@@ -447,6 +491,7 @@ export async function recordHumanCalibration(
 
 export function resolveSuitePath(value?: string): string | undefined {
   if (!value) return undefined;
+  if (value === "todo") return TODO_SUITE;
   if (!isAbsolute(value))
     throw new Error("--suite에는 절대 경로가 필요합니다.");
   return value;

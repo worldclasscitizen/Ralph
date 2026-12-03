@@ -22,7 +22,7 @@ export interface InvocationRequest {
   role: AgentRole;
   workspaceRoot: string;
   model: ModelDescriptor;
-  context: { prompt: string; sessionId?: string };
+  context: { prompt: string; sessionId?: string; responseFormat?: "json"; benchmarkProfile?: "todo" };
   permissions: {
     readPaths: string[];
     writePaths: string[];
@@ -30,6 +30,7 @@ export interface InvocationRequest {
   };
   outputSchema?: object;
   deadlineAt: string;
+  onHistoryId?: (id: string) => Promise<void>;
 }
 export interface ProviderAdapterV2 {
   describe(): { connectionId: string; mode: string; adapter: string };
@@ -67,7 +68,10 @@ export function adaptProvider(
           model: request.model,
           projectRoot: request.workspaceRoot,
           prompt: request.context.prompt,
+          responseFormat: request.context.responseFormat,
+          benchmarkProfile: request.context.benchmarkProfile,
           sessionId: request.context.sessionId,
+          onHistoryId: request.onHistoryId,
           readPaths: request.permissions.readPaths,
           writePaths: request.permissions.writePaths,
           excludePaths: request.permissions.excludePaths,

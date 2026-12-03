@@ -2,14 +2,14 @@
   "schemaVersion": 1,
   "kind": "provider",
   "subject": {
-    "version": "0.4.1",
-    "sourceCommit": "c15db67232dab1ee6646c892eae26fe2cc2e630a",
-    "sourceTree": "c87603712161d94370cc534d8a0c35fdad2991fe",
-    "runtimeDigest": "9842d068429c2c21a8f6715cd7f6265d681b5909002930d38ed3c1b0158c5261",
-    "dependencyDigest": "31ef6f240919db546f93b63a5c868fdf2d125c5fc14a84927902060f0015f7a0",
-    "testDigest": "05de5ff9229c57622ecba8a502fe9e5a1f074f525bebe3cd7e07f663f5a214e3"
+    "version": "0.4.2",
+    "sourceCommit": "99db8f2c6888af752058fdc9c38f975abddde8e2",
+    "sourceTree": "7cf677513043d93737f7a3ec1ce9081fc443fac0",
+    "runtimeDigest": "f003281b3bec55e451fea3529361b15d2bd8ecedece7c85e5600320a0a14791f",
+    "dependencyDigest": "48081b7f93381828674e62250eedfb0ded4eb933e2e870f7c0d440b3691c5202",
+    "testDigest": "1bcb5b422b02f1d9db75209e0a38b75e0df5c7f1e39f7d2cf5f6ac9ebbd8ee0d"
   },
-  "checkedAt": "2026-12-02T05:14:29.129Z",
+  "checkedAt": "2026-12-03T16:04:20.708Z",
   "runner": {
     "platform": "darwin",
     "node": "v26.7.0"
@@ -41,44 +41,44 @@
       {
         "name": "structured_output",
         "status": "pass",
-        "durationMs": 7730,
+        "durationMs": 7639,
         "usage": {
-          "inputTokens": 25221,
+          "inputTokens": 25090,
           "outputTokens": 16,
-          "cachedTokens": 8320,
+          "cachedTokens": 14720,
           "reasoningTokens": 0,
-          "totalTokens": 25237
+          "totalTokens": 25106
         }
       },
       {
         "name": "file_change_and_deterministic_verification",
         "status": "pass",
-        "durationMs": 8859,
+        "durationMs": 10039,
         "usage": {
-          "inputTokens": 51459,
-          "outputTokens": 101,
+          "inputTokens": 51197,
+          "outputTokens": 127,
           "cachedTokens": 33792,
           "reasoningTokens": 0,
-          "totalTokens": 51560
+          "totalTokens": 51324
         },
         "artifact": "conformance.txt"
       },
       {
         "name": "fresh_request_isolation",
         "status": "pass",
-        "durationMs": 5427,
+        "durationMs": 5110,
         "usage": {
-          "inputTokens": 25222,
+          "inputTokens": 25071,
           "outputTokens": 12,
           "cachedTokens": 8320,
           "reasoningTokens": 0,
-          "totalTokens": 25234
+          "totalTokens": 25083
         }
       },
       {
         "name": "cancel_and_await_close",
         "status": "pass",
-        "durationMs": 257,
+        "durationMs": 262,
         "confirmed": "adapter returned after subprocess close"
       }
     ],

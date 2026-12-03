@@ -14,6 +14,11 @@ import type { RunEvent } from "../graph/schema.js";
 import { BudgetCounter } from "../runtime/budget.js";
 import { ConnectionLimits } from "./limits.js";
 import { ProviderCircuits } from "./circuits.js";
+import type { PlaybookUse } from "../playbooks.js";
+import type { ProviderAttempt } from "../storage/provider-history.js";
+
+const CALL_TIMEOUT_MS = 900_000;
+const REVIEW_TIMEOUT_MS = 120_000;
 
 export class ProviderGateway {
   readonly adapters;
@@ -24,13 +29,24 @@ export class ProviderGateway {
     readonly budget: BudgetCounter,
     readonly emit: (event: RunEvent) => Promise<unknown>,
     readonly retryDelay = 2000,
+    private readonly saveHistory?: (attempt: ProviderAttempt) => Promise<void>,
   ) {
     this.adapters = adapterMap(config);
     this.limits = new ConnectionLimits(budget.limits.connectionConcurrency);
   }
+  async waitForReviewRoute(routes: readonly RouteEntry[], signal: AbortSignal) {
+    const configured = routes.filter((route) => this.adapters.has(route.connectionId));
+    const retryAt = Math.min(...configured.map((route) => Math.max(
+      this.circuits.retryAt(route.connectionId),
+      this.circuits.retryAt(`${route.connectionId}/${route.modelId}`),
+    )));
+    if (Number.isFinite(retryAt) && retryAt > Date.now())
+      await sleep(retryAt - Date.now(), signal);
+  }
+
   async invoke(
     routes: RouteEntry[],
-    request: Omit<AgentRequest, "model">,
+    request: Omit<AgentRequest, "model"> & { playbook?: PlaybookUse },
     signal: AbortSignal,
     validate?: (text: string) => void,
     hardPin = false,
@@ -39,7 +55,14 @@ export class ProviderGateway {
     let attempts = 0;
     let last = "No approved model available";
     let lastKind = "";
-    let prompt = request.prompt;
+    const originalPrompt = this.config.benchmarkRouting === "todo"
+      ? request.prompt + "\nThe Todo benchmark's independent browser checks run after delivery. Keep this invocation non-interactive. Do not launch Browser Use, Computer Use, or a persistent preview server. Use the approved local commands and files."
+      : request.prompt;
+    let prompt = originalPrompt;
+    const benchmarkFallback = this.config.benchmarkRouting === "todo" && !hardPin;
+    const callTimeout = ["critic", "adjudicator"].includes(request.role)
+      ? REVIEW_TIMEOUT_MS : CALL_TIMEOUT_MS;
+    const maxAttempts = benchmarkFallback ? routes.length * 2 : 6;
     for (const route of hardPin ? routes.slice(0, 1) : routes) {
       const adapter = this.adapters.get(route.connectionId);
       if (!adapter) continue;
@@ -49,14 +72,20 @@ export class ProviderGateway {
         !this.circuits.available(route.connectionId)
       )
         continue;
-      const auth = await adapter.authStatus();
-      if (auth.status === "unauthenticated")
-        throw new RalphError(
-          `Authentication required: ${route.connectionId}`,
-          "authentication",
-          77,
-        );
-      for (let n = 0; n < 2 && attempts < 6; n++) {
+      const auth = await adapter.authStatus().catch((error: unknown) => {
+        if (!benchmarkFallback || signal.aborted) throw error;
+        return { status: "unavailable" as const };
+      });
+      if (auth.status === "unauthenticated" || (benchmarkFallback && auth.status === "unavailable")) {
+        const message = `Authentication or connection unavailable: ${route.connectionId}`;
+        if (!benchmarkFallback)
+          throw new RalphError(`Authentication required: ${route.connectionId}`, "authentication", 77);
+        last = message;
+        continue;
+      }
+      if (benchmarkFallback) prompt = originalPrompt;
+      let retryAfter: number | undefined;
+      for (let n = 0; n < 2 && attempts < maxAttempts; n++) {
         signal.throwIfAborted();
         const result = await this.limits.use(
           route.connectionId,
@@ -66,6 +95,17 @@ export class ProviderGateway {
             attempts++;
             const attemptId = randomUUID(),
               started = Date.now();
+            const history: ProviderAttempt = {
+              attemptId, connectionId: route.connectionId, adapter: adapter.id,
+              workspace: request.projectRoot, ids: [],
+              transient: ["codex-builtin", "claude-code-builtin"].includes(adapter.id) &&
+                !["worker", "metaPrompter"].includes(request.role) && !request.sessionId,
+            };
+            const remember = async (id: string) => {
+              if (!this.saveHistory || !/^[a-zA-Z0-9_-]{1,160}$/.test(id) || history.ids.includes(id)) return;
+              history.ids.push(id);
+              await this.saveHistory(history);
+            };
             await this.emit({
               type: "invocation.started",
               payload: {
@@ -77,14 +117,14 @@ export class ProviderGateway {
                 connectionId: route.connectionId,
                 modelId: route.modelId,
                 role: request.role,
+                ...(request.playbook ? { playbook: request.playbook } : {}),
               },
             });
+            await this.saveHistory?.(history);
             this.circuits.claim(key);
             this.circuits.claim(route.connectionId);
             let result: AgentResult;
-            const timeout = AbortSignal.timeout(
-              Math.min(900_000, this.budget.remainingMs()),
-            );
+            const timeout = AbortSignal.timeout(callTimeout);
             try {
               const connection = this.config.connections.find(
                 (c) => c.id === route.connectionId,
@@ -106,15 +146,18 @@ export class ProviderGateway {
                   role: request.role,
                   workspaceRoot: request.projectRoot,
                   model: { ...route, mode: adapter.mode },
-                  context: { prompt, sessionId: request.sessionId },
+                  context: {
+                    prompt, sessionId: request.sessionId,
+                    ...(validate ? { responseFormat: "json" as const } : {}),
+                    ...(this.config.benchmarkRouting ? { benchmarkProfile: this.config.benchmarkRouting } : {}),
+                  },
                   permissions: {
                     readPaths: request.readPaths ?? ["**"],
                     writePaths: request.writePaths ?? [],
                     excludePaths: request.excludePaths ?? [],
                   },
-                  deadlineAt: new Date(
-                    Date.now() + Math.min(900_000, this.budget.remainingMs()),
-                  ).toISOString(),
+                  deadlineAt: new Date(started + callTimeout).toISOString(),
+                  ...(!history.transient && adapter.deleteHistory ? { onHistoryId: remember } : {}),
                 },
                 AbortSignal.any([signal, timeout]),
               );
@@ -123,6 +166,14 @@ export class ProviderGateway {
                 if (event.type === "error") throw new Error(event.message);
                 final = event.result;
               }
+              if (!history.transient && adapter.deleteHistory && final?.sessionId)
+                await remember(final.sessionId);
+              if (adapter.id === "openai-api" && final?.exitCode === 0 && history.ids.length) {
+                history.complete = true;
+                await this.saveHistory?.(history);
+              }
+              signal.throwIfAborted();
+              timeout.throwIfAborted();
               if (!final)
                 throw new Error("Adapter stream ended without a result");
               result = final;
@@ -147,6 +198,7 @@ export class ProviderGateway {
                 text: "",
                 exitCode: 1,
                 error: classifyProviderError({
+                  explicitKind: timeout.aborted ? "timeout" : undefined,
                   message: redact(
                     error instanceof Error ? error.message : String(error),
                   ),
@@ -167,7 +219,7 @@ export class ProviderGateway {
                     message: String(error),
                   },
                 };
-                prompt = `${request.prompt}\nPrevious output validation failed: ${redact(String(error))}. Return a corrected result.`;
+                prompt = `${originalPrompt}\nPrevious output validation failed: ${redact(String(error))}. Return a corrected result.`;
               }
             }
             await this.emit({
@@ -196,7 +248,8 @@ export class ProviderGateway {
         }
         last = result.error?.message ?? "Provider returned no result";
         lastKind = result.error?.kind ?? "";
-        if (!result.error?.retryable)
+        retryAfter = result.error?.retryAfterMs;
+        if (!result.error?.retryable && (!benchmarkFallback || result.error?.kind === "policy_denial"))
           throw new RalphError(
             redact(last),
             result.error?.kind ?? "provider_error",
@@ -213,35 +266,31 @@ export class ProviderGateway {
             10,
           );
         if (result.error?.kind === "context_overflow") {
-          if (!request.compactPrompt)
+          if (!request.compactPrompt && !benchmarkFallback)
             throw new RalphError(
               "Context exceeds model capacity; preserve the contract and replan with a larger approved context window",
               "context_overflow",
               10,
             );
-          prompt = request.compactPrompt;
+          if (request.compactPrompt) prompt = request.compactPrompt;
         }
+        if (benchmarkFallback && !["schema_error", "empty_response"].includes(lastKind)) break;
+        if (lastKind === "timeout" || (retryAfter ?? 0) >= callTimeout) break;
         if (n === 0) {
           const delay =
             result.error?.retryAfterMs ??
             this.retryDelay +
               Math.floor(Math.random() * Math.min(this.retryDelay, 350));
-          if (delay >= this.budget.remainingMs())
-            throw new RalphError(
-              "Provider retry delay exceeds remaining budget",
-              "budget_exhausted",
-              10,
-            );
           await sleep(delay, signal);
         }
       }
       const circuitKey = lastKind === "rate_limit" ? route.connectionId : key;
-      const until = this.circuits.trip(circuitKey);
+      const until = this.circuits.trip(circuitKey, Math.max(60_000, retryAfter ?? 0));
       await this.emit({
         type: "circuit.changed",
         payload: { key: circuitKey, retryAt: until, reason: redact(last) },
       });
-      if (attempts >= 6) break;
+      if (attempts >= maxAttempts) break;
     }
     throw new RalphError(redact(last), "providers_blocked", 10);
   }

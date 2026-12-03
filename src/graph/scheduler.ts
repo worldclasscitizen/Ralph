@@ -46,7 +46,7 @@ export async function schedule(
   beforeDispatch?: (
     state: GraphRunState,
     active: ReadonlySet<string>,
-  ) => Promise<{ graph: GraphRevision; held?: ReadonlySet<string> }>,
+  ) => Promise<{ graph: GraphRevision; held?: ReadonlySet<string>; refresh?: boolean; background?: boolean }>,
 ): Promise<GraphRunState> {
   const running = new Map<string, Promise<void>>();
   let settled = 0;
@@ -124,11 +124,13 @@ export async function schedule(
       const active = beforeDispatch && new Set(running.keys());
       let state = await store.state();
       let held: ReadonlySet<string> | undefined;
+      let background = false;
       if (failure) throw failure.error;
       if (!signal.aborted && beforeDispatch && active) {
         const next = await beforeDispatch(state, active);
         held = next.held;
-        if (next.graph.revision !== graph.revision) {
+        background = next.background ?? false;
+        if (next.refresh || next.graph.revision !== graph.revision) {
           graph = next.graph;
           state = await store.state();
         }
@@ -141,7 +143,7 @@ export async function schedule(
             launch(node);
         }
       }
-      if (!running.size) break;
+      if (!running.size && (!background || signal.aborted)) break;
       await new Promise<void>((resolve) => {
         const timer = beforeDispatch
           ? setTimeout(() => wake?.(), 750)

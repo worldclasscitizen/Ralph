@@ -2,6 +2,7 @@ import { mkdir, open, readFile, readdir, link, unlink } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { safeId, digest } from "../graph/schema.js";
+import type { PauseSource } from "../graph/schema.js";
 import { RalphError, redact } from "../util.js";
 import type { RunStore } from "../storage/run-store.js";
 export interface RunCommand {
@@ -9,6 +10,7 @@ export interface RunCommand {
   expectedRevision: number;
   type:
     | "stop"
+    | "pause"
     | "cancel"
     | "approve_final"
     | "note"
@@ -18,6 +20,7 @@ export interface RunCommand {
   nodeId?: string;
   instruction?: string;
   note?: string;
+  source?: PauseSource;
 }
 export async function submitCommand(
   store: RunStore,
@@ -27,6 +30,7 @@ export async function submitCommand(
   if (
     ![
       "stop",
+      "pause",
       "cancel",
       "approve_final",
       "note",
@@ -36,6 +40,8 @@ export async function submitCommand(
     ].includes(command.type) ||
     !Number.isInteger(command.expectedRevision) ||
     command.expectedRevision < 1 ||
+    (command.source !== undefined &&
+      (command.type !== "pause" || !["dashboard", "chat", "cli"].includes(command.source))) ||
     (command.note !== undefined && typeof command.note !== "string") ||
     (command.type === "steer"
       ? typeof command.nodeId !== "string" ||
@@ -52,6 +58,7 @@ export async function submitCommand(
           "note",
           "nodeId",
           "instruction",
+          "source",
         ].includes(key),
     )
   )
@@ -81,6 +88,10 @@ export async function submitCommand(
   const state = await store.state();
   if (state.revision !== command.expectedRevision)
     throw new RalphError("Graph revision changed", "revision_conflict", 4);
+  if (command.type === "pause" && state.status !== "running")
+    throw new RalphError("Only a running session can be paused", "run_conflict", 4);
+  if (command.type === "resume" && !["paused", "failed", "awaiting_input"].includes(state.status))
+    throw new RalphError("This session cannot be resumed", "run_conflict", 4);
   if (command.type === "steer" || command.type === "discard") {
     if (state.status !== "running")
       throw new RalphError(
@@ -102,7 +113,11 @@ export async function submitCommand(
         4,
       );
   }
-  await mkdir(dir, { recursive: true });
+  try {
+    await mkdir(dir);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+  }
   const temporary = join(dir, `${command.commandId}.${randomUUID()}.tmp`);
   const file = await open(temporary, "wx", 0o600);
   try {

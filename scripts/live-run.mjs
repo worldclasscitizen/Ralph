@@ -23,10 +23,13 @@ if (version === "baseline") {
   const { planRun } = await load("nodes/planner");
   const { approvePlan } = await load("interaction/approval");
   const { startRun } = await load("runtime/supervisor");
+  const { DEFAULT_BUDGET } = await load("graph/schema");
+  // The release bridge meters one active call at a time on its single connection.
+  const options = { config, budget: { ...DEFAULT_BUDGET, connectionConcurrency: 1 } };
   if (version === "functional") {
     let plan;
     try {
-    plan = await planRun(root, functionalRequest, { config });
+    plan = await planRun(root, functionalRequest, options);
     assertFunctionalPlan(plan);
     const { git } = await load("workspace/manager");
     if (await git(root, ["status", "--porcelain"])) throw new Error("Planning changed the fixture before approval");
@@ -41,7 +44,7 @@ if (version === "baseline") {
       if (!state) await writeFile(output, JSON.stringify({ status: error.question ? "awaiting_input" : "failed", runId: error.runId ?? plan?.runId, phase: plan ? "approval" : "planning", resultHead: null }));
       throw error;
     }
-  } else state = await startRun(approvePlan(await planRun(root, task.goal, { contract, config, graph: graphFor(contract) })));
+  } else state = await startRun(approvePlan(await planRun(root, task.goal, { ...options, contract, graph: graphFor(contract) })));
 }
 await writeFile(output, JSON.stringify({ status: state.status, runId: state.runId ?? state.id, resultHead: state.resultHead ?? null, ...details }));
 if (!["completed", "pass"].includes(state.status)) process.exitCode = 1;

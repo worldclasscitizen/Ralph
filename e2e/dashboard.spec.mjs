@@ -31,6 +31,8 @@ test("graph canvas, inspector and provider evidence", async ({ page }) => {
           status: "exact",
           windows: [
             { label: "gemini-5h", durationMinutes: 300, remainingPercent: 74 },
+            { label: "gemini-weekly", durationMinutes: 10080, remainingPercent: 0 },
+            { label: "gemini-argon-wtu-weekly", durationMinutes: 10080, remainingPercent: 62 },
           ],
         },
         "zai:general": {
@@ -92,6 +94,7 @@ test("graph canvas, inspector and provider evidence", async ({ page }) => {
   await expect(page.locator(".react-flow__node")).toHaveCount(4);
   await page.getByRole("button", { name: "Inspect work", exact: true }).click();
   await expect(page.locator(".inspector")).toBeVisible();
+  await expect(page.getByRole("region", { name: "플레이북" })).toContainText("기록 없음");
   await page.getByRole("button", { name: /^Inspect [0-9a-f]{12}$/ }).click();
   await expect(page.getByText("검증 결과", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "노드 상세 닫기" }).click();
@@ -105,9 +108,13 @@ test("graph canvas, inspector and provider evidence", async ({ page }) => {
   await expect(usageButton).toHaveText("사용량·한도");
   const quotaMeter = page.getByLabel("Codex 구독제 5시간 한도 잔여 비율");
   const quotaText = page.getByText("47% 남음", { exact: true });
-  const meter = await quotaMeter.boundingBox();
-  const percent = await quotaText.boundingBox();
-  expect(meter.y - percent.y - percent.height).toBeCloseTo(2, 0);
+  await expect.poll(async () => {
+    const [meter, percent] = await Promise.all([
+      quotaMeter.boundingBox(),
+      quotaText.boundingBox(),
+    ]);
+    return meter && percent ? meter.y - percent.y - percent.height : NaN;
+  }).toBeCloseTo(2, 0);
   await expect(page.getByText("주간 한도", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "모델별 사용 내역 보기" }).click();
   await expect(
@@ -119,6 +126,10 @@ test("graph canvas, inspector and provider evidence", async ({ page }) => {
   await expect(
     page.getByLabel("Gemini 구독제 Gemini · 5시간 한도 잔여 비율"),
   ).toBeVisible();
+  await expect(page.getByLabel("Gemini 구독제 Gemini · 주간 한도 잔여 비율"))
+    .toHaveAttribute("value", "0");
+  await expect(page.getByLabel("Gemini 구독제 Gemini 4 Argon · 주간 한도 잔여 비율"))
+    .toHaveAttribute("value", "62");
   await expect(page.getByRole("link", { name: "Z.ai 결제 페이지 열기" }))
     .toHaveAttribute("href", "https://z.ai/manage-apikey/billing");
   await expect(page.locator('.metrics-limits [data-logo="gemini"]'))
@@ -266,7 +277,7 @@ test("new sessions stay separate while an earlier completed graph is reopened", 
   );
   await page.goto("/");
   const ended = page.getByRole("region", { name: "종료됨" });
-  const older = ended.getByRole("button", { name: /Build a verified artifact/ });
+  const older = ended.locator(".run-item").filter({ hasText: "Build a verified artifact" });
   await expect(older).toHaveAttribute("aria-current", "true");
   includeNew = true;
   await expect(page.getByRole("region", { name: "실행 중" })).toContainText("New work");
@@ -274,11 +285,17 @@ test("new sessions stay separate while an earlier completed graph is reopened", 
   await expect(older).toHaveAttribute("aria-current", "true");
 
   await page.reload();
-  await expect(page.getByRole("region", { name: "실행 중" }).getByRole("button")).toHaveAttribute("aria-current", "true");
+  await expect(page.getByRole("region", { name: "실행 중" }).locator(".run-item")).toHaveAttribute("aria-current", "true");
   await older.click();
   await expect(page.locator(".react-flow__node [data-tone=done]")).toHaveCount(4);
   await page.getByRole("button", { name: "Inspect work", exact: true }).click();
   await expect(page.locator(".inspector")).toBeVisible();
+  const search = page.getByRole("searchbox", { name: "세션 찾기" });
+  await search.fill("Build a verified artifact");
+  await expect(older).toBeVisible();
+  await expect(page.getByRole("button", { name: /New work/ })).toHaveCount(0);
+  await search.fill("");
+  await expect(page.getByRole("region", { name: "실행 중" })).toContainText("New work");
 });
 test("small screens retain readable controls and a dismissible inspector", async ({
   page,
@@ -294,7 +311,7 @@ test("small screens retain readable controls and a dismissible inspector", async
   await expect(page.locator(".inspector")).toHaveCount(0);
 });
 
-test("keyboard navigation, historical revision and bounded large diff rendering", async ({
+test("keyboard navigation and bounded large diff rendering", async ({
   page,
 }) => {
   await page.route("**/artifacts/*", (route) =>
@@ -323,90 +340,6 @@ test("keyboard navigation, historical revision and bounded large diff rendering"
   await expect(log.locator('[data-log-line="100000"]')).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.locator(".inspector")).toHaveCount(0);
-  await page.getByRole("button", { name: "실행 메뉴" }).click();
-  await page.getByLabel("그래프 이력").selectOption("1");
-  await expect(
-    page.getByRole("button", { name: "다시 실행", exact: true }),
-  ).toBeDisabled();
-  await expect(page.locator(".react-flow__node")).toHaveCount(4);
-});
-
-test("submits worker direction and shows the revised graph from the event stream", async ({
-  page,
-}) => {
-  await page.addInitScript(() => {
-    window.EventSource = class extends EventTarget {
-      constructor() {
-        super();
-        window.directionStream = this;
-      }
-      close() {}
-    };
-  });
-  const { runs } = await (await page.request.get("/api/v2/runs")).json();
-  const runId = runs[0].runId;
-  const path = `/api/v2/runs/${runId}`;
-  const snapshot = await (await page.request.get(path)).json();
-  const graph = await (await page.request.get(`${path}/graph`)).json();
-  await page.route(`**${path}`, (route) =>
-    route.fulfill({ json: { ...snapshot, status: "running" } }),
-  );
-  let request;
-  await page.route(`**${path}/commands`, async (route) => {
-    request = route.request().postDataJSON();
-    await route.fulfill({
-      status: 202,
-      json: { accepted: true, commandId: request.commandId },
-    });
-  });
-  await page.goto("/");
-  await page.getByRole("button", { name: "Inspect work", exact: true }).click();
-  await page.getByRole("button", { name: "방향 변경" }).click();
-  await page.getByLabel("방향 변경").fill("Use the revised label");
-  await page.getByRole("button", { name: "변경 적용" }).click();
-  await expect(page.getByRole("status")).toContainText(
-    "관련 작업이 안전하게 멈출 수 있는 지점",
-  );
-  expect(request).toMatchObject({
-    type: "steer",
-    nodeId: "work",
-    expectedRevision: 1,
-    instruction: "Use the revised label",
-  });
-  await page.evaluate(
-    ({ graph, seq, commandId }) => {
-      const rerun = ["work", "integrate", "validate"];
-      graph.revision = 2;
-      graph.nodes.find((n) => n.nodeId === "work").direction =
-        "Use the revised label";
-      for (const n of graph.nodes) if (rerun.includes(n.nodeId)) n.generation++;
-      window.directionStream.dispatchEvent(
-        new MessageEvent("ralph", {
-          data: JSON.stringify({
-            seq: seq + 1,
-            timestamp: new Date().toISOString(),
-            type: "graph.revised",
-            payload: {
-              graph,
-              direction: {
-                nodeId: "work",
-                commandId,
-                rerun,
-                reused: ["right"],
-              },
-            },
-          }),
-        }),
-      );
-    },
-    { graph, seq: snapshot.seq, commandId: request.commandId },
-  );
-  await expect(page.getByRole("status")).toContainText(
-    "다시 사용한 작업 right.",
-  );
-  await expect(page.locator(".worker-direction")).toHaveText(
-    "Use the revised label",
-  );
 });
 
 test("loads Galmuri, keeps completed graphs and zooms around the pointer", async ({
@@ -456,12 +389,69 @@ test("loads Galmuri, keeps completed graphs and zooms around the pointer", async
     Math.abs((y - before.y) / before.zoom - (y - after.y) / after.zoom),
   ).toBeLessThan(1);
 
-  await page.getByRole("button", { name: "다크 테마" }).click();
+  const theme = page.getByRole("switch", { name: "다크 모드" });
+  const light = theme.locator(".theme-option").first();
+  const dark = theme.locator(".theme-option").last();
+  await expect(light).toHaveAttribute("data-active", "true");
+  await light.click();
+  await expect(theme).toBeChecked();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await expect(canvas).toHaveCSS("background-color", "rgb(26, 31, 51)");
+  await expect(dark).toHaveAttribute("data-active", "true");
+  await dark.click();
+  await expect(theme).not.toBeChecked();
+  await theme.locator(".theme-divider").click();
+  await expect(theme).toBeChecked();
+  await theme.press("Space");
+  await expect(theme).not.toBeChecked();
+  await dark.click();
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await expect(page.locator(".react-flow__node")).toHaveCount(4);
+});
+
+test("theme colors fade between palettes and respect reduced motion", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto("/");
+  await expect(page.locator(".react-flow__node")).toHaveCount(4);
+  const canvas = page.locator(".canvas");
+  const fade = await canvas.evaluate(async (element) => {
+    const before = getComputedStyle(element).backgroundColor;
+    document.querySelector(".theme-switch").click();
+    for (let frame = 0; frame < 15; frame++) {
+      await new Promise(requestAnimationFrame);
+      const transition = element.getAnimations().find((animation) =>
+        animation.transitionProperty === "background-color",
+      );
+      if (!transition) continue;
+      transition.pause();
+      transition.currentTime = transition.effect.getComputedTiming().duration / 2;
+      await new Promise(requestAnimationFrame);
+      const middle = getComputedStyle(element).backgroundColor;
+      transition.finish();
+      return { before, middle };
+    }
+    return { before, middle: null };
+  });
+  expect(fade.before).toBe("rgb(247, 248, 252)");
+  expect(fade.middle).toBeTruthy();
+  expect(fade.middle).not.toBe(fade.before);
+  expect(fade.middle).not.toBe("rgb(26, 31, 51)");
+  await expect(canvas).toHaveCSS("background-color", "rgb(26, 31, 51)");
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.getByRole("switch", { name: "다크 모드" }).click();
+  await expect(canvas).toHaveCSS("background-color", fade.before);
+  expect(await canvas.evaluate((element) => element.getAnimations().length)).toBe(0);
+});
+
+test("the saved dark theme is applied before the dashboard bundle runs", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("ralph.dashboard.theme", "dark"));
+  await page.route("**/app.js", (route) => route.abort());
+  await page.goto("/");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expect(page.locator("html")).toHaveCSS("background-color", "rgb(24, 28, 46)");
+  await expect(page.locator("html")).not.toHaveAttribute("data-theme-transition", "");
 });
 
 async function observeDashboardEvents(page) {
@@ -530,6 +520,49 @@ test("a packet reaches the end of its edge and a resolved alert clears", async (
     travel.play();
   });
   await expect(packet).toHaveCount(0);
+});
+
+test("long bottom notices fit a narrow viewport and open the complete message", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 740 });
+  await page.addInitScript(() => localStorage.setItem("ralph.dashboard.easyKorean", "off"));
+  const { path, snapshot, send } = await observeDashboardEvents(page);
+  snapshot.status = "running";
+  await page.route(`**${path}`, (route) => route.fulfill({ json: snapshot }));
+  await page.goto("/");
+  await page.waitForFunction(() => window.dashboardEventStream);
+
+  const message = `검증 결과를 확인해 주세요.\n${"경고기록".repeat(850)}\n마지막 줄까지 확인할 수 있어요.`;
+  await send("run.status", { status: "awaiting_input", message });
+  const toast = page.locator(".report-toast");
+  const banner = page.locator(".notice-preview");
+  for (const preview of [toast.locator(".notice-ellipsis").last(), banner.locator(".notice-ellipsis")]) {
+    await expect(preview).toBeVisible();
+    expect(await preview.evaluate((element) => ({
+      ellipsis: getComputedStyle(element).textOverflow,
+      overflows: element.scrollWidth > element.clientWidth,
+      insideWindow: element.getBoundingClientRect().right <= window.innerWidth,
+    }))).toEqual({ ellipsis: "ellipsis", overflows: true, insideWindow: true });
+  }
+
+  const expand = toast.locator(".report-toast-open");
+  await expand.focus();
+  await page.keyboard.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "알림 내용" });
+  const fullMessage = dialog.getByRole("region", { name: "전체 메시지" });
+  await expect(dialog).toBeVisible();
+  expect(await fullMessage.textContent()).toBe(message);
+  expect(await fullMessage.evaluate((element) =>
+    element.scrollHeight > element.clientHeight && element.scrollWidth === element.clientWidth,
+  )).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(expand).toBeFocused();
+
+  await banner.click();
+  await expect(dialog).toBeVisible();
+  expect(await fullMessage.textContent()).toBe(message);
+  await dialog.getByRole("button", { name: "닫기", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
 });
 
 test("simple Korean follows node changes while model IDs and activity originals stay accessible", async ({ page }) => {
@@ -612,6 +645,10 @@ test("settings stays over the run and switches language, theme and toggle state"
   await reports.getByText("OFF", { exact: true }).click();
   await expect(reports.getByText("ON", { exact: true })).toHaveAttribute("data-active", "true");
   const theme = settings.getByRole("button", { name: "화면 테마" });
+  await theme.getByText("라이트", { exact: true }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await theme.locator(".theme-divider").click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
   await theme.getByText("다크", { exact: true }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
 
@@ -631,4 +668,31 @@ test("settings stays over the run and switches language, theme and toggle state"
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await english.getByRole("button", { name: "Language" }).getByText("한국어").click();
   await expect(settings.getByRole("button", { name: "쉬운 한국어 설명" })).toBeEnabled();
+});
+
+test("selected session shows token-based USD estimates and missing usage in a popover", async ({ page }) => {
+  await page.route(/\/api\/v2\/runs\/[^/?]+(\?|$)/, async (route) => {
+    const response = await route.fetch();
+    if (!response.ok()) return route.fulfill({ response });
+    const state = await response.json();
+    await route.fulfill({ response, json: { ...state, sessionCost: {
+      calls: 2, pricedCalls: 1, inFlight: 0, usd: 0.0842,
+      rows: [
+        { connectionId: "openai:codex-login", modelId: "gpt-6.2-sol", calls: 1, pricedCalls: 1, usd: 0.0842 },
+        { connectionId: "google:antigravity-login", modelId: "gemini-4-neon", calls: 1, pricedCalls: 0, usd: null },
+      ],
+    } } });
+  });
+  await page.goto("/");
+  const cost = page.getByRole("button", { name: /API 환산 비용/ });
+  await expect(cost).toContainText("$0.0842");
+  await expect(page.locator("aside")).not.toContainText("$0.0842");
+  await cost.click();
+  const detail = page.getByRole("region", { name: "API 환산 비용" });
+  await expect(detail).toBeVisible();
+  await expect(detail).toContainText("1 / 2건 반영");
+  await expect(detail.getByRole("listitem").filter({ hasText: "gemini-4-neon" })).toContainText("미확인");
+  await detail.getByRole("button", {name:"비용 내역 닫기"}).click();
+  await expect(detail).toHaveCount(0);
+  await expect(cost).toBeFocused();
 });

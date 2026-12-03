@@ -2,6 +2,7 @@ import { Type, type Static } from "@sinclair/typebox";
 import Ajv from "ajv";
 import { TASK_TYPES } from "../types.js";
 import { RalphError, sha256 } from "../util.js";
+import type { PlaybookUse } from "../playbooks.js";
 
 const id = Type.String({ pattern: "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$" });
 const strings = Type.Array(Type.String());
@@ -16,20 +17,20 @@ export const RunBudgetSchema = Type.Object(
     maxRevisions: positive,
     maxRepairs: Type.Integer({ minimum: 0 }),
     maxAttempts: positive,
-    activeMs: positive,
+    // Accepted for the integrity check of previously approved plans.
+    activeMs: Type.Optional(positive),
   },
   object,
 );
 export type RunBudget = Static<typeof RunBudgetSchema>;
 export const DEFAULT_BUDGET: RunBudget = {
-  concurrency: 4,
-  connectionConcurrency: 1,
+  concurrency: 5,
+  connectionConcurrency: 5,
   maxNodes: 32,
   maxTotalNodes: 64,
   maxRevisions: 8,
   maxRepairs: 2,
   maxAttempts: 256,
-  activeMs: 7_200_000,
 };
 export const NodeSchema = Type.Object(
   {
@@ -102,6 +103,7 @@ export type GraphRunStatus =
   | "completed"
   | "failed"
   | "cancelled";
+export type PauseSource = "dashboard" | "chat" | "cli";
 export interface NodeResult {
   nodeId: string;
   generation: number;
@@ -160,6 +162,7 @@ export interface GraphRunState {
   updatedAt: string;
   resultHead?: string;
   message?: string;
+  pauseSource?: PauseSource;
   commands: Record<string, unknown>;
   latestDirection?: AppliedDirection;
   latestRecovery?: AppliedRecovery;
@@ -175,6 +178,7 @@ export type RunEvent =
       type: "run.status";
       payload: {
         status: GraphRunStatus;
+        pauseSource?: PauseSource;
         message?: string;
         resultHead?: string;
       };
@@ -203,6 +207,7 @@ export type RunEvent =
         connectionId: string;
         modelId: string;
         role: string;
+        playbook?: PlaybookUse;
       };
     }
   | {
@@ -327,6 +332,7 @@ const UsageSchema = Type.Object(
       "inputTokens",
       "outputTokens",
       "cachedTokens",
+      "cacheWriteTokens",
       "reasoningTokens",
       "totalTokens",
       "estimatedCostUsd",
@@ -353,6 +359,7 @@ const payloads = {
       ),
       message: Type.Optional(Type.String()),
       resultHead: Type.Optional(Type.String()),
+      pauseSource: Type.Optional(Type.Union([Type.Literal("dashboard"), Type.Literal("chat"), Type.Literal("cli")])),
     },
     object,
   ),
@@ -401,6 +408,10 @@ const payloads = {
       connectionId: Type.String(),
       modelId: Type.String(),
       role: Type.String(),
+      playbook: Type.Optional(Type.Object({
+        id,
+        phase: Type.Union([Type.Literal("implementation"), Type.Literal("review"), Type.Literal("research")]),
+      }, object)),
     },
     object,
   ),
