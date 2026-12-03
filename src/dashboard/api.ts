@@ -1,4 +1,4 @@
-import { readFile, readdir } from "node:fs/promises";
+import { open, readFile, readdir } from "node:fs/promises";
 import { basename, join } from "node:path";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { randomUUID } from "node:crypto";
@@ -19,7 +19,28 @@ import { probeProvider } from "../gateway/capabilities.js";
 import { catalogVersionLabel, loadCatalog } from "../catalog.js";
 import { readExplanationItems, type DashboardExplanations } from "./explanations.js";
 import type { PlaybookId, PlaybookUsage } from "../playbooks.js";
+import { readPlan, readQuestion, runDecision } from "./decisions.js";
+import { submitResponse } from "../interaction/responses.js";
+import { gitHead, gitStatus } from "../git.js";
 export const controlToken = randomUUID();
+const launching = new Set<string>();
+
+async function launchDecision(root: string, store: RunStore, command: string, args: string[]) {
+  const log = await open(join(store.directory, "runner.log"), "a", 0o600);
+  try {
+    const child = spawn(process.execPath, [
+      fileURLToPath(new URL("../cli.js", import.meta.url)), command, "--project", root, store.runId, ...args,
+    ], { detached: true, stdio: ["ignore", log.fd, log.fd], windowsHide: true });
+    await new Promise<void>((resolve, reject) => {
+      child.once("spawn", resolve);
+      child.once("error", reject);
+    });
+    child.unref();
+    return child;
+  } finally {
+    await log.close();
+  }
+}
 function json(res: ServerResponse, status: number, value: unknown) {
   res.writeHead(status, {
     "Content-Type": "application/json; charset=utf-8",
@@ -45,36 +66,34 @@ export async function listGraphRuns(projectRoot: string) {
   const rows = [];
   for (const name of names) {
     try {
-      const plan = JSON.parse(
-        await readFile(join(paths.runs, name, "plan.json"), "utf8"),
-      );
       const store = new RunStore(paths.root, name);
+      const plan = await readPlan(store);
       const state = await store.state();
+      let goal = plan?.contract.goal;
+      if (!plan && state.seq) {
+        const question = await readQuestion(store);
+        if (question || ["planning", "awaiting_input"].includes(state.status)) {
+          const context = JSON.parse(await readFile(join(store.directory, "context.json"), "utf8")) as { request?: string };
+          goal = context.request;
+        }
+      }
+      if (!goal) {
+        const old = await readFile(join(paths.runs, name, "state.json"), "utf8").then((value) => JSON.parse(value)).catch(() => undefined);
+        if (old)
+          rows.push({ ...old, runId: old.id, goal: old.taskType, legacy: true, projectRoot, projectName: basename(projectRoot) });
+        continue;
+      }
       rows.push({
         ...state,
-        goal: plan.contract.goal,
-        mode: plan.mode,
+        goal,
+        mode: plan?.mode,
         legacy: false,
         projectRoot,
         projectName: basename(projectRoot),
       });
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
-      try {
-        const old = JSON.parse(
-          await readFile(join(paths.runs, name, "state.json"), "utf8"),
-        );
-        rows.push({
-          ...old,
-          runId: old.id,
-          goal: old.taskType,
-          legacy: true,
-          projectRoot,
-          projectName: basename(projectRoot),
-        });
-      } catch {
-        /* Drafts may not yet have a legacy state. */
-      }
+      // A draft or a session being removed may temporarily have no displayable state.
     }
   }
   return rows.sort(newestRunFirst);
@@ -301,6 +320,67 @@ export async function handleGraphApi(
       json(res, 200, sessionCost(rows));
       return true;
     }
+    if (parts[5] === "decision" && parts.length === 6) {
+      if (req.method === "GET") {
+        json(res, 200, await runDecision(store, state, url.searchParams.get("changes") === "1"));
+        return true;
+      }
+      if (req.method === "POST") {
+        const body = await readBody(req) as { kind?: string; token?: string; questionId?: string; answers?: Record<string, string> } | null;
+        if (body?.kind === "question" && typeof body.questionId === "string" && body.answers) {
+          try {
+            await submitResponse(root, store.runId, body.questionId, body.answers);
+          } catch (error) {
+            // A subsequent clarification is a successful transition to a new decision.
+            if (!(error instanceof Error && "question" in error)) throw error;
+          }
+          json(res, 200, await runDecision(store, await store.state()));
+          return true;
+        }
+        const decision = await runDecision(store, await store.state());
+        if (!decision || decision.kind === "question" || body?.kind !== decision.kind || body.token !== decision.token)
+          throw new RalphError("The confirmation changed. Review the latest request.", "decision_conflict", 4);
+        const launchKey = store.directory;
+        if (launching.has(launchKey))
+          throw new RalphError("This session is already starting", "run_conflict", 4);
+        launching.add(launchKey);
+        try {
+          const until = Date.now() + 1500;
+          while (await store.liveOwner()) {
+            if (Date.now() >= until)
+              throw new RalphError("Wait for the current execution to stop", "run_conflict", 4);
+            await sleep(30);
+          }
+          const latest = await store.state();
+          const current = await runDecision(store, latest);
+          if (!current || current.kind !== decision.kind || current.token !== decision.token)
+            throw new RalphError("The confirmation changed. Review the latest request.", "decision_conflict", 4);
+          if (decision.kind === "plan") {
+            const plan = await readPlan(store);
+            if (!plan || await gitHead(root) !== plan.baseHead)
+              throw new RalphError("The project changed after planning. Prepare a new plan.", "approval_required", 10);
+            if ((await gitStatus(root)).trim())
+              throw new RalphError("Save or commit the existing changes before starting.", "dirty_worktree", 4);
+          } else {
+            await submitCommand(store, {
+              commandId: `final-${decision.token}`, expectedRevision: latest.revision, type: "approve_final",
+            });
+          }
+          const child = await launchDecision(root, store,
+            decision.kind === "plan" ? "__graph-approve" : "__graph-resume",
+            decision.kind === "plan" ? ["--expected", decision.token] : []);
+          const deadline = Date.now() + 10000;
+          while (Date.now() < deadline && (await store.state()).seq <= latest.seq &&
+              child.exitCode === null && child.signalCode === null) await sleep(30);
+          if ((await store.state()).seq <= latest.seq)
+            throw new RalphError("The runner did not start. Check the session and try again.", "run_conflict", 4);
+          json(res, 202, { accepted: true });
+        } finally {
+          launching.delete(launchKey);
+        }
+        return true;
+      }
+    }
     if (parts[5] === "graph") {
       const revision = Number(url.searchParams.get("revision"));
       if (revision) {
@@ -315,7 +395,9 @@ export async function handleGraphApi(
             ? event.payload.graph
             : { error: "Revision not found" },
         );
-      } else json(res, 200, await store.graph());
+      } else json(res, 200, Object.keys(state.nodes).length ? await store.graph() : {
+        schemaVersion: 1, revision: state.revision, runId: store.runId, reason: "initial", nodes: [], edges: [],
+      });
       return true;
     }
     if (parts[5] === "nodes") {

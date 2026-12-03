@@ -7,6 +7,8 @@ import { fileURLToPath } from "node:url";
 import { startRun, storeFor } from "../dist/runtime/supervisor.js";
 import { startDashboard } from "../dist/dashboard.js";
 import { git } from "../dist/workspace/manager.js";
+import { planRun } from "../dist/nodes/planner.js";
+import { planHash } from "../dist/interaction/approval.js";
 import { dashboardProject } from "../tests/fixtures/dashboard-project.mjs";
 
 async function withDashboard(page, options, exercise) {
@@ -42,6 +44,83 @@ async function withDashboard(page, options, exercise) {
 
 const node = (page, id) =>
   page.getByRole("button", { name: `Inspect ${id}`, exact: true });
+
+test("approves the reviewed plan once and applies an ordinary result automatically", async ({ page }) => {
+  await withDashboard(page, {}, async ({ root, plan }) => {
+    const proposal = await plan("Approve a plan from the dashboard");
+    const endpoint = new URL(`/api/v2/runs/${proposal.runId}/decision`, page.url()).href;
+    const store = await storeFor(root, proposal.runId);
+    const panel = page.getByRole("complementary", { name: "확인 요청" });
+    await expect(panel.getByRole("heading", { name: "계획을 검토해 주세요" })).toBeVisible();
+    await panel.getByRole("button", { name: "나중에" }).click();
+    await expect(panel).toHaveCount(0);
+    await page.getByRole("button", { name: "확인 요청 보기" }).click();
+    const { controlToken } = await (await page.request.get(new URL("/api/v2/session", page.url()).href)).json();
+    const stale = await page.request.post(endpoint, {
+      headers: { "X-Ralph-Token": controlToken }, data: { kind: "plan", token: "old-plan" },
+    });
+    expect(stale.status()).toBe(409);
+    expect((await store.state()).attempts).toBe(0);
+    await expect(panel.getByRole("button", { name: "승인하고 시작" })).toBeEnabled();
+    const [one, other] = await Promise.all([1, 2].map(() => page.request.post(endpoint, {
+      headers: { "X-Ralph-Token": controlToken }, data: { kind: "plan", token: planHash(proposal) },
+    })));
+    expect([one.status(), other.status()].sort()).toEqual([202, 409]);
+    await expect.poll(async () => (await store.state()).status).toBe("completed");
+    await expect(panel).toHaveCount(0);
+    expect(await git(root, ["rev-list", "--count", `${proposal.baseHead}..HEAD`])).toBe("1");
+  });
+});
+
+test("answers a numbered question or types an answer in the same session before approving", async ({ page }) => {
+  await withDashboard(page, { question: true }, async ({ root }) => {
+    let run;
+    try {
+      await planRun(root, "Set up my notification behavior");
+    } catch (error) {
+      run = error.runId;
+    }
+    expect(run).toBeTruthy();
+    const panel = page.getByRole("complementary", { name: "확인 요청" });
+    await expect(panel.getByRole("heading", { name: "알림을 언제 보여줄까요?" })).toBeVisible();
+    await expect(panel.getByRole("button", { name: "답변 보내기" })).toBeDisabled();
+    await panel.getByText("중요한 알림만 표시", { exact: true }).click();
+    await expect(panel.getByRole("radio", { name: "중요한 알림만 표시" })).toBeChecked();
+    await panel.getByRole("button", { name: "직접 답변 입력" }).click();
+    await panel.getByRole("textbox", { name: "답변" }).fill("실패 알림은 바로 보여주세요.");
+    await panel.getByRole("button", { name: "선택지 보기" }).click();
+    await expect(panel.getByRole("radio", { name: "중요한 알림만 표시" })).toBeChecked();
+    await panel.getByRole("button", { name: "직접 답변 입력" }).click();
+    await expect(panel.getByRole("textbox", { name: "답변" })).toHaveValue("실패 알림은 바로 보여주세요.");
+    await panel.getByRole("button", { name: "답변 보내기" }).click();
+    await expect(panel.getByRole("button", { name: "승인하고 시작" })).toBeVisible();
+    const store = await storeFor(root, run);
+    expect((await store.readAfter()).filter((event) => event.type === "invocation.started" &&
+      event.payload.role === "worker")).toHaveLength(0);
+    expect(await git(root, ["rev-list", "--count", "HEAD"])).toBe("1");
+    await panel.getByRole("button", { name: "승인하고 시작" }).click();
+    await expect.poll(async () => (await store.state()).status).toBe("completed");
+  });
+});
+
+test("applies a T3 result with one final approval and reuses completed nodes", async ({ page }) => {
+  await withDashboard(page, { riskTier: "T3" }, async ({ root, plan, start }) => {
+    const approved = await plan("Review a high-risk change");
+    const waiting = await start(approved);
+    expect(waiting.status).toBe("awaiting_input");
+    expect(await git(root, ["rev-parse", "HEAD"])).toBe(approved.baseHead);
+    const panel = page.getByRole("complementary", { name: "확인 요청" });
+    await expect(panel.getByRole("heading", { name: "최종 결과를 반영할까요?" })).toBeVisible();
+    await expect(panel.getByText("right.txt", { exact: true })).toBeVisible();
+    await panel.getByRole("button", { name: "변경 내용 보기" }).click();
+    await expect(panel.locator("pre")).toContainText("diff --git");
+    await panel.getByRole("button", { name: "승인하고 반영" }).click();
+    const store = await storeFor(root, approved.runId);
+    await expect.poll(async () => (await store.state()).status).toBe("completed");
+    expect((await store.state()).attempts).toBe(waiting.attempts);
+    expect(await git(root, ["rev-list", "--count", `${approved.baseHead}..HEAD`])).toBe("1");
+  });
+});
 
 test("shows actual playbook deliveries and increments only the retried review", async ({ page }) => {
   await withDashboard(page, { playbookRetry: true }, async ({ checkpoint, plan, start }) => {

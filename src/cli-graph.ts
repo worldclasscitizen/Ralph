@@ -3,14 +3,14 @@ import {
   inspectInterruptedRun,
   reconcileInterruptedRun,
 } from "./runtime/inspection.js";
-import { readFile, open, mkdir, readdir } from "node:fs/promises";
+import { readFile, open, mkdir, readdir, realpath } from "node:fs/promises";
 import { join } from "node:path";
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline/promises";
 import { randomUUID } from "node:crypto";
 import { findGitRoot } from "./git.js";
 import { planRun } from "./nodes/planner.js";
-import { approvePlan, type ExecutionPlan } from "./interaction/approval.js";
+import { approvePlan, planHash, type ExecutionPlan } from "./interaction/approval.js";
 import { startRun, resumeGraphRun, storeFor } from "./runtime/supervisor.js";
 import { pendingComputerUse, submitComputerUse } from "./runtime/computer-use.js";
 import { submitCommand } from "./runtime/commands.js";
@@ -90,6 +90,7 @@ export async function graphCli(
     "respond",
     "computer-use",
     "__graph-execute",
+    "__graph-approve",
     "__graph-resume",
     "status",
     "stop",
@@ -137,6 +138,17 @@ export async function graphCli(
             { hostComputerUse },
           );
     output(state);
+    return true;
+  }
+  if (command === "__graph-approve") {
+    const expectedHash = option(args, "--expected");
+    const id = args[0]!;
+    const store = await storeFor(root, id);
+    const plan = JSON.parse(await readFile(join(store.directory, "plan.json"), "utf8")) as ExecutionPlan;
+    if (!expectedHash || planHash(plan) !== expectedHash || plan.runId !== id ||
+        await realpath(plan.projectRoot) !== await realpath(root))
+      throw new RalphError("The reviewed plan changed", "revision_conflict", 4);
+    output(await startRun(approvePlan(plan), { initialApproval: true }));
     return true;
   }
   if (command === "plan" || command === "run") {

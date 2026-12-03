@@ -25,6 +25,8 @@ import { useExplanations } from "./explanations";
 import { SessionCostButton, SessionCostPopover } from "./session-cost";
 import { DeleteSessionDialog, SessionDeletionReceipt } from "./session-deletion";
 import { NoticeDetails, RunNotice } from "./notice";
+import { DecisionPanel, type DecisionAction } from "./decision-panel";
+import type { Decision } from "../../src/dashboard/decision-result";
 import type { SessionDeletion } from "../../src/dashboard/session-deletion-result";
 
 type View = "runs" | "metrics";
@@ -147,6 +149,8 @@ function App({ language, setLanguage }: {
   const [project, setProject] = useState("");
   const [dashboardRoot, setDashboardRoot] = useState("");
   const [selection, setSelection] = useState("");
+  const selectionRef = useRef(selection);
+  selectionRef.current = selection;
   const selectedRun = runs.find((entry) => sessionKey(entry) === selection);
   const selected = selectedRun?.runId ?? "";
   const selectedProject = selectedRun?.projectRoot !== dashboardRoot
@@ -157,6 +161,8 @@ function App({ language, setLanguage }: {
   const [panel, setPanel] = useState<Panel>();
   const [run, setRun] = useState<Row>();
   const [graph, setGraph] = useState<Row>();
+  const [review, setReview] = useState<{ session: string; decision: Decision | null }>();
+  const [dismissedReview, setDismissedReview] = useState("");
   const [node, setNode] = useState("");
   const [detail, setDetail] = useState<Row>();
   const [tab, setTab] = useState<InspectorTab>("work");
@@ -343,6 +349,8 @@ function App({ language, setLanguage }: {
           );
           if (event.type === "graph.revised")
             setGraph({ ...event.payload.graph, sessionKey: selection });
+          if (event.type === "question.created")
+            setReview({ session: selection, decision: { kind: "question", question: event.payload.question } });
           if (event.type === "invocation.started" || event.type === "invocation.finished")
             recover();
         });
@@ -365,6 +373,22 @@ function App({ language, setLanguage }: {
       return { ...run, status: selectedRun.status, message: selectedRun.message, pauseSource: undefined };
     return run;
   }, [run, selection, selectedRun, revision]);
+  const decision = review?.session === selection ? review?.decision : undefined;
+  const decisionKey = decision ? JSON.stringify([selection, decision.kind, decision.kind === "question" ? decision.question.id : decision.token]) : "";
+  const reviewStatus = currentRun?.status;
+  const reviewRevision = currentRun?.revision;
+  const reviewMessage = currentRun?.message;
+  useEffect(() => {
+    if (!selected || revision !== "latest" || !["awaiting_input", "ready"].includes(reviewStatus)) {
+      setReview(undefined);
+      return;
+    }
+    let active = true;
+    api(`runs/${selected}/decision`, selectedProject)
+      .then((decision: Decision | null) => { if (active) setReview({ session: selection, decision }); })
+      .catch(() => { if (active) setReview(undefined); });
+    return () => { active = false; };
+  }, [selected, selectedProject, selection, revision, reviewStatus, reviewRevision, reviewMessage]);
   const currentGraph =
     graph?.sessionKey === selection &&
     (revision === "latest" || graph?.revision === Number(revision))
@@ -573,6 +597,26 @@ function App({ language, setLanguage }: {
       return false;
     }
   }
+  async function submitDecision(action: DecisionAction) {
+    const endpoint = `runs/${selected}/decision`;
+    const { controlToken } = await api("session");
+    const response = await fetch(apiPath(endpoint, selectedProject), {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Ralph-Token": controlToken },
+      body: JSON.stringify(action),
+    });
+    const body = await response.json();
+    if (!response.ok) {
+      if (response.status === 409) {
+        const latestDecision = await api(endpoint, selectedProject).catch(() => null);
+        if (selectionRef.current === selection) setReview({ session: selection, decision: latestDecision });
+      }
+      throw new Error(body.error);
+    }
+    if (selectionRef.current === selection)
+      setReview({ session: selection, decision: action.kind === "question" ? body : null });
+    void loadRuns();
+  }
   const togglePanel = (next: Panel) =>
     setPanel((current) => (current === next ? undefined : next));
   const state = currentRun?.status ?? selectedRun?.status;
@@ -672,7 +716,7 @@ function App({ language, setLanguage }: {
                   return (
                     <div key={key} className="run-row" data-selected={active} data-menu={sessionMenu?.key === key}>
                     <button className="run-item" aria-current={active ? "true" : undefined} onClick={() => choose(entry)}>
-                      <span className="lamp" data-tone={statusTone(status)} />
+                      <span className="lamp" data-tone={statusTone(status)} data-confirmation={status === "awaiting_input" || status === "ready"} />
                       <span className="run-name">
                         <strong>{entry.goal ?? entry.runId}</strong>
                         <small>
@@ -680,7 +724,9 @@ function App({ language, setLanguage }: {
                           <span className="run-row-status" data-tone={statusTone(status)}> · {statusLabel(status, language)}</span>
                         </small>
                       </span>
-                      {count > 0 && (
+                      {!entry.legacy && (status === "awaiting_input" || status === "ready") ? (
+                        <span className="decision-sidebar-tag">{t("확인", "Review")}</span>
+                      ) : count > 0 && (
                         <span
                           className="count"
                           aria-label={t(`읽지 않은 보고 ${count}개`, `${count} unread reports`)}
@@ -767,6 +813,12 @@ function App({ language, setLanguage }: {
           <div className="session-actions">
             {view === "runs" ? (
               <>
+                {decision && latest && <button
+                  className="decision-secondary decision-open"
+                  type="button"
+                  aria-expanded={!inspected && dismissedReview !== decisionKey}
+                  onClick={() => { closeNode(); setDismissedReview(""); }}
+                >{t("확인 요청 보기", "Show confirmation")}</button>}
                 <button
                   className="reports-button"
                   data-unread={unread.length > 0}
@@ -800,14 +852,17 @@ function App({ language, setLanguage }: {
           {view === "runs" && (
             <div className="session-progress">
               {state && (
-                <span className="live-state" data-tone={statusTone(state)}>
-                  <span className="lamp" data-tone={statusTone(state)} />
+                <span className="live-state" data-tone={statusTone(state)} data-confirmation={Boolean(decision)}>
+                  {!decision && <span className="lamp" data-tone={statusTone(state)} />}
                   {latest && state === "running"
                     ? t("실시간", "Live")
                     : statusLabel(state, language)}
                 </span>
               )}
-              {progress.length > 0 && (
+              {decision ? <span className="completed-count">{decision.kind === "plan"
+                ? t("계획 준비 · 실행 전", "Plan ready · Not started")
+                : decision.kind === "final" ? t("검증 완료 · 변경 반영 대기", "Verified · Waiting to apply")
+                  : t("응답 대기", "Waiting for an answer")}</span> : progress.length > 0 && (
                 <>
                   <span className="completed-count">
                     {t(`${progress.length}개 중 ${done}개 완료`, `${done} of ${progress.length} complete`)}
@@ -891,15 +946,9 @@ function App({ language, setLanguage }: {
                 </div>
               )}
             />
-            {currentRun?.message && !["failed", "paused", "stopping"].includes(state) && (
+            {!decision && currentRun?.message && !["failed", "paused", "stopping"].includes(state) && (
               <RunNotice onOpen={showNotice} message={explain("report", currentRun.message) || currentRun.message}
-                fullMessage={currentRun.message}>
-                {latest && currentRun.message.includes("T3") && (
-                  <button onClick={() => command("approve_final")}>
-                    {t("최종 결과 확인", "Review final result")}
-                  </button>
-                )}
-              </RunNotice>
+                fullMessage={currentRun.message} />
             )}
             {latest && discardId && !discardResult && (
               <RunNotice role="status" onOpen={showNotice} message={state === "running"
@@ -932,16 +981,21 @@ function App({ language, setLanguage }: {
             )}
             <footer className="run-footer">
               <div className="last-event">
-                <StatusBadge status={lastNode?.info.status ?? state} footer />
+                {decision
+                  ? <span className="lamp" data-confirmation="true" />
+                  : <StatusBadge status={lastNode?.info.status ?? state} footer />}
                 <span>
                   <strong>
-                    {lastNode
+                    {decision ? decision.kind === "plan" ? t("계획 승인을 기다리고 있어요.", "Waiting for plan approval.")
+                      : decision.kind === "final" ? t("결과 반영 승인을 기다리고 있어요.", "Waiting for final approval.")
+                        : t("답변을 기다리고 있어요.", "Waiting for an answer.")
+                    : lastNode
                       ? `${explain("title", nodeTitle(lastNode.spec)) || nodeTitle(lastNode.spec)} · ${statusLabel(lastNode.info.status, language)}`
                       : state
                         ? statusLabel(state, language)
                         : t("아직 실행 기록이 없습니다", "No runs yet")}
                   </strong>
-                  {lastTime && (
+                  {!decision && lastTime && (
                     <small>
                       {formatTime(lastTime, language)}
                       {currentRun?.resultHead && t(" · 결과 저장됨", " · Result saved")}
@@ -963,6 +1017,15 @@ function App({ language, setLanguage }: {
               )}
             </footer>
           </div>
+          {decision && latest && <DecisionPanel
+            key={decisionKey} decision={decision} hidden={Boolean(inspected) || dismissedReview === decisionKey}
+            dismiss={() => setDismissedReview(decisionKey)}
+            submit={submitDecision} readChanges={async () => {
+              const result = await api(`runs/${selected}/decision?changes=1`, selectedProject) as Decision | null;
+              if (result?.kind !== "final" || decision.kind !== "final" || result.token !== decision.token)
+                throw new Error(t("확인 요청이 바뀌었어요. 화면을 다시 확인해 주세요.", "The confirmation changed. Review the latest request."));
+              return result.diff ?? "";
+            }} />}
           {inspected && (
             <Inspector
               explain={explain}
@@ -1106,7 +1169,7 @@ function App({ language, setLanguage }: {
             <button
               onClick={() => command("resume")}
               disabled={
-                !latest ||
+                Boolean(decision) || !latest ||
                 !["paused", "awaiting_input", "failed"].includes(state)
               }
             >

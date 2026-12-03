@@ -28,7 +28,7 @@ import {
 import { ProviderGateway } from "../gateway/gateway.js";
 import { routesFor } from "../gateway/routing.js";
 import { BudgetCounter } from "./budget.js";
-import { pendingCommands } from "./commands.js";
+import { FINAL_CONFIRMATION, pendingCommands } from "./commands.js";
 import { applyDirection, directionConstraint } from "./direction.js";
 import { recoverFailedNode, recoveryCandidates, reviewerRepairAudit } from "./failure-recovery.js";
 import { executeResearch } from "./research.js";
@@ -72,7 +72,7 @@ export async function storeFor(
 }
 export async function startRun(
   approved: ExecutionPlan,
-  options: { signal?: AbortSignal; resume?: boolean; hostComputerUse?: boolean } = {},
+  options: { signal?: AbortSignal; resume?: boolean; hostComputerUse?: boolean; initialApproval?: boolean } = {},
 ): Promise<GraphRunState> {
   assertPlanApproved(approved);
   let plan = structuredClone(approved);
@@ -96,6 +96,9 @@ export async function startRun(
     await store.journal.read(true);
     let state = await store.state();
     if (["completed", "cancelled"].includes(state.status)) return state;
+    if (options.initialApproval && (!["ready", "awaiting_input"].includes(state.status) ||
+        Object.values(state.nodes).some((node) => node.status !== "pending" || node.startedAt)))
+      throw new RalphError("This plan has already started", "run_conflict", 4);
     try {
       const saved = JSON.parse(
         await readFile(join(store.directory, "plan.json"), "utf8"),
@@ -824,7 +827,7 @@ export async function startRun(
               type: "run.status",
               payload: {
                 status: "awaiting_input",
-                message: "T3 final confirmation required",
+                message: FINAL_CONFIRMATION,
               },
             },
             plan.graph.revision,
@@ -856,6 +859,7 @@ export async function startRun(
       break;
     }
   } catch (e) {
+    if (options.initialApproval && e instanceof RalphError && e.code === "run_conflict") throw e;
     await store.append(
       {
         type: "run.status",

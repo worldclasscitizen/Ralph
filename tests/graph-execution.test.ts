@@ -100,7 +100,7 @@ it("executes the real graph loop in isolated workspaces and delivers once", asyn
   const contract = validateContract({ ...baseContract, playbook: "feature" }, root);
   const plan = await planRun(root, contract.goal, { contract, mode: "single" });
   await expect(startRun(plan)).rejects.toThrow(/approve/);
-  const state = await startRun(approvePlan(plan));
+  const state = await startRun(approvePlan(plan), { initialApproval: true });
   expect(state.message).toBeUndefined();
   expect(state.status).toBe("completed");
   const store = await storeFor(root, plan.runId);
@@ -508,6 +508,7 @@ it("requires final T3 confirmation after validation and applies it exactly once"
   const state = await startRun(plan);
   expect(state.status).toBe("awaiting_input");
   expect(state.message).toMatch(/T3/);
+  await expect(startRun(plan, { initialApproval: true })).rejects.toThrow(/already started/);
   expect(await git(root, ["rev-parse", "HEAD"])).toBe(plan.baseHead);
   const store = await storeFor(root, plan.runId);
   const { submitCommand } = await import("../src/runtime/commands.js");

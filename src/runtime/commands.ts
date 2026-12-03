@@ -5,6 +5,7 @@ import { safeId, digest } from "../graph/schema.js";
 import type { PauseSource } from "../graph/schema.js";
 import { RalphError, redact } from "../util.js";
 import type { RunStore } from "../storage/run-store.js";
+export const FINAL_CONFIRMATION = "T3 final confirmation required";
 export interface RunCommand {
   commandId: string;
   expectedRevision: number;

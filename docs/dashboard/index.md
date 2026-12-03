@@ -40,13 +40,17 @@ Open a session's sidebar menu and select **세션 삭제** to remove its origina
 | GET /api/v2/runs/:id/artifacts/:sha256 | Integrity-checked sanitized artifact |
 | POST /api/v2/runs/:id/explanations | Display explanations for a small batch of text |
 | POST /api/v2/runs/:id/commands | Idempotent command submission |
+| GET /api/v2/runs/:id/decision | Current approval or clarification, when required |
+| POST /api/v2/runs/:id/decision | Approve the reviewed plan, answer a question, or apply a verified T3 result |
 | GET /api/v2/providers | Configured connection support status |
 | GET /api/v2/metrics | Per-connection/model usage projection |
 | GET /api/v2/session | Local control token |
 
 SSE uses `event: ralph` and sequence numbers as IDs. `Last-Event-ID` overrides the query cursor. The client first loads a snapshot, then opens the stream from its seq, so reconnects can recover intervening events. Slow streams close when the transport buffer fills; clients reconnect by cursor. Usage projections deduplicate attempt IDs.
 
-Commands include `commandId`, `expectedRevision`, and a type (`pause`, `stop`, `cancel`, `resume`, `approve_final`, `note`, `steer`, `discard`). The optional `source` on `pause` is `dashboard`, `cli`, or `chat`. A `steer` command also includes `nodeId` and `instruction`. Reusing an ID with a different payload returns conflict; the same payload is idempotent. A stale new command returns 409. Commands are submitted as durable files; only the owning supervisor applies execution-state changes. Initial plan approval and clarification currently use the CLI/library, not this HTTP command set.
+Commands include `commandId`, `expectedRevision`, and a type (`pause`, `stop`, `cancel`, `resume`, `approve_final`, `note`, `steer`, `discard`). The optional `source` on `pause` is `dashboard`, `cli`, or `chat`. A `steer` command also includes `nodeId` and `instruction`. Reusing an ID with a different payload returns conflict; the same payload is idempotent. A stale new command returns 409. Commands are submitted as durable files; only the owning supervisor applies execution-state changes.
+
+The confirmation panel opens for a decision on the current run. Initial and final approvals are tied to the reviewed plan or result. A clarification can include ordered choices or a written answer and continues planning in the same session. A verified T3 result requires final approval. Other successful changes are applied automatically.
 
 POST and DELETE require `X-Ralph-Token` from the same-origin session endpoint. Both legacy and v2 handlers check Origin; the server rejects non-loopback Host values. Artifacts are addressed by validated IDs, never arbitrary filesystem paths. Logs are local and may contain project-specific evidence; a control token is not multi-user authentication.
 

@@ -95,7 +95,7 @@ async function draftRequest(
         },
       };
     if (draft.intent === "clarify")
-      throw new PlanningQuestion(redact(draft.question.trim()));
+      throw new PlanningQuestion(redact(draft.question.trim()), draft.options?.map((option) => redact(option.trim())));
     if (draft.intent === "research")
       return {
         intent: draft.intent,
@@ -450,6 +450,7 @@ export async function planRun(
               : "Specify the target files, expected behavior, and completion checks. " +
                 String(error),
           required: true,
+          ...(error instanceof PlanningQuestion && error.options ? { options: error.options } : {}),
         },
       ],
       blocksExecution: true,

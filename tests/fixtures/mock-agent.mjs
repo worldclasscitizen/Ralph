@@ -81,7 +81,11 @@ if (research) {
   const automatic = request.prompt.includes("\nRequest JSON Schema:\n");
   text = JSON.stringify(
     automatic
-      ? process.argv.includes("--fixture-auto-answer")
+      ? process.argv.includes("--fixture-auto-clarify") && !request.prompt.includes("Clarification answers:")
+        ? { intent: "clarify", question: "알림을 언제 보여줄까요?", options: [
+          "항상 표시", "중요한 알림만 표시", "설정에서 직접 선택",
+        ] }
+        : process.argv.includes("--fixture-auto-answer")
         ? {
             intent: "answer",
             answer: "영수증을 확인하고 매장에 차액 정정을 문의하세요.",
