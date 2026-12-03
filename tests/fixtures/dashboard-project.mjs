@@ -33,7 +33,7 @@ export async function dashboardProject({
   riskTier,
 } = {}) {
   const root = await mkdtemp(join(tmpdir(), "ralph-ui-fixture-"));
-  const remove = () => rm(root, { recursive: true, force: true });
+  const remove = () => rm(root, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
   try {
     await git(root, ["init"]);
     await git(root, ["config", "user.email", "test@example.invalid"]);
