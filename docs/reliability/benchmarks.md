@@ -36,7 +36,7 @@ The benchmark isolates the store and UI, uses its own functional oracle, and che
 
 The graph records elapsed time without a session deadline. The Todo suite keeps its 30-call budget. If Ralph cannot deliver, the retained project and worktrees remain available and the report marks the Todo score as not run. The benchmark grades the delivered project.
 
-The approved benchmark routes use registered subscription models in order (GPT‑6.2 Sol, Opus 5.5, Gemini 4 Neon), followed by configured GLM and DeepSeek APIs. Review starts after the model that actually implemented the change. The API fallbacks may review their own implementation if later candidates are unavailable.
+The approved benchmark routes use registered subscription models in order (GPT‑6.2 Sol, Opus 5.5, Gemini 4 Neon), followed by configured GLM and DeepSeek APIs. Review tries eligible providers after the provider that implemented the work, then tries an implementing provider in a fresh review call. Worker evidence identifies the actual reviewer and whether it used the same provider. When comparing runs, check whether both used independent review.
 
 After delivery, run the independent desktop and mobile browser checks from the Ralph source checkout. They write screenshots and a report to the provided directory.
 

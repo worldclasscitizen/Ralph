@@ -843,13 +843,14 @@ it("reuses the integrated verification when only the final review transport fail
   }
 });
 
-it.each([true, false])("requires integrated Todo browser evidence before delivery (browser passed: %s)", async (ok) => {
+it.each([{ ok: true, provider: "openai" }, { ok: false, provider: "deepseek" }] as const)(
+  "requires integrated Todo browser evidence with only $provider (browser passed: $ok)", async ({ ok, provider }) => {
   const { root, config, contract: base } = await fixture();
-  // Use an isolated process for the permitted same-model API fallback.
+  // Simulate a single connection through the mock process transport.
   config.benchmarkRouting = "todo";
-  config.connections[0]!.provider = "deepseek";
+  config.connections[0]!.provider = provider;
   for (const routes of Object.values(config.routes)) {
-    for (const route of routes) route.provider = "deepseek";
+    for (const route of routes) route.provider = provider;
   }
   config.verifierCommands = ["node --check update.mjs", "git diff --check"];
   const contract = validateContract({
@@ -869,6 +870,10 @@ it.each([true, false])("requires integrated Todo browser evidence before deliver
     expect(browser).toHaveBeenCalledWith(expect.anything(), integrated.workspace, integrated.outputHead, expect.any(AbortSignal));
     const final = state.nodes.validate!.result!;
     const store = await storeFor(root, plan.runId);
+    expect(await store.artifact(state.nodes.work!.result!.evidenceIds[0]!)).toMatchObject({
+      independence: "same_provider",
+      reviewer: { provider, modelId: "mock-1" },
+    });
     expect(await store.artifact(final.evidenceIds[0]!)).toMatchObject({
       verifier: { ok, summary: expect.stringContaining(summary) },
     });

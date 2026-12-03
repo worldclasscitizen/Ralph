@@ -242,8 +242,9 @@ export async function runRalphLoop(context: {
     const diff = await git(input.root, ["diff", "--binary", input.inputHead, "--"]);
     const critic = context.reviewRoute ?? routesFor(plan.config, contract, "critic");
     const benchmark = plan.config.benchmarkRouting === "todo";
-    const independent = benchmark ? todoCrossReviewRoutes(plan.config, [execution])
-      : critic.routes.filter((r) => r.provider !== execution.provider);
+    const independent = critic.routes.filter((route) => route.provider !== execution.provider);
+    const reviewRoutes = benchmark ? todoCrossReviewRoutes(plan.config, [execution])
+      : independent.length && !critic.hardPin ? independent : critic.routes;
     const readAssessment = await assessmentReader(contract.taskType, undefined, benchmark);
     const askReviewer = async (role: "critic" | "adjudicator", routes: RouteEntry[], hardPin: boolean) => {
       if (rechecking) await gateway.waitForReviewRoute(hardPin ? routes.slice(0, 1) : routes, signal);
@@ -268,26 +269,35 @@ export async function runRalphLoop(context: {
           prompt: prompt + "\n" + conventions,
         }, signal, readAssessment, hardPin);
         await checkReviewTree(prepared.head, prepared.tree);
-        return readAssessment(response.result.text);
+        return {
+          assessment: readAssessment(response.result.text),
+          reviewer: {
+            connectionId: response.route.connectionId,
+            provider: response.route.provider,
+            modelId: response.result.rawModelId ?? response.route.modelId,
+          },
+        };
       } catch (error) {
         if (!signal.aborted) await checkReviewTree(prepared.head, prepared.tree);
         throw new NodeExecutionError("review", error);
       }
     };
-    let assessment = prepared.assessmentId
-      ? await store.artifact(prepared.assessmentId) as CriticAssessment
-      : await askReviewer("critic", benchmark || (independent.length && !critic.hardPin) ? independent : critic.routes, critic.hardPin);
+    let review = prepared.assessmentId
+      ? { assessment: await store.artifact(prepared.assessmentId) as CriticAssessment, reviewer: prepared.assessmentReviewer }
+      : await askReviewer("critic", reviewRoutes, critic.hardPin);
     const evaluationOptions = { workerOk: true, verifierOk: verifier.ok, deferUiEvidence: benchmark };
-    let evaluation = await evaluateAssessment(contract.taskType, assessment, evaluationOptions);
+    let evaluation = await evaluateAssessment(contract.taskType, review.assessment, evaluationOptions);
     if (needsBoundaryAdjudication(evaluation)) {
       if (!prepared.assessmentId) {
-        prepared.assessmentId = await store.putArtifact(assessment);
+        prepared.assessmentId = await store.putArtifact(review.assessment);
+        prepared.assessmentReviewer = review.reviewer;
         await saveReviewCheckpoint(store, node, prepared);
       }
       const r = routesFor(plan.config, contract, "adjudicator");
-      assessment = await askReviewer("adjudicator", benchmark ? independent : r.routes, r.hardPin);
-      evaluation = await evaluateAssessment(contract.taskType, assessment, evaluationOptions);
+      review = await askReviewer("adjudicator", benchmark ? reviewRoutes : r.routes, r.hardPin);
+      evaluation = await evaluateAssessment(contract.taskType, review.assessment, evaluationOptions);
     }
+    const { assessment, reviewer } = review;
     const fingerprint = digest({
       commands: verifier.commands.map((c) => ({
         command: c.command,
@@ -310,7 +320,8 @@ export async function runRalphLoop(context: {
       assessment,
       evaluation,
       failureFingerprint: fingerprint,
-      independence: independent.length ? "different_provider" : "same_provider",
+      reviewer,
+      independence: reviewer ? reviewer.provider === execution.provider ? "same_provider" : "different_provider" : "unknown",
       diff,
     };
     const evidenceId = await store.putArtifact(evidence);
