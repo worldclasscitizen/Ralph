@@ -130,6 +130,55 @@ it("executes the real graph loop in isolated workspaces and delivers once", asyn
   expect(await git(root, ["rev-parse", "HEAD"])).toBe(head);
 }, 30000);
 
+it.each(["tracked", "missing", "ignored"])("consumes verified file handoffs and runs unrelated work (%s output)", async (kind) => {
+  const { root, config } = await fixture();
+  const output = kind === "missing" ? "missing.txt" : "left.txt";
+  if (kind === "ignored") {
+    await writeFile(join(root, ".gitignore"), "left.txt\n");
+    await git(root, ["add", ".gitignore"]);
+    await git(root, ["commit", "-m", "Ignore local intermediate"]);
+  }
+  config.verifierCommands = ["git diff --check"];
+  const contract = validateContract({
+    taskType: "backend_core", goal: "Build and consume an intermediate file",
+    include: ["left.txt", output, "right.txt", "ralph-smoke.txt"], acceptanceCriteria: ["Checks pass"],
+    verifierCommands: config.verifierCommands,
+  }, root);
+  const graph = singleGraph("proposed", {
+    taskType: contract.taskType, title: "중간 파일 생성", goal: "Produce a verified file",
+    readPaths: ["**"], writePaths: [...new Set(["left.txt", output])], acceptanceCriteria: ["File exists"],
+    requiredCapabilities: [], inputArtifacts: [], verifierIds: config.verifierCommands,
+    flow: { inputs: [], outputs: [output], resources: [] }, budget: { maxIterations: 1 },
+  });
+  const producer = graph.nodes[0]!;
+  producer.nodeId = "left";
+  graph.edges[0]!.from = "left";
+  graph.nodes.push(
+    { ...producer, nodeId: "consume", title: "중간 파일 사용", writePaths: ["ralph-smoke.txt"],
+      flow: { inputs: [{ from: "left", path: output }], outputs: ["ralph-smoke.txt"], resources: [] } },
+    { ...producer, nodeId: "right", title: "독립 결과 생성", writePaths: ["right.txt"],
+      flow: { inputs: [], outputs: ["right.txt"], resources: [] } },
+  );
+  graph.edges.push({ from: "consume", to: "integrate", kind: "artifact" }, { from: "right", to: "integrate", kind: "artifact" });
+  const plan = approvePlan(await planRun(root, contract.goal, {
+    contract, config, graph, budget: { ...DEFAULT_BUDGET, maxRepairs: 0 },
+  }));
+  const state = await startRun(plan);
+  expect(state.nodes.right?.result?.outputPaths).toEqual(["right.txt"]);
+  if (kind !== "tracked") {
+    expect(state.status).toBe("failed");
+    expect(state.nodes.consume?.startedAt).toBeUndefined();
+    expect(await git(root, ["rev-parse", "HEAD"])).toBe(plan.baseHead);
+    if (kind === "ignored")
+      expect(state.nodes.left?.result?.summary).toContain("검증된 작업 결과에 필요한 파일이 없습니다.");
+  } else {
+    expect(state.status, state.message).toBe("completed");
+    expect(state.nodes.left?.result?.outputPaths).toEqual(["left.txt"]);
+    const workspace = state.nodes.consume!.result!.workspace!;
+    expect(await readFile(join(workspace, "left.txt"), "utf8")).toMatch(/^initial/);
+  }
+}, 30_000);
+
 it.each([true, false])("requires a reproduced bug before implementation (expected symptom: %s)", async (matches) => {
   const { root, config, contract: base } = await fixture();
   const command = "node reproduce.mjs";
@@ -922,7 +971,7 @@ it.each(["repair", "dependency"] as const)(
     config.verifierCommands = commands;
     const contract = validateContract({
       taskType: "backend_core", goal: "Build two checked artifacts",
-      include: ["left.txt", "right.txt", "partial.txt"],
+      include: ["left.txt", "right.txt", "partial.txt", "ralph-smoke.txt"],
       acceptanceCriteria: ["Both outputs pass verification"],
       verifierCommands: commands,
       requiredArtifacts: ["left.txt", "right.txt", "partial.txt"],
@@ -935,11 +984,18 @@ it.each(["repair", "dependency"] as const)(
     });
     const left = graph.nodes[0]!;
     left.nodeId = "left";
+    left.flow = { inputs: [], outputs: ["left.txt"], resources: [] };
     graph.edges[0]!.from = "left";
     graph.nodes.splice(1, 0, {
       ...left, nodeId: "right", goal: "Provide right output", writePaths: ["right.txt"], verifierIds: [rightCheck],
+      flow: { inputs: [], outputs: ["right.txt"], resources: [] },
+    });
+    graph.nodes.push({
+      ...left, nodeId: "consume", goal: "Use the verified left output", writePaths: ["ralph-smoke.txt"], verifierIds: [leftCheck],
+      flow: { inputs: [{ from: "left", path: "left.txt" }], outputs: ["ralph-smoke.txt"], resources: [] },
     });
     graph.edges.push({ from: "right", to: "integrate", kind: "artifact" });
+    graph.edges.push({ from: "consume", to: "integrate", kind: "artifact" });
     const plan = approvePlan(await planRun(root, contract.goal, { contract, graph, config }));
     const original = ProviderGateway.prototype.invoke;
     const spy = vi.spyOn(ProviderGateway.prototype, "invoke").mockImplementation(
@@ -978,16 +1034,22 @@ it.each(["repair", "dependency"] as const)(
     expect(result.latestRecovery).toMatchObject({ nodeId: "left", action, reused: ["right"] });
     expect(result.nodes.right?.generation).toBe(0);
     expect(result.nodes.right?.iteration).toBe(1);
+    const store = await storeFor(root, plan.runId);
+    const repaired = await store.graph();
+    const producer = result.latestRecovery?.workerId ?? "left";
+    expect(repaired.nodes.find((node) => node.nodeId === "consume")?.flow?.inputs)
+      .toEqual([{ from: producer, path: "left.txt" }]);
+    expect(result.nodes.consume?.status).toBe("completed");
     expect((await readFile(join(root, "partial.txt"), "utf8")).replaceAll("\r\n", "\n"))
       .toBe("preserved\n");
     if (action === "dependency") {
-      const store = await storeFor(root, plan.runId);
-      expect((await store.graph()).edges).toContainEqual({ from: "right", to: "left", kind: "artifact" });
+      expect(repaired.edges).toContainEqual({ from: "right", to: "left", kind: "artifact" });
       expect(result.nodes.left?.generation).toBe(1);
     } else {
       expect((await readFile(join(root, "left.txt"), "utf8")).replaceAll("\r\n", "\n"))
         .toBe("fixed\n");
       expect(result.latestRecovery?.workerId).toMatch(/^recover-/);
+      expect(repaired.nodes.find((node) => node.nodeId === producer)?.title).toBe("작업 결과 복구");
     }
   },
 );

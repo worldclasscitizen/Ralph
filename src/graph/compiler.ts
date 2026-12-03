@@ -14,6 +14,7 @@ export interface GraphEnvelope {
   verifierIds: string[];
   budget: RunBudget;
   capabilities?: string[];
+  minWorkers?: number;
 }
 export function normalizePattern(path: string): string {
   const p = path.replaceAll("\\", "/").replace(/^\.\//, "");
@@ -69,6 +70,47 @@ export function overlap(a: string, b: string): boolean {
     matches(a, b) ||
     matches(b, a)
   );
+}
+export function writeConflict(left: NodeSpec, right: NodeSpec): boolean {
+  return left.writePaths.some((path) => right.writePaths.some((other) => {
+    if (!left.flow || !right.flow || path.includes("*") || other.includes("*"))
+      return overlap(path, other);
+    const a = normalizePattern(path).toLowerCase();
+    const b = normalizePattern(other).toLowerCase();
+    return a === b || a.startsWith(b + "/") || b.startsWith(a + "/");
+  }));
+}
+
+export function resourceConflict(left: NodeSpec, right: NodeSpec): boolean {
+  return (left.flow?.resources ?? []).some((resource) =>
+    right.flow?.resources.some((other) =>
+      resource.id === other.id && (resource.access === "write" || other.access === "write")));
+}
+
+function verifyFlow(graph: GraphRevision, node: NodeSpec, envelope: GraphEnvelope): void {
+  const { flow } = node;
+  if (!flow) return;
+  const invalid = (reason: string) => new RalphError(`${node.nodeId}: ${reason}`, "invalid_graph", 4);
+  const exactPath = (path: string) =>
+    normalizePattern(path) === path && path.split("/").every((part) => part && part !== ".") && !path.includes("*");
+  if (node.kind !== "worker") throw invalid("File flow and resources are declared on workers");
+  if (new Set(flow.outputs).size !== flow.outputs.length ||
+      new Set(flow.resources.map((resource) => resource.id)).size !== flow.resources.length ||
+      new Set(flow.inputs.map((input) => input.path)).size !== flow.inputs.length)
+    throw invalid("Duplicate output, input path, or shared resource");
+  for (const path of flow.outputs) {
+    if (!exactPath(path) || !covered(path, node.writePaths) || covered(path, envelope.exclude))
+      throw invalid(`Output is outside its write scope: ${path}`);
+  }
+  for (const { from, path } of flow.inputs) {
+    const producer = graph.nodes.find((entry) => entry.nodeId === from);
+    if (!exactPath(path) || !covered(path, node.readPaths) || from === node.nodeId ||
+        !producer?.flow?.outputs.includes(path))
+      throw invalid(`Input ${path} must name an in-scope file declared by producer ${from}`);
+    const edge = graph.edges.find((entry) => entry.from === from && entry.to === node.nodeId);
+    if (edge) edge.kind = "artifact";
+    else graph.edges.push({ from, to: node.nodeId, kind: "artifact" });
+  }
 }
 export function topological(graph: GraphRevision): string[] {
   const degree = new Map(graph.nodes.map((n) => [n.nodeId, 0]));
@@ -175,6 +217,8 @@ export function compileGraph(
     }
     if (n.kind === "read" && n.writePaths.length)
       throw new RalphError("Read nodes cannot write", "scope_violation", 4);
+    if (n.title !== undefined && !n.title.trim())
+      throw new RalphError("Node title cannot be blank", "invalid_graph", 4);
     if (n.inputArtifacts.length)
       throw new RalphError(
         "Initial graph artifact references must come from dependency edges",
@@ -196,7 +240,11 @@ export function compileGraph(
         10,
       );
   }
+  for (const node of graph.nodes) verifyFlow(graph, node, envelope);
+  topological(graph);
   const writers = graph.nodes.filter((n) => n.kind === "worker");
+  if (writers.length < (envelope.minWorkers ?? 0))
+    throw new RalphError(`The approved task requires at least ${envelope.minWorkers} workers`, "invalid_graph", 4);
   if (writers.length) {
     const integrators = graph.nodes.filter((n) => n.kind === "integrate"),
       validators = graph.nodes.filter((n) => n.kind === "validate");
@@ -221,14 +269,31 @@ export function compileGraph(
     for (let b = a + 1; b < writers.length; b++) {
       const x = writers[a]!,
         y = writers[b]!;
-      if (
-        x.writePaths.some((p) => y.writePaths.some((q) => overlap(p, q))) &&
-        !descendants(graph, x.nodeId).has(y.nodeId) &&
-        !descendants(graph, y.nodeId).has(x.nodeId)
-      )
+      if (!writeConflict(x, y)) continue;
+      if (x.flow && y.flow) {
+        if (!artifactAncestors(graph, x.nodeId).has(y.nodeId) &&
+            !artifactAncestors(graph, y.nodeId).has(x.nodeId))
+          throw new RalphError(
+            `${x.nodeId} and ${y.nodeId} write overlapping paths. Separate their ownership or pass the earlier change by artifact dependency.`,
+            "invalid_graph", 4,
+          );
+      } else if (!descendants(graph, x.nodeId).has(y.nodeId) &&
+                 !descendants(graph, y.nodeId).has(x.nodeId))
         graph.edges.push({ from: x.nodeId, to: y.nodeId, kind: "artifact" });
     }
   topological(graph);
+  for (const node of writers) {
+    for (const { from, path } of node.flow?.inputs ?? []) {
+      const beforeProducer = artifactAncestors(graph, from);
+      const inputs = artifactAncestors(graph, node.nodeId);
+      if (writers.some((writer) => writer.nodeId !== from && inputs.has(writer.nodeId) &&
+          !beforeProducer.has(writer.nodeId) && covered(path, writer.writePaths)))
+        throw new RalphError(
+          `${node.nodeId} must take ${path} from the latest upstream writer, not ${from}`,
+          "invalid_graph", 4,
+        );
+    }
+  }
   for (const n of writers)
     if (
       ![...descendants(graph, n.nodeId)].some(
@@ -246,6 +311,7 @@ export function singleGraph(
   runId: string,
   task: Omit<NodeSpec, "nodeId" | "kind" | "generation">,
 ): GraphRevision {
+  const { flow, ...step } = task;
   return {
     schemaVersion: 1,
     runId,
@@ -254,14 +320,16 @@ export function singleGraph(
     nodes: [
       { ...task, nodeId: "work", generation: 0, kind: "worker" },
       {
-        ...task,
+        ...step,
+        title: "작업 결과 통합",
         nodeId: "integrate",
         generation: 0,
         kind: "integrate",
         writePaths: [],
       },
       {
-        ...task,
+        ...step,
+        title: "최종 결과 검증",
         nodeId: "validate",
         generation: 0,
         kind: "validate",

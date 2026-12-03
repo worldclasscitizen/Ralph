@@ -51,12 +51,14 @@ if (research) {
     kind: "worker",
     generation: 0,
     taskType: contract.taskType,
+    title: "Write smoke artifact",
     goal: contract.goal,
     readPaths: ["**"],
     writePaths: contract.include,
     acceptanceCriteria: contract.acceptanceCriteria,
     requiredCapabilities: [],
     inputArtifacts: [],
+    flow: { inputs: [], outputs: ["ralph-smoke.txt"], resources: [] },
     verifierIds: contract.verifierCommands,
     budget: { maxIterations: 1 },
   };
@@ -67,8 +69,8 @@ if (research) {
     reason: "initial",
     nodes: [
       work,
-      { ...work, nodeId: "integrate", kind: "integrate", writePaths: [] },
-      { ...work, nodeId: "validate", kind: "validate", writePaths: [] },
+      { ...work, nodeId: "integrate", kind: "integrate", writePaths: [], flow: undefined },
+      { ...work, nodeId: "validate", kind: "validate", writePaths: [], flow: undefined },
     ],
     edges: [
       { from: "work", to: "integrate", kind: "artifact" },

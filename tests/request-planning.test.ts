@@ -298,12 +298,14 @@ it.each([
             return respond(
               singleGraph(call.runId, {
                 taskType: "backend_core",
+                title: "Update README",
                 goal: request,
                 readPaths: ["**"],
                 writePaths: ["README.md"],
                 acceptanceCriteria: contract.acceptanceCriteria,
                 requiredCapabilities: [],
                 inputArtifacts: [],
+                flow: { inputs: [], outputs: ["README.md"], resources: [] },
                 verifierIds: [verifier],
                 budget: { maxIterations: 1 },
               }),

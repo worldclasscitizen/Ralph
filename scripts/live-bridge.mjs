@@ -17,7 +17,14 @@ try {
       text = JSON.stringify(request.prompt.includes("\nRequest JSON Schema:\n") ? { intent: "change", contract } : contract);
     }
     else if (request.nodeId === "contract-critic") text = JSON.stringify({ status: "pass", issues: [], ...risk });
-    else if (request.nodeId === "graph-planner") text = JSON.stringify({ ...graphFor(task), runId: request.runId });
+    else if (request.nodeId === "graph-planner") {
+      const graph = graphFor(task);
+      for (const node of graph.nodes.filter((entry) => entry.kind === "worker")) {
+        node.title = node.nodeId === "left" ? "Implement sum" : "Normalize labels";
+        node.flow = { inputs: [], outputs: node.writePaths, resources: [] };
+      }
+      text = JSON.stringify({ ...graph, runId: request.runId });
+    }
     else if (request.role === "worker") {
       for (const file of request.writePaths ?? Object.keys(solutions)) if (solutions[file]) await writeFile(join(request.projectRoot, file), solutions[file]);
       text = "Implemented and verified the assigned modules.";

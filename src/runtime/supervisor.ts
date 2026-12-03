@@ -360,9 +360,23 @@ export async function startRun(
           signal,
           verificationLimits,
         });
-        return recovery?.patchBase
-          ? { ...outcome, inputHead: recovery.patchBase }
-          : outcome;
+        const result = recovery?.patchBase ? { ...outcome, inputHead: recovery.patchBase } : outcome;
+        const outputs = node.flow?.outputs ?? [];
+        if (result.outcome !== "completed" || !outputs.length) return result;
+        const entries = result.workspace && result.outputHead
+          ? await git(result.workspace, ["--literal-pathspecs", "ls-tree", "-rz", result.outputHead, "--", ...outputs])
+          : "";
+        const tracked = new Set(entries.split("\0")
+          .filter((entry) => /^100[0-7]{3} blob /.test(entry))
+          .map((entry) => entry.slice(entry.indexOf("\t") + 1)));
+        const missing = outputs.filter((path) => !tracked.has(path));
+        if (!missing.length) return { ...result, outputPaths: outputs };
+        const summary = "검증된 작업 결과에 필요한 파일이 없습니다. " + missing.join(", ");
+        const artifactId = await store.putArtifact({ missingOutputs: missing, head: result.outputHead });
+        await store.append({
+          type: "evidence.saved", payload: { nodeId: node.nodeId, artifactId, summary },
+        }, plan.graph.revision);
+        return { ...result, outcome: "failed", summary, evidenceIds: [...result.evidenceIds, artifactId] };
       }
       if (node.nodeId === BASELINE_NODE && plan.contract.playbook) {
         const workspace = await manager.prepare(node.nodeId, node.generation, []);

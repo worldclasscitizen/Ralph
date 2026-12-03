@@ -40,6 +40,7 @@ export const NodeSchema = Type.Object(
       ["worker", "read", "integrate", "validate"].map((x) => Type.Literal(x)),
     ),
     taskType: Type.Union(TASK_TYPES.map((x) => Type.Literal(x))),
+    title: Type.Optional(Type.String({ minLength: 1, maxLength: 24, pattern: "^[^\\r\\n\\u2028\\u2029]+$" })),
     goal: Type.String({ minLength: 1 }),
     direction: Type.Optional(Type.String({ minLength: 1, maxLength: 4000 })),
     readPaths: strings,
@@ -49,6 +50,14 @@ export const NodeSchema = Type.Object(
     }),
     requiredCapabilities: strings,
     inputArtifacts: strings,
+    flow: Type.Optional(Type.Object({
+      inputs: Type.Array(Type.Object({ from: id, path: Type.String({ minLength: 1 }) }, object)),
+      outputs: strings,
+      resources: Type.Array(Type.Object({
+        id: Type.String({ pattern: "^[a-z0-9][a-z0-9_./:-]{0,127}$" }),
+        access: Type.Union([Type.Literal("read"), Type.Literal("write")]),
+      }, object)),
+    }, object)),
     verifierIds: strings,
     budget: Type.Object(
       { maxIterations: Type.Integer({ minimum: 1, maximum: 6 }) },
@@ -112,6 +121,7 @@ export interface NodeResult {
   artifactIds: string[];
   evidenceIds: string[];
   outputHead?: string;
+  outputPaths?: string[];
   inputHead?: string;
   workspace?: string;
   summary: string;
@@ -320,6 +330,7 @@ const NodeResultSchema = Type.Object(
     artifactIds: strings,
     evidenceIds: strings,
     outputHead: Type.Optional(Type.String()),
+    outputPaths: Type.Optional(strings),
     inputHead: Type.Optional(Type.String()),
     workspace: Type.Optional(Type.String()),
     summary: Type.String(),

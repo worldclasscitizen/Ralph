@@ -82,9 +82,11 @@ function finalRepair(plan: ExecutionPlan, instruction: string): GraphRevision {
       ["worker", "read"].includes(node.kind) && node.nodeId !== "repair" && node.nodeId !== CONVENTION_NODE,
   );
   const worker = original.find((node) => node.kind === "worker")!;
+  const { flow, ...repairBase } = worker;
   const repair: NodeSpec = {
-    ...worker,
+    ...repairBase,
     nodeId: "repair",
+    title: "최종 통합 복구",
     direction: undefined,
     goal: instruction,
     readPaths: plan.envelope.readPaths,
@@ -566,13 +568,17 @@ export async function recoverFailedNode(
         const worker = {
           ...node,
           nodeId: id,
+          title: "작업 결과 복구",
           goal: `복구 · ${node.goal}`,
         };
         const proposal = {
           ...newRevision,
-          nodes: graph.nodes.map((entry) =>
-            entry.nodeId === node.nodeId ? worker : entry,
-          ),
+          nodes: graph.nodes.map((entry) => {
+            if (entry.nodeId === node.nodeId) return worker;
+            if (!entry.flow?.inputs.some((input) => input.from === node.nodeId)) return entry;
+            return { ...entry, flow: { ...entry.flow, inputs: entry.flow.inputs.map((input) =>
+              input.from === node.nodeId ? { ...input, from: id } : input) } };
+          }),
           edges: graph.edges.map((edge) => ({
             ...edge,
             from: edge.from === node.nodeId ? id : edge.from,

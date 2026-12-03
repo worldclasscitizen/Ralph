@@ -54,7 +54,7 @@ export function attachQualityNodes(graph: GraphRevision, contract: TaskContract,
   const nodes = [...graph.nodes];
   const edges = [...graph.edges];
   const read = (id: string, goal: string): NodeSpec => ({
-    ...validate, nodeId: id, kind: "read", goal, writePaths: [], verifierIds: [],
+    ...validate, nodeId: id, kind: "read", title: goal, goal, writePaths: [], verifierIds: [],
     budget: { maxIterations: 1 },
   });
   if (contract.playbook === "bugfix" || contract.playbook === "performance") {

@@ -16,6 +16,7 @@ export const TaskContractDraftSchema = Type.Object(
     taskType: Type.Union(TASK_TYPES.map((value) => Type.Literal(value))),
     playbook: Type.Optional(Type.Union(Object.keys(PLAYBOOKS).map((key) => Type.Literal(key)))),
     conventionReview: Type.Optional(Type.Literal(true)),
+    minWorkers: Type.Optional(Type.Integer({ minimum: 2, maximum: 32 })),
     playbookProof: Type.Optional(Type.Object({
       command: Type.String({ minLength: 1, maxLength: 2000 }),
       failureMarker: Type.Optional(Type.String({ minLength: 1, maxLength: 400 })),
@@ -122,6 +123,9 @@ export function validateContract(
   };
   if (typeof row.goal !== "string" || !row.goal.trim())
     throw new RalphError("작업 목표가 비어 있습니다.", "schema_error");
+  const minWorkers = row.minWorkers as number | undefined;
+  if (minWorkers !== undefined && (!Number.isInteger(minWorkers) || minWorkers < 2 || minWorkers > 32))
+    throw new RalphError("최소 작업 노드 수는 2부터 32까지 지정할 수 있습니다.", "schema_error", 4);
   const riskTier = RISK_TIERS.find((tier) => tier === row.riskTier);
   if (row.riskTier !== undefined && !riskTier)
     throw new RalphError(
@@ -132,6 +136,7 @@ export function validateContract(
     ? (row.executionProfile as ExecutionProfile)
     : "balanced";
   const contract: TaskContract = {
+    ...(minWorkers !== undefined ? { minWorkers } : {}),
     ...(isPlaybook(row.playbook) ? { playbook: row.playbook, playbookVersion: 1 as const } : {}),
     ...(row.conventionReview === true ? { conventionReview: true as const } : {}),
     id: typeof row.id === "string" && row.id ? row.id : randomUUID(),

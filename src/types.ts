@@ -26,6 +26,7 @@ export interface TaskContract {
   playbookVersion?: 1;
   playbookProof?: import("./playbooks.js").PlaybookProof;
   conventionReview?: true;
+  minWorkers?: number;
   id: string;
   taskType: TaskType;
   goal: string;

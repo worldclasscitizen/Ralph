@@ -1,4 +1,4 @@
-import { descendants } from "./compiler.js";
+import { descendants, resourceConflict, writeConflict } from "./compiler.js";
 import type {
   GraphRevision,
   GraphRunState,
@@ -26,7 +26,13 @@ export function readyNodes(
         ["pending", "queued"].includes(state.nodes[n.nodeId]?.status ?? "") &&
         graph.edges
           .filter((e) => e.to === n.nodeId)
-          .every((e) => state.nodes[e.from]?.status === "completed"),
+          .every((e) => state.nodes[e.from]?.status === "completed") &&
+        (n.flow?.inputs ?? []).every(({ from, path }) => {
+          const result = state.nodes[from]?.result;
+          return result?.outcome === "completed" &&
+            graph.nodes.some((producer) => producer.nodeId === from && producer.generation === result.generation) &&
+            result.outputPaths?.includes(path);
+        }),
     )
     .sort(
       (a, b) =>
@@ -48,7 +54,7 @@ export async function schedule(
     active: ReadonlySet<string>,
   ) => Promise<{ graph: GraphRevision; held?: ReadonlySet<string>; refresh?: boolean; background?: boolean }>,
 ): Promise<GraphRunState> {
-  const running = new Map<string, Promise<void>>();
+  const running = new Map<string, { node: NodeSpec; task: Promise<void> }>();
   let settled = 0;
   let wake: (() => void) | undefined;
   let failure: { error: unknown } | undefined;
@@ -107,7 +113,7 @@ export async function schedule(
         revision,
       );
     })();
-    running.set(node.nodeId, task);
+    running.set(node.nodeId, { node, task });
     const finish = () => {
       running.delete(node.nodeId);
       settled++;
@@ -139,7 +145,9 @@ export async function schedule(
       if (!signal.aborted) {
         for (const node of readyNodes(graph, state)) {
           if (running.size >= concurrency) break;
-          if (!running.has(node.nodeId) && !held?.has(node.nodeId))
+          if (!running.has(node.nodeId) && !held?.has(node.nodeId) &&
+              ![...running.values()].some(({ node: active }) =>
+                writeConflict(node, active) || resourceConflict(node, active)))
             launch(node);
         }
       }
@@ -156,7 +164,7 @@ export async function schedule(
       });
     }
   } finally {
-    await Promise.all(running.values());
+    await Promise.all([...running.values()].map(({ task }) => task));
   }
   const state = await store.state();
   if (!signal.aborted)

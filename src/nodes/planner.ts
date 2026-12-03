@@ -273,9 +273,11 @@ export async function planRun(
             ? contract.verifierCommands
             : config.verifierCommands,
       budget,
+      ...(mode !== "answer" && contract.minWorkers !== undefined ? { minWorkers: contract.minWorkers } : {}),
     };
     const task = {
       taskType: contract.taskType,
+      title: "요청 변경 구현",
       goal: contract.goal,
       readPaths: ["**"],
       writePaths: contract.include,
@@ -292,6 +294,7 @@ export async function planRun(
       const answerNode = {
         ...task,
         nodeId: "answer",
+        title: research ? "조사 결과 정리" : "질문 답변",
         generation: 0,
         kind: "read" as const,
         writePaths: [],
@@ -301,6 +304,7 @@ export async function planRun(
         ? research.map((goal, index) => ({
             ...answerNode,
             nodeId: `research-${index + 1}`,
+            title: `조사 항목 ${index + 1} 확인`,
             goal,
             acceptanceCriteria: ["Report checked findings and supporting sources."],
           }))
@@ -336,10 +340,21 @@ export async function planRun(
             },
             signal,
           );
-          graph = compileGraph(
+          const candidate = compileGraph(
             { ...parseJsonObject<GraphRevision>(answer.result.text), runId },
             envelope,
           );
+          if (candidate.nodes.some((node) => node.kind === "worker" && (!node.title || !node.flow)))
+            throw new RalphError("Every planned worker needs a short title and flow", "invalid_graph", 4);
+          graph = {
+            ...candidate,
+            nodes: candidate.nodes.map((node) => node.kind === "integrate"
+              ? { ...node, title: "작업 결과 통합" }
+              : node.kind === "validate"
+                ? { ...node, title: "최종 결과 검증" }
+                : node),
+          };
+          feedback = "";
           break;
         } catch (e) {
           if (
@@ -353,6 +368,8 @@ export async function planRun(
           graph = singleGraph(runId, task);
         }
       }
+      if (feedback && contract.minWorkers)
+        throw new PlanningQuestion(`요청하신 작업 분할을 안전하게 구성하지 못했습니다. ${redact(feedback)}`);
     }
     if (mode !== "answer" && !options.graph)
       graph = attachQualityNodes(graph, contract, !!conventions?.independent);

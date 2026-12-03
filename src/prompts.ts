@@ -48,6 +48,7 @@ ${JSON.stringify(PLAYBOOKS)}
 요청하지 않은 외부 서비스 변경, 배포, push를 범위에 넣지 마세요.
 계약의 목표 필드는 goal입니다. id, approvedHash, approvedAt은 생략하세요.
 Worker와 간선은 다음 그래프 계획 단계가 작성합니다. 이 계약에 workers, integration, finalValidation 또는 projectRoot 필드를 추가하지 마세요.
+사용자가 최소 작업 분할을 명시한 경우에만 minWorkers를 설정하세요. 개수를 제시하지 않고 여러 작업으로 나눠 달라고 명시했다면 2로 설정하세요.
 필수 배열 필드는 적용 사항이 없어도 빈 배열로 포함하세요.
 include는 수정할 수 있는 파일의 허용 목록입니다. 다른 파일 전체를 제외하려고 exclude에 * 또는 **를 넣으면 include까지 차단하므로 사용하지 마세요.
 ${RISK_ASSESSMENT}`;
@@ -109,6 +110,9 @@ JSON 객체만 출력하세요.`;
 
 export function graphPlannerPrompt(contract: TaskContract, runId: string, envelope: GraphEnvelope, feedback = ""): string {
   return `Propose a Ralph DAG to satisfy the contract. Every node is a proposed step for later approval. Give each node a concrete goal and describe how to check the result. Return only JSON matching the schema below.
+Give each worker a title in the request's language, preferably 8 to 14 characters and at most 24 in a single line. Name the object and action, for example "할 일 화면 구현" or "웹 동작 검증". Put instructions, checks and failure details in the relevant fields.
+Inspect relevant repository files when needed to identify independent changes with separate write ownership and useful local checks. Split those changes into separate workers with no unnecessary edges. Keep a small or tightly coupled change in one worker.
+Every worker must provide flow: { inputs, outputs, resources }. inputs lists {from, path} for exact files the worker needs from another worker, not base checkout files. outputs lists exact tracked files this worker must leave for downstream work. Do not include globs, deleted files, or optional byproducts. Shared resources outside the isolated worktree use {id, access}, with one canonical lowercase ID per resource and access "read" or "write". Use empty arrays when none apply. Ralph serializes active users of a shared resource when one writes. Add order edges only for an actual prerequisite.
 Use only necessary workers, one integrate node and one final validate node. Every worker must reach integration through artifact dependencies, then final validation.
 Runtime semantics (all are mandatory):
 - Initial revision is 1 with reason initial. Every node generation is 0; generation is a retry identity, not topological depth. Omit parentRevision.
@@ -117,7 +121,7 @@ Runtime semantics (all are mandatory):
 - verifierIds contain the EXACT approved command strings below, not invented aliases. Workers use relevant local checks, and final validation uses the entire approved verifier list.
 - requiredCapabilities must be a subset of the available capability IDs below. Use [] when that list is empty; do not invent skill labels.
 - writePaths contain only each worker's approved file scope. Integrate and validate nodes use []; the runtime merges and verifies their input artifacts without model writes.
-- readPaths and writePaths stay within the allowed paths. Preserve explicit independent-worker requirements from the contract; unrelated workers must not depend on each other.
+- readPaths and writePaths stay within the allowed paths. Honor minWorkers when supplied. If workers must touch the same file, pass the earlier change through an artifact dependency. Input paths must be covered by the consumer's readPaths and declared by the producer.
 - Do not create ralph-playbook-baseline or ralph-convention-review; the runtime supplies these if required.
 - Every node has explicit acceptanceCriteria and budget.maxIterations from 1 to 6. Read source files only if needed; do not modify files during planning.
 Run ID: ${runId}

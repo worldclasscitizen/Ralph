@@ -25,8 +25,9 @@ import { RalphError, redact } from "../util.js";
 import type { CriticAssessment, RouteEntry, TaskContract } from "../types.js";
 
 export function workerContract(parent: TaskContract, node: NodeSpec, root: string): TaskContract {
+  const { minWorkers, ...task } = parent;
   return {
-    ...parent,
+    ...task,
     projectRoot: root,
     taskType: node.taskType,
     goal: node.goal,
@@ -35,7 +36,10 @@ export function workerContract(parent: TaskContract, node: NodeSpec, root: strin
     acceptanceCriteria: node.acceptanceCriteria,
     verifierCommands: node.verifierIds,
     ...(node.direction ? { constraints: [...parent.constraints, directionConstraint(node)] } : {}),
-    requiredArtifacts: parent.requiredArtifacts.filter((p) => covered(p, node.writePaths)),
+    requiredArtifacts: [...new Set([
+      ...parent.requiredArtifacts.filter((p) => covered(p, node.writePaths)),
+      ...(node.flow?.outputs ?? []),
+    ])],
   };
 }
 
