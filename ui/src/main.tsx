@@ -372,9 +372,10 @@ function App({ language, setLanguage }: {
       : undefined;
   const specs: Row[] = currentGraph?.nodes ?? [];
   const explain = useExplanations(selected, selectedProject, easyKorean && language === "ko" && view === "runs", [
-    ...specs.map((spec) => ({ kind: "title" as const, text: spec.goal })),
+    ...specs.map((spec) => ({ kind: "title" as const, text: nodeTitle(spec) })),
     ...specs.flatMap((spec) => [
-      { kind: "description" as const, text: spec.direction },
+      { kind: "description" as const, text: spec.title ? spec.goal : spec.direction },
+      ...(spec.title && spec.direction ? [{ kind: "description" as const, text: spec.direction }] : []),
       ...(spec.acceptanceCriteria ?? []).map((text: string) => ({ kind: "criterion" as const, text })),
     ]),
     ...Object.values<Row>(currentRun?.nodes ?? {}).map((entry) => ({
@@ -821,7 +822,7 @@ function App({ language, setLanguage }: {
                         key={nodeRows[index].nodeId}
                         className="lamp"
                         data-tone={tone}
-                        title={`${explain("title", nodeRows[index].goal) || nodeTitle(nodeRows[index])} · ${statusLabel(nodeStatuses[index], language)}`}
+                        title={`${explain("title", nodeTitle(nodeRows[index])) || nodeTitle(nodeRows[index])} · ${statusLabel(nodeStatuses[index], language)}`}
                       />
                     ))}
                   </div>
@@ -935,7 +936,7 @@ function App({ language, setLanguage }: {
                 <span>
                   <strong>
                     {lastNode
-                      ? `${explain("title", lastNode.spec.goal) || nodeTitle(lastNode.spec)} · ${statusLabel(lastNode.info.status, language)}`
+                      ? `${explain("title", nodeTitle(lastNode.spec)) || nodeTitle(lastNode.spec)} · ${statusLabel(lastNode.info.status, language)}`
                       : state
                         ? statusLabel(state, language)
                         : t("아직 실행 기록이 없습니다", "No runs yet")}

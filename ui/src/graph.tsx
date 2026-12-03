@@ -48,6 +48,7 @@ function Card({ data }: NodeProps) {
       className="node"
       data-tone={tone}
       data-inspected={task.inspected}
+      data-short-title={Boolean(task.title)}
       role="button"
       tabIndex={0}
       aria-label={`Inspect ${task.nodeId}`}
@@ -384,7 +385,7 @@ export function RunGraph({
           ...task.data,
           ...run?.nodes?.[task.id],
           status: visibleNodeStatus(run?.nodes?.[task.id]?.status ?? task.data.status, run?.status),
-          easyTitle: explain("title", task.data.goal as string | undefined),
+          easyTitle: explain("title", nodeTitle(task.data)),
           inspected: inspected === task.id,
           onInspect,
         },

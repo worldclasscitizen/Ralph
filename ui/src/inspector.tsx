@@ -184,11 +184,9 @@ export function Inspector({
     ...recent.map((event) => ({ kind: "activity" as const, text: activityNote(event) })),
   ]);
   const title = nodeTitle(spec);
-  const description = spec.direction || criteria[0];
-  const easyTitle = explain("title", spec.goal) || title;
-  const easyDescription = (spec.direction
-    ? explain("description", spec.direction)
-    : explain("criterion", criteria[0])) || description;
+  const description = spec.title ? spec.goal : spec.direction || criteria[0];
+  const easyTitle = explain("title", title) || title;
+  const easyDescription = explain(spec.title || spec.direction ? "description" : "criterion", description) || description;
   const easyReport = (text?: string) =>
     explainDetail("report", text) || explain("report", text) || text;
   const criteriaDone = status === "completed" ? criteria.length : 0;
@@ -222,6 +220,9 @@ export function Inspector({
           <div className="eyebrow">{t("노드 상세", "Node details")}&nbsp; / &nbsp;{spec.nodeId}</div>
           <h2 title={title}>{easyTitle}</h2>
           {description && <p title={description}>{easyDescription}</p>}
+          {spec.title && spec.direction && <p title={spec.direction}>
+            {explain("description", spec.direction) || spec.direction}
+          </p>}
           <div className="inspector-state" data-tone={tone}>
             <StatusBadge status={status} />
             <strong>

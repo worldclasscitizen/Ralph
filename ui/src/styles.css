@@ -972,6 +972,25 @@ main {
   font-size: 9.2px;
   line-height: 13px;
 }
+.node[data-short-title="true"] .node-label {
+  grid-template-rows: auto 11px;
+  row-gap: 1px;
+  padding-top: 4px;
+}
+.node[data-short-title="true"] .node-label strong {
+  align-self: start;
+  display: -webkit-box;
+  min-height: 16px;
+  padding-bottom: 1px;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-height: 14px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.node[data-short-title="true"] .node-label small {
+  line-height: 11px;
+}
 .node-state {
   height: 20px;
   margin-top: auto;
@@ -1051,6 +1070,13 @@ main {
 .canvas[data-compact="true"] .node-label strong {
   display: block;
   font-size: 17px;
+  line-height: 22px;
+}
+.canvas[data-compact="true"] .node[data-short-title="true"] .node-label {
+  padding-top: 0;
+}
+.canvas[data-compact="true"] .node[data-short-title="true"] .node-label strong {
+  display: -webkit-box;
   line-height: 22px;
 }
 .canvas[data-compact="true"] .node-label .icon,
