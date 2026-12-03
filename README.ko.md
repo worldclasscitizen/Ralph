@@ -4,7 +4,7 @@
 
 Ralph는 Git 프로젝트를 읽고 요청을 검토 가능한 계획으로 바꿉니다. 서로 독립적인 작업은 동시에 실행할 수 있고, 앞 작업의 결과가 필요한 작업은 순서를 지킵니다. 변경을 반영하기 전에 결과를 검증하고, 대시보드에서 각 노드가 한 일과 사용 모델, 재시도 결과를 확인할 수 있습니다.
 
-[English](./README.md) · [빠른 시작](#빠른-시작) · [대시보드](#ralph-대시보드) · [0.4.1 변경 사항](./docs/releases/0.4.1.md#한국어)
+[English](./README.md) · [빠른 시작](#빠른-시작) · [대시보드](#ralph-대시보드) · [0.4.2 변경 사항](./docs/releases/0.4.2.md#한국어)
 
 ## 언제 유용한가요?
 
@@ -45,7 +45,7 @@ ralph dashboard --all --open
 Node.js 22 이상, 첫 커밋이 있고 미반영 변경이 없는 Git 저장소, 인증된 AI 연결 하나 이상이 필요합니다.
 
 ```bash
-npm install -g @worldclasscitizen/ralph@0.4.1
+npm install -g @worldclasscitizen/ralph@0.4.2
 ralph --version
 ```
 
@@ -86,7 +86,7 @@ ralph dashboard --open
 | API 키 | OpenAI, Anthropic, Google Gemini, DeepSeek, GLM, 호환 API |
 | 사용자 지정 실행 프로그램 | Ralph의 프로세스 규약을 구현한 로컬 프로그램 |
 
-Antigravity를 통한 Gemini 구독제 경로에서는 Gemini 모델을 사용합니다. Ralph 0.4.1의 서명 카탈로그 **v0.1**에는 GPT-6.2 Astra와 Gemini 4가 포함됩니다. 카탈로그는 Ralph의 메이저 번호와 별도의 갱신 번호를 사용합니다. 아래 명령으로 카탈로그와 프로젝트 모델 후보를 갱신할 수 있습니다.
+Antigravity를 통한 Gemini 구독제 경로에서는 Gemini 모델을 사용합니다. Ralph 0.4.2의 서명 카탈로그 **v0.1**에는 GPT-6.2 Astra와 Gemini 4가 포함됩니다. 카탈로그는 Ralph의 메이저 번호와 별도의 갱신 번호를 사용합니다. 아래 명령으로 카탈로그와 프로젝트 모델 후보를 갱신할 수 있습니다.
 
 ```bash
 ralph auth status
@@ -112,7 +112,7 @@ ralph config refresh
 
 </details>
 
-[공급자 설정과 카탈로그](./docs/providers/index.md) · [0.4.1 실제 그래프 실행 기록](./docs/project/evidence/live-functional.json)
+[공급자 설정과 카탈로그](./docs/providers/index.md) · [0.4.2 실제 그래프 실행 기록](./docs/project/evidence/live-functional.json)
 
 ## 명령과 AI 앱 연동
 
