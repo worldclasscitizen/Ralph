@@ -94,6 +94,15 @@ if (research) {
     riskTier: "T1",
     riskReason: "The checked change is confined to the fixture.",
   });
+} else if (request.nodeId === "ralph-convention-review") {
+  const index = process.argv.indexOf("--fixture-convention-source");
+  text = JSON.stringify({
+    findings: index < 0 ? [] : [{
+      path: "update.mjs",
+      rulePath: process.argv[index + 1],
+      detail: "Line 1 uses a default export where the cited source uses named exports.",
+    }],
+  });
 } else if (request.role === "critic" || request.role === "adjudicator") {
   const retryIndex = process.argv.indexOf("--fixture-playbook-retry");
   if (request.nodeId === "work" && request.role === "critic" && retryIndex >= 0) {
@@ -153,6 +162,7 @@ if (research) {
       }
     }
   } else if (request.nodeId === "repair") await writeFile("left.txt", "ok\n");
+  else if (request.writePaths?.includes("update.mjs")) await writeFile("update.mjs", "export default 'ok';\n");
   else await writeFile("ralph-smoke.txt", "ok\n");
   text = "ralph-smoke.txt를 작성했습니다.";
 }

@@ -21,6 +21,7 @@ import { ProviderGateway } from "../src/gateway/gateway.js";
 import { loadRubric } from "../src/evaluator.js";
 import { DEFAULT_BUDGET } from "../src/graph/schema.js";
 import { RalphError } from "../src/util.js";
+import { BASELINE_NODE, CONVENTION_NODE } from "../src/playbooks.js";
 import * as verifierModule from "../src/verifier.js";
 export async function fixture() {
   const root = await mkdtemp(join(tmpdir(), "ralph-graph-e2e-"));
@@ -127,6 +128,73 @@ it("executes the real graph loop in isolated workspaces and delivers once", asyn
   expect((await resumeGraphRun(root, plan.runId)).status).toBe("completed");
   expect(await git(root, ["rev-parse", "HEAD"])).toBe(head);
 }, 30000);
+
+it.each([true, false])("requires a reproduced bug before implementation (expected symptom: %s)", async (matches) => {
+  const { root, config, contract: base } = await fixture();
+  const command = "node reproduce.mjs";
+  await writeFile(join(root, "reproduce.mjs"), [
+    'import { existsSync } from "node:fs";',
+    'if (!existsSync("ralph-smoke.txt")) { console.log("missing smoke result"); process.exitCode = 1; }',
+  ].join("\n"));
+  await git(root, ["add", "reproduce.mjs"]);
+  await git(root, ["commit", "-m", "Add frozen reproduction"]);
+  config.verifierCommands = [command, "git diff --check"];
+  const contract = validateContract({
+    ...base, playbook: "bugfix", verifierCommands: config.verifierCommands,
+    playbookProof: { command, failureMarker: matches ? "missing smoke result" : "unrelated symptom" },
+  }, root);
+  const plan = await planRun(root, contract.goal, { contract, config, mode: "single" });
+  const state = await startRun(approvePlan(plan));
+  const store = await storeFor(root, plan.runId);
+  const events = await store.readAfter();
+  const baseline = events.find((event) => event.type === "evidence.saved" && event.payload.nodeId === BASELINE_NODE);
+  expect(baseline?.payload).toHaveProperty("artifactId");
+  const artifactId = (baseline!.payload as { artifactId: string }).artifactId;
+  expect(await store.artifact(artifactId)).toMatchObject({ command, exitCode: 1, stdout: expect.stringContaining("missing smoke result") });
+  if (matches) {
+    expect(state.status).toBe("completed");
+    const validate = plan.graph.nodes.find((node) => node.kind === "validate")!;
+    const id = state.nodes[validate.nodeId]!.result!.evidenceIds[0]!;
+    expect(await store.artifact(id)).toMatchObject({
+      verifier: { summary: expect.stringContaining("수정 전에는 재현됐고") },
+    });
+  } else {
+    expect(state.status).toBe("failed");
+    expect(events.some((event) => event.type === "invocation.started" && event.payload.role === "worker")).toBe(false);
+    expect(await git(root, ["rev-parse", "HEAD"])).toBe(plan.baseHead);
+  }
+}, 30_000);
+
+it.each([
+  { source: undefined, expected: "completed" },
+  { source: "example.mjs", expected: "completed" },
+  { source: "CONTRIBUTING.md", expected: "failed" },
+])("checks conventions against $source before delivering", async ({ source, expected }) => {
+  const { root, config, contract: base } = await fixture();
+  await writeFile(join(root, "example.mjs"), "export const example = 'ok';\n");
+  await writeFile(join(root, "CONTRIBUTING.md"), "New modules use named exports.\n");
+  await git(root, ["add", "example.mjs", "CONTRIBUTING.md"]);
+  await git(root, ["commit", "-m", "Add samples and repository rules"]);
+  config.verifierCommands = ["node --check update.mjs", "git diff --check"];
+  if (source) config.connections[0]!.command!.push("--fixture-convention-source", source);
+  const contract = validateContract({
+    ...base, include: ["update.mjs"], requiredArtifacts: ["update.mjs"],
+    conventionReview: true, verifierCommands: config.verifierCommands,
+    goal: "Add a module within the approved scope",
+  }, root);
+  const plan = await planRun(root, contract.goal, { contract, config, mode: "single" });
+  expect(plan.conventions?.independent).toBe(true);
+  const state = await startRun(approvePlan(plan));
+  expect(state.status).toBe(expected);
+  expect(state.nodes[CONVENTION_NODE]?.status).toBe(expected);
+  const evidenceId = state.nodes[CONVENTION_NODE]!.result!.evidenceIds[0]!;
+  expect(await (await storeFor(root, plan.runId)).artifact(evidenceId)).toMatchObject({
+    findings: source ? [{ path: "update.mjs", rulePath: source }] : [],
+    sources: ["CONTRIBUTING.md", "example.mjs"],
+  });
+  if (expected === "failed") expect(await git(root, ["rev-parse", "HEAD"])).toBe(plan.baseHead);
+  else expect(await readFile(join(root, "update.mjs"), "utf8")).toContain("export default");
+}, 30_000);
 
 it("projects local acceptance while preserving global requirements for final assessment and all safety constraints", async () => {
   const parent = validateContract({ taskType: "backend_core", goal: "Deliver two modules", include: ["left.mjs", "right.mjs"], exclude: ["*.test.mjs"], requirements: ["Use two workers", "Both modules pass full validation"], constraints: ["Never modify tests"], acceptanceCriteria: ["Both modules pass"], verifierCommands: ["left-check", "right-check"], requiredArtifacts: ["left.mjs", "right.mjs"] }, "/project");
