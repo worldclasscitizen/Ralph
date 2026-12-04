@@ -190,6 +190,35 @@ describe("provider gateway", () => {
       empty.gateway.invoke([route], request, new AbortController().signal),
     ).rejects.toThrow(/Empty/);
   });
+  it.each(["critic", "adjudicator"] as const)(
+    "passes only the caller's cancellation signal to a %s",
+    async (role) => {
+      const f = setup([]);
+      const controller = new AbortController();
+      const started = Promise.withResolvers<AbortSignal>();
+      const timer = vi.spyOn(AbortSignal, "timeout");
+      f.adapter.invoke = async (_request, signal) => {
+        started.resolve(signal);
+        return new Promise<AgentResult>((_resolve, reject) => {
+          signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+        });
+      };
+      const result = f.gateway.invoke([route], { ...request, role }, controller.signal);
+      const cancelled = expect(result).rejects.toThrow("Operator cancelled");
+      try {
+        expect(await started.promise).toBe(controller.signal);
+        expect(timer).not.toHaveBeenCalled();
+      } finally {
+        controller.abort(new Error("Operator cancelled"));
+        timer.mockRestore();
+        await cancelled;
+      }
+      expect(f.events.at(-1)).toMatchObject({
+        type: "invocation.finished",
+        payload: { error: "Cancelled after adapter returned control" },
+      });
+    },
+  );
   it("moves past long provider retry delays without a session deadline", async () => {
     const f = setup([
       {

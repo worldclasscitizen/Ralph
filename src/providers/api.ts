@@ -15,6 +15,7 @@ import {
   emptyResponseError,
 } from "./errors.js";
 import { runCommand } from "../util.js";
+import { providerCallTimeoutMs } from "./conformance.js";
 
 interface ChatMessage {
   role: string;
@@ -381,7 +382,7 @@ export class GenericProcessAdapter implements ProviderAdapter {
       cwd: request.projectRoot,
       input: `${JSON.stringify(request)}\n`,
       signal,
-      timeoutMs: 900_000,
+      timeoutMs: providerCallTimeoutMs(request.role),
     });
     const lines = result.stdout.split(/\r?\n/).filter(Boolean);
     let parsed: AgentResult | undefined;

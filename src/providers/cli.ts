@@ -13,6 +13,7 @@ import type {
 } from "../types.js";
 import { commandExists, runCommand } from "../util.js";
 import { classifyProviderError, emptyResponseError } from "./errors.js";
+import { providerCallTimeoutMs } from "./conformance.js";
 import { providerAllowsModel } from "./models.js";
 import { createInterface } from "node:readline";
 import { StringDecoder } from "node:string_decoder";
@@ -346,7 +347,8 @@ export class CodexBuiltinAdapter extends CliAdapter {
       }
     }
     const result = await runCommand("codex", args, {
-      cwd: request.projectRoot, env: cleanCodexEnv(), input: request.prompt, signal, timeoutMs: 900_000,
+      cwd: request.projectRoot, env: cleanCodexEnv(), input: request.prompt, signal,
+      timeoutMs: providerCallTimeoutMs(request.role),
       ...(request.onHistoryId && { onStdout: capture }),
     }).finally(async () => {
       if (historyId) await request.onHistoryId?.(historyId);
@@ -490,7 +492,7 @@ export class ClaudeBuiltinAdapter extends CliAdapter {
       env: cleanClaudeEnv(),
       input: request.prompt,
       signal,
-      timeoutMs: 900_000,
+      timeoutMs: providerCallTimeoutMs(request.role),
     });
     try {
       const data = JSON.parse(result.stdout) as Record<string, unknown>;
@@ -594,6 +596,7 @@ export class AntigravityBuiltinAdapter extends CliAdapter {
         },
       };
     const input = `${JSON.stringify({ event: "user", message: { content: request.prompt } })}\n`;
+    const timeoutMs = providerCallTimeoutMs(request.role);
     const args = [
       "--input-format",
       "stream-json",
@@ -607,7 +610,7 @@ export class AntigravityBuiltinAdapter extends CliAdapter {
       "--effort",
       request.model.reasoningEffort ?? "high",
       "--print-timeout",
-      "10m",
+      timeoutMs === undefined ? "0s" : "10m",
       ...(request.sessionId ? ["--conversation", request.sessionId] : []),
     ];
     const result = await runCommand("agy", args, {
@@ -615,7 +618,7 @@ export class AntigravityBuiltinAdapter extends CliAdapter {
       env: cleanGoogleBuiltinEnv(),
       input,
       signal,
-      timeoutMs: 900_000,
+      timeoutMs,
     });
     const rows = result.stdout
       .split(/\r?\n/)
@@ -723,7 +726,7 @@ export class GeminiCliBuiltinAdapter extends CliAdapter {
       cwd: request.projectRoot,
       env: cleanGoogleBuiltinEnv(),
       signal,
-      timeoutMs: 900_000,
+      timeoutMs: providerCallTimeoutMs(request.role),
     });
     try {
       const data = JSON.parse(result.stdout) as Record<string, unknown>;

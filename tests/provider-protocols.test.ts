@@ -9,6 +9,7 @@ import { BudgetCounter } from "../src/runtime/budget.js";
 import { DEFAULT_BUDGET } from "../src/graph/schema.js";
 import { routesFor } from "../src/gateway/routing.js";
 import { AntigravityBuiltinAdapter, codexWorkspaceConfig } from "../src/providers/cli.js";
+import * as util from "../src/util.js";
 import type {
   AgentRequest,
   ConnectionConfig,
@@ -105,6 +106,26 @@ it.each(["claude-sonnet-5-5-medium", "gpt-oss-120b-medium"])(
       new AbortController().signal,
     );
     expect(result.error).toMatchObject({ kind: "policy_denial", retryable: false });
+  },
+);
+it.each(["critic", "worker"] as const)(
+  "applies the %s time limit at the Gemini subscription process and CLI",
+  async (role) => {
+    const run = vi.spyOn(util, "runCommand").mockResolvedValue({ stdout: "", stderr: "", exitCode: 0 });
+    const signal = new AbortController().signal;
+    try {
+      await new AntigravityBuiltinAdapter().invoke(
+        { ...request, role, model: { ...request.model, modelId: "gemini-4-neon" } },
+        signal,
+      );
+      const [command, args, options] = run.mock.calls[0]!;
+      expect(command).toBe("agy");
+      expect(args[args.indexOf("--print-timeout") + 1]).toBe(role === "critic" ? "0s" : "10m");
+      expect(options?.timeoutMs).toBe(role === "critic" ? undefined : 900_000);
+      expect(options?.signal).toBe(signal);
+    } finally {
+      run.mockRestore();
+    }
   },
 );
 describe("API transport conformance with recorded protocol shapes", () => {

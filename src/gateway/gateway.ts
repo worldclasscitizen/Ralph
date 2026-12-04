@@ -1,4 +1,4 @@
-import { adaptProvider } from "../providers/conformance.js";
+import { adaptProvider, providerCallTimeoutMs } from "../providers/conformance.js";
 import { gitStatus } from "../git.js";
 import { classifyProviderError } from "../providers/errors.js";
 import { randomUUID } from "node:crypto";
@@ -17,8 +17,7 @@ import { ProviderCircuits } from "./circuits.js";
 import type { PlaybookUse } from "../playbooks.js";
 import type { ProviderAttempt } from "../storage/provider-history.js";
 
-const CALL_TIMEOUT_MS = 900_000;
-const REVIEW_TIMEOUT_MS = 120_000;
+const REVIEW_RETRY_DELAY_LIMIT_MS = 120_000;
 
 export class ProviderGateway {
   readonly adapters;
@@ -60,8 +59,8 @@ export class ProviderGateway {
       : request.prompt;
     let prompt = originalPrompt;
     const benchmarkFallback = this.config.benchmarkRouting === "todo" && !hardPin;
-    const callTimeout = ["critic", "adjudicator"].includes(request.role)
-      ? REVIEW_TIMEOUT_MS : CALL_TIMEOUT_MS;
+    const callTimeout = providerCallTimeoutMs(request.role);
+    const retryDelayLimit = callTimeout ?? REVIEW_RETRY_DELAY_LIMIT_MS;
     const maxAttempts = benchmarkFallback ? routes.length * 2 : 6;
     for (const route of hardPin ? routes.slice(0, 1) : routes) {
       const adapter = this.adapters.get(route.connectionId);
@@ -124,7 +123,7 @@ export class ProviderGateway {
             this.circuits.claim(key);
             this.circuits.claim(route.connectionId);
             let result: AgentResult;
-            const timeout = AbortSignal.timeout(callTimeout);
+            const timeout = callTimeout === undefined ? undefined : AbortSignal.timeout(callTimeout);
             try {
               const connection = this.config.connections.find(
                 (c) => c.id === route.connectionId,
@@ -156,10 +155,12 @@ export class ProviderGateway {
                     writePaths: request.writePaths ?? [],
                     excludePaths: request.excludePaths ?? [],
                   },
-                  deadlineAt: new Date(started + callTimeout).toISOString(),
+                  ...(callTimeout !== undefined && {
+                    deadlineAt: new Date(started + callTimeout).toISOString(),
+                  }),
                   ...(!history.transient && adapter.deleteHistory ? { onHistoryId: remember } : {}),
                 },
-                AbortSignal.any([signal, timeout]),
+                timeout ? AbortSignal.any([signal, timeout]) : signal,
               );
               let final: AgentResult | undefined;
               for await (const event of stream) {
@@ -173,7 +174,7 @@ export class ProviderGateway {
                 await this.saveHistory?.(history);
               }
               signal.throwIfAborted();
-              timeout.throwIfAborted();
+              timeout?.throwIfAborted();
               if (!final)
                 throw new Error("Adapter stream ended without a result");
               result = final;
@@ -198,7 +199,7 @@ export class ProviderGateway {
                 text: "",
                 exitCode: 1,
                 error: classifyProviderError({
-                  explicitKind: timeout.aborted ? "timeout" : undefined,
+                  explicitKind: timeout?.aborted ? "timeout" : undefined,
                   message: redact(
                     error instanceof Error ? error.message : String(error),
                   ),
@@ -275,7 +276,7 @@ export class ProviderGateway {
           if (request.compactPrompt) prompt = request.compactPrompt;
         }
         if (benchmarkFallback && !["schema_error", "empty_response"].includes(lastKind)) break;
-        if (lastKind === "timeout" || (retryAfter ?? 0) >= callTimeout) break;
+        if (lastKind === "timeout" || (retryAfter ?? 0) >= retryDelayLimit) break;
         if (n === 0) {
           const delay =
             result.error?.retryAfterMs ??
