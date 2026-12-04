@@ -958,7 +958,7 @@ it.each([{ ok: true, provider: "openai" }, { ok: false, provider: "deepseek" }] 
     expect(state.status, state.message).toBe(ok ? "completed" : "failed");
     expect(state.nodes[CONVENTION_NODE]?.status).toBe("completed");
     const integrated = state.nodes.integrate!.result!;
-    expect(browser).toHaveBeenCalledWith(expect.anything(), integrated.workspace, integrated.outputHead, expect.any(AbortSignal));
+    expect(browser).toHaveBeenCalledWith(expect.anything(), integrated.workspace, integrated.outputHead, expect.any(AbortSignal), undefined);
     const final = state.nodes.validate!.result!;
     const store = await storeFor(root, plan.runId);
     expect(await store.artifact(state.nodes.work!.result!.evidenceIds[0]!)).toMatchObject({

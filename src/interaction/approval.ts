@@ -5,6 +5,8 @@ import {
   digest,
   type GraphRevision,
   type RunBudget,
+  type TodoDesignPlan,
+  validateTodoDesignPlan,
 } from "../graph/schema.js";
 import { compileGraph, type GraphEnvelope } from "../graph/compiler.js";
 import { RalphError } from "../util.js";
@@ -32,6 +34,7 @@ export interface ExecutionPlan {
   preparedAnswer?: PreparedAnswer;
   research?: true;
   conventions?: import("../conventions.js").ConventionPlan;
+  designPlan?: TodoDesignPlan;
   originRunId?: string;
   approvedHash?: string;
   approvedAt?: string;
@@ -42,6 +45,8 @@ export function planHash(plan: ExecutionPlan): string {
 }
 
 function validatePlanIntent(plan: ExecutionPlan): void {
+  if (plan.config.todoBenchmarkVersion === 2 || plan.designPlan !== undefined)
+    validateTodoDesignPlan(plan.designPlan);
   if ((plan.mode === "answer" ? undefined : plan.contract.minWorkers) !== plan.envelope.minWorkers)
     throw new RalphError("Minimum worker count differs from the contract", "approval_required", 10);
   if (plan.research && (

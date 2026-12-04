@@ -11,6 +11,7 @@ import {
 } from "../src/benchmark.js";
 import type { BenchmarkResult } from "../src/benchmark.js";
 import { writeBenchmarkHistory } from "../src/benchmark-history.js";
+import { scoreTodoDesign, writeTodoDesignComparison } from "../src/benchmark-design.js";
 
 describe("quality benchmark", () => {
   it("ships 24 real task cases across all six task types", async () => {
@@ -69,7 +70,7 @@ it("retains one private versioned text record per benchmark after deleting its a
   try {
     const artifacts = join(root, "Downloads");
     await mkdir(artifacts);
-    const suite = await loadBenchmarkSuite(resolveSuitePath("todo"));
+    const suite = await loadBenchmarkSuite(resolveSuitePath("todo-v1"));
     const result: BenchmarkResult = {
       schemaVersion: 1,
       id: "bench-20261201065957-sample",
@@ -112,6 +113,58 @@ it("retains one private versioned text record per benchmark after deleting its a
     expect(record).not.toContain("private execution details");
   } finally {
     await rm(root, { recursive: true, force: true });
+  }
+});
+
+it("keeps the original Todo brief and selects the open design brief for v2", async () => {
+  const original = await loadBenchmarkSuite(resolveSuitePath("todo-v1"));
+  const current = await loadBenchmarkSuite(resolveSuitePath("todo"));
+  expect(current.name).toBe("ralph-todo-app-v2");
+  expect(resolveSuitePath("todo")).toBe(resolveSuitePath("todo-v2"));
+  expect(original.cases[0]?.request).toContain("인디고 포인트");
+  expect(current.cases[0]?.request).toContain("설계 단계에서 직접 결정");
+  expect(current.cases[0]?.request).not.toContain("인디고");
+  expect(current.cases[0]?.seedFiles["src/store.mjs"]).toBe(original.cases[0]?.seedFiles["src/store.mjs"]);
+  expect(current.cases[0]?.seedFiles["AGENTS.md"]).toContain("native select");
+  expect(current.cases[0]?.seedFiles["AGENTS.md"]).not.toContain("Filters are buttons");
+  expect(() => compareBenchmarkResults(
+    { suite: original.name } as BenchmarkResult, { suite: current.name } as BenchmarkResult,
+  )).toThrow("서로 다른 벤치마크 버전");
+});
+
+it("computes a separate design score and rejects missing visual evidence", () => {
+  const record = {
+    hierarchy: { level: 4, evidence: "Primary task is clear" },
+    legibility: { level: 3, evidence: "Long title wraps" },
+    consistency: { level: 3, evidence: "Repeated actions align" },
+    feedback: { level: 4, evidence: "Undo stays visible" },
+    responsive: { level: 2, evidence: "Mobile requires more scrolling" },
+  };
+  expect(scoreTodoDesign(JSON.stringify(record)).score).toBe(80);
+  expect(() => scoreTodoDesign(JSON.stringify({ ...record, feedback: undefined }))).toThrow(/화면 근거/);
+  expect(() => scoreTodoDesign(JSON.stringify({ ...record, legibility: { level: 5, evidence: "x" } }))).toThrow(/화면 근거/);
+});
+
+it("embeds matched screenshots in a comparison without revealing run or model identity", async () => {
+  const output = await mkdtemp(join(tmpdir(), "ralph-todo-visual-test-"));
+  try {
+    const folders = [join(output, "secret-run-1"), join(output, "secret-run-2")];
+    for (const folder of folders) {
+      await mkdir(folder);
+      for (const device of ["desktop", "mobile"])
+        for (const state of ["empty", "populated", "undo"])
+          await writeFile(join(folder, `todo-${device}-${state}.png`), Buffer.from([137, 80, 78, 71]));
+    }
+    const path = join(output, "compare.html");
+    const result = await writeTodoDesignComparison(path,
+      { id: "secret-run-1", design: { status: "rated", directory: folders[0]!, rubricVersion: "v", modelId: "secret-model" } },
+      { id: "secret-run-2", design: { status: "unavailable", directory: folders[1]!, rubricVersion: "v" } });
+    expect(Object.values(result.reveal).sort()).toEqual(["secret-run-1", "secret-run-2"]);
+    const html = await readFile(path, "utf8");
+    expect(html.match(/data:image\/png;base64,/g)).toHaveLength(12);
+    expect(html).not.toMatch(/secret-(model|run)/);
+  } finally {
+    await rm(output, { recursive: true, force: true });
   }
 });
 

@@ -373,6 +373,36 @@ it("records the first rejected proposal and compiles the corrected one", async (
       { attempt: 2, accepted: true }]);
 });
 
+it("records the Todo design decisions in the exact approved plan", async () => {
+  const contract = {
+    taskType: "frontend_visual" as const, goal: "Plan the task view", include: ["README.md"], exclude: [],
+    acceptanceCriteria: ["Task entry is easy to find"], verifierCommands: [verifier], requiredArtifacts: [],
+    requirements: [], attachments: [], constraints: [], projectRoot: root,
+    executionProfile: "balanced" as const, riskTier: "T1" as const,
+  };
+  const designPlan = {
+    concept: "작업 수첩", rationale: "추가와 검색이 첫 화면에 보입니다.", layout: "상단 입력과 목록",
+    typographyAndColor: "긴 제목이 읽히는 행간과 대비", mobile: "입력과 목록을 한 열로 배치",
+    interactionFeedback: "삭제 직후 복원 버튼 표시", accessibility: "명확한 키보드 초점",
+  };
+  const worker = {
+    nodeId: "work", taskType: contract.taskType, title: "작업 화면 구현", goal: contract.goal,
+    readPaths: ["**"], writePaths: ["README.md"], acceptanceCriteria: contract.acceptanceCriteria,
+    requiredCapabilities: [], verifierIds: [verifier], budget: { maxIterations: 1 },
+    flow: { inputs: [], outputs: ["README.md"], resources: [] },
+  };
+  const model = vi.spyOn(GenericProcessAdapter.prototype, "invoke")
+    .mockResolvedValueOnce(respond({ workers: [worker], orderDependencies: [] }))
+    .mockResolvedValueOnce(respond({ workers: [worker], orderDependencies: [], designPlan }));
+  const config = { ...await loadConfig(root), todoBenchmarkVersion: 2 as const };
+  const plan = await planRun(root, contract.goal, { contract, config });
+  expect(model.mock.calls[0]?.[0].prompt).toContain("In designPlan, choose a visual concept");
+  expect(plan.designPlan).toEqual(designPlan);
+  const approved = approvePlan(plan);
+  await expect(startRun({ ...approved, designPlan: { ...designPlan, concept: "changed" } }))
+    .rejects.toThrow(/approve/i);
+});
+
 it("asks a focused question and reuses the conversation and run ID when it is answered", async () => {
   const question = "문구의 예시가 필요하신가요, 문서에서 바로 수정할까요?";
   const host = { summary: "The conversation concerns the dashboard heading." };

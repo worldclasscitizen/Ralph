@@ -64,5 +64,9 @@ export async function writeBenchmarkHistory(
       ? ` (${pricedCalls}/${modelCalls}회 가격 반영)` : "";
     lines.push(`| ${tableCell(observation.caseId)} | ${observation.repetition} | ${outcome} | ${score} | ${duration(observation.durationMs)} | ${cost}${pricing} | ${modelCalls ?? "미집계"} |`);
   }
+  for (const { caseId, repetition, design } of result.observations) {
+    if (design) lines.push("", `- 디자인 ${tableCell(caseId)} ${repetition}회차: ${design.score === undefined
+      ? "미채점 (" + design.status + ")" : design.score + "/100 · " + design.modelId} · ${design.rubricVersion}`);
+  }
   await atomicWrite(join(directory, `${result.id}.md`), `${lines.join("\n")}\n`);
 }

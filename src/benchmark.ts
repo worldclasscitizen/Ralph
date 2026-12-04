@@ -3,8 +3,8 @@ import { planRun } from "./nodes/planner.js";
 import { approvePlan } from "./interaction/approval.js";
 import { startRun } from "./runtime/supervisor.js";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { dirname, isAbsolute, join, resolve } from "node:path";
+import { homedir, tmpdir } from "node:os";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { approveContract } from "./contracts.js";
 import { executeContract } from "./orchestrator.js";
@@ -17,11 +17,13 @@ import { registerProject } from "./registry.js";
 import { DEFAULT_BUDGET } from "./graph/schema.js";
 import { preflightTodoBrowser } from "./runtime/quality.js";
 import { writeBenchmarkHistory } from "./benchmark-history.js";
+import { reviewTodoDesign, type TodoDesignResult } from "./benchmark-design.js";
 
 const DEFAULT_SUITE = fileURLToPath(
   new URL("../assets/benchmarks/quality-suite.json", import.meta.url),
 );
 const TODO_SUITE = fileURLToPath(new URL("../assets/benchmarks/todo-suite.json", import.meta.url));
+const TODO_V2 = fileURLToPath(new URL("../assets/benchmarks/todo-v2.json", import.meta.url));
 const TODO_ORACLE = fileURLToPath(new URL("../assets/benchmarks/todo-oracle.mjs", import.meta.url));
 
 export interface BenchmarkCase {
@@ -36,6 +38,7 @@ export interface BenchmarkCase {
   hiddenVerifierCommands: string[];
   frozenInvariants?: string[];
   routing?: "todo";
+  todoVersion?: 2;
 }
 
 export interface BenchmarkSuite {
@@ -61,6 +64,7 @@ export interface BenchmarkObservation {
   modelCalls?: number;
   planning?: import("./graph/schema.js").GraphRunState["planning"];
   benchmarkChecks?: unknown;
+  design?: TodoDesignResult;
 }
 
 export interface BenchmarkResult {
@@ -70,6 +74,7 @@ export interface BenchmarkResult {
   startedAt: string;
   endedAt: string;
   repetitions: number;
+  outputDirectory?: string;
   observations: BenchmarkObservation[];
   humanCalibration?: Array<{
     caseId: string;
@@ -258,6 +263,21 @@ export function summarizeBenchmark(observations: BenchmarkObservation[]) {
 export async function loadBenchmarkSuite(
   path = DEFAULT_SUITE,
 ): Promise<BenchmarkSuite> {
+  if (path === TODO_V2) {
+    const base = await loadBenchmarkSuite(TODO_SUITE);
+    const { name, request, browserContract } = await readJson<{
+      name: string; request: string; browserContract: string[];
+    }>(path);
+    return { ...base, name, cases: base.cases.map((testCase) => ({
+      ...testCase, request, todoVersion: 2,
+      acceptanceCriteria: [...testCase.acceptanceCriteria, ...browserContract],
+      seedFiles: {
+        ...testCase.seedFiles,
+        "AGENTS.md": testCase.seedFiles["AGENTS.md"]!.replace(/^- Deliver semantic HTML\.[^\n]*$/m,
+          browserContract.map((line) => "- " + line).join("\n")),
+      },
+    })) };
+  }
   const suite = await readJson<BenchmarkSuite>(path);
   if (
     suite.schemaVersion !== 1 ||
@@ -280,8 +300,15 @@ export async function runBenchmark(
     throw new Error(`Benchmark case를 찾지 못했습니다: ${options.caseId}`);
   if (selected.some((item) => item.routing === "todo")) await preflightTodoBrowser();
   const repetitions = options.repetitions ?? 5;
-  const sourceConfig = await loadConfig(projectRoot);
-  if (options.keep) await mkdir(options.keep, { recursive: true });
+  const { todoBenchmarkVersion: _version, ...sourceConfig } = await loadConfig(projectRoot);
+  const hasDesign = selected.some((testCase) => testCase.todoVersion === 2);
+  let keep = options.keep;
+  if (keep) await mkdir(keep, { recursive: true });
+  else if (hasDesign) {
+    const downloads = join(homedir(), "Downloads");
+    await mkdir(downloads, { recursive: true });
+    keep = await mkdtemp(join(downloads, "Ralph Todo Benchmark-"));
+  }
   const result: BenchmarkResult = {
     schemaVersion: 1,
     id: makeId("bench"),
@@ -289,21 +316,23 @@ export async function runBenchmark(
     startedAt: now(),
     endedAt: "",
     repetitions,
+    ...(hasDesign && keep ? { outputDirectory: keep } : {}),
     observations: [],
     summary: summarizeBenchmark([]),
   };
   for (let repetition = 1; repetition <= repetitions; repetition += 1) {
     for (const testCase of selected) {
       const fixtureRoot = await mkdtemp(
-        join(options.keep ?? tmpdir(), `ralph-bench-${testCase.id}-`),
+        join(keep ?? tmpdir(), `ralph-bench-${testCase.id}-`),
       );
       const started = Date.now();
-      let retainFixture = Boolean(options.keep);
+      let retainFixture = Boolean(keep);
       try {
         await initializeFixture(fixtureRoot, testCase);
         const fixtureConfig = {
           ...sourceConfig,
           projectRoot: fixtureRoot,
+          ...(testCase.todoVersion === 2 ? { todoBenchmarkVersion: 2 as const } : {}),
           verifierCommands: testCase.verifierCommands,
           verification: {
             ...(sourceConfig.verification ?? { frozenInvariants: [] }),
@@ -312,7 +341,7 @@ export async function runBenchmark(
         };
         const config = testCase.routing === "todo" ? todoBenchmarkRouting(fixtureConfig) : fixtureConfig;
         await saveConfig(fixtureRoot, config);
-        if (options.keep) await registerProject(fixtureRoot);
+        if (keep) await registerProject(fixtureRoot);
         const contract: TaskContract = approveContract({
           id: `${result.id}-${testCase.id}-${repetition}`,
           taskType: testCase.taskType,
@@ -333,17 +362,12 @@ export async function runBenchmark(
           routePolicySnapshot: config.routePolicies,
           approvedCatalogVersion: sourceConfig.catalogVersion,
         });
-        const graphResult = await startRun(
-          approvePlan(
-            await planRun(fixtureRoot, contract.goal, {
-              contract,
-              mode: "graph",
-              ...(testCase.routing === "todo" ? {
-                budget: { ...DEFAULT_BUDGET, maxAttempts: 30 },
-              } : {}),
-            }),
-          ),
-        );
+        const plan = approvePlan(await planRun(fixtureRoot, contract.goal, {
+          contract,
+          mode: "graph",
+          ...(testCase.routing === "todo" ? { budget: { ...DEFAULT_BUDGET, maxAttempts: 30 } } : {}),
+        }));
+        const graphResult = await startRun(plan);
         const run = {
           id: graphResult.runId,
           status:
@@ -363,10 +387,11 @@ export async function runBenchmark(
         );
         if (testCase.routing === "todo" && !delivered) {
           retainFixture = true;
-          if (!options.keep) await registerProject(fixtureRoot);
+          if (!keep) await registerProject(fixtureRoot);
           benchmarkChecks = { status: "not_run", reason: "Ralph did not deliver a completed project" };
         } else if (testCase.routing === "todo") {
-          const oracle = await runCommand(process.execPath, [TODO_ORACLE, fixtureRoot], { cwd: fixtureRoot, timeoutMs: 60_000 });
+          const oracle = await runCommand(process.execPath, [TODO_ORACLE, fixtureRoot,
+            ...(testCase.todoVersion === 2 ? ["--v2"] : [])], { cwd: fixtureRoot, timeoutMs: 60_000 });
           try { benchmarkChecks = JSON.parse(oracle.stdout); }
           catch { benchmarkChecks = { error: (oracle.stderr || "Missing Todo score").slice(-2000) }; }
           hiddenVerifierPassed &&= oracle.exitCode === 0;
@@ -374,6 +399,10 @@ export async function runBenchmark(
         const usage = await usageTotals(fixtureRoot, run.id);
         const cost = testCase.routing === "todo"
           ? sessionCost(await new RunStore((await ensureState(fixtureRoot)).root, run.id).readAfter()) : undefined;
+        const durationMs = Date.now() - started;
+        const design = keep && plan.designPlan && testCase.todoVersion === 2
+          ? await reviewTodoDesign({ root: fixtureRoot, directory: join(keep, basename(fixtureRoot) + "-design"),
+            config, plan: plan.designPlan, delivered }) : undefined;
         result.observations.push({
           caseId: testCase.id,
           repetition,
@@ -384,7 +413,8 @@ export async function runBenchmark(
             ? (benchmarkChecks as { score: number }).score : run.score,
           iterations: run.iteration,
           ...(graphResult.planning ? { planning: graphResult.planning } : {}),
-          durationMs: Date.now() - started,
+          durationMs,
+          ...(design ? { design } : {}),
           ...usage,
           ...(retainFixture ? { sessionId: run.id, projectRoot: fixtureRoot } : {}),
           ...(cost ? { estimatedCostUsd: cost.usd ?? undefined, pricedCalls: cost.pricedCalls, modelCalls: cost.calls } : {}),
@@ -419,9 +449,12 @@ export function compareBenchmarkResults(
   baseline: BenchmarkResult,
   candidate: BenchmarkResult,
 ) {
+  if (baseline.suite !== candidate.suite)
+    throw new Error("서로 다른 벤치마크 버전은 별도로 비교해야 합니다.");
   return {
     baseline: baseline.id,
     candidate: candidate.id,
+    ...(baseline.suite === "ralph-todo-app-v2" ? { designScoreDelta: compareDesignScores(baseline, candidate) } : {}),
     qualifiedSuccessRateDelta:
       candidate.summary.qualifiedSuccessRate -
       baseline.summary.qualifiedSuccessRate,
@@ -450,6 +483,17 @@ export function compareBenchmarkResults(
           ? "accept_pareto_improvement"
           : "human_review_tradeoff",
   };
+}
+
+function compareDesignScores(baseline: BenchmarkResult, candidate: BenchmarkResult): number | null {
+  const scores = (result: BenchmarkResult) => result.observations.flatMap(({ design }) =>
+    design?.status === "rated" && design.score !== undefined ? [{ ...design, score: design.score }] : []);
+  const before = scores(baseline), after = scores(candidate);
+  if (!before.length || !after.length || before.length !== baseline.observations.length ||
+    after.length !== candidate.observations.length || ![...before, ...after].every((entry) =>
+      entry.modelId === before[0]?.modelId && entry.rubricVersion === before[0]?.rubricVersion)) return null;
+  const mean = (rows: ReturnType<typeof scores>) => rows.reduce((sum, row) => sum + row.score, 0) / rows.length;
+  return mean(after) - mean(before);
 }
 
 export async function setBenchmarkBaseline(
@@ -495,7 +539,8 @@ export async function recordHumanCalibration(
 
 export function resolveSuitePath(value?: string): string | undefined {
   if (!value) return undefined;
-  if (value === "todo") return TODO_SUITE;
+  if (value === "todo" || value === "todo-v2") return TODO_V2;
+  if (value === "todo-v1") return TODO_SUITE;
   if (!isAbsolute(value))
     throw new Error("--suite에는 절대 경로가 필요합니다.");
   return value;

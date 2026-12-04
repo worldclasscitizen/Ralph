@@ -99,6 +99,21 @@ export const GraphProposalSchema = Type.Object({
   orderDependencies: Type.Array(Type.Object({ from: id, to: id }, object)),
 }, object);
 export type GraphProposal = Static<typeof GraphProposalSchema>;
+const designText = Type.String({ minLength: 1, maxLength: 500, pattern: "\\S" });
+export const TodoDesignPlanSchema = Type.Object({
+  concept: designText,
+  rationale: designText,
+  layout: designText,
+  typographyAndColor: designText,
+  mobile: designText,
+  interactionFeedback: designText,
+  accessibility: designText,
+}, object);
+export type TodoDesignPlan = Static<typeof TodoDesignPlanSchema>;
+export const TodoDesignProposalSchema = Type.Object({
+  ...GraphProposalSchema.properties,
+  designPlan: TodoDesignPlanSchema,
+}, object);
 export type NodeStatus =
   | "pending"
   | "queued"
@@ -291,6 +306,8 @@ export type EventEnvelope = RunEvent & {
 const ajv = new Ajv.default({ allErrors: true, strict: false });
 const graphValidator = ajv.compile(GraphSchema);
 const proposalValidator = ajv.compile(GraphProposalSchema);
+const designProposalValidator = ajv.compile(TodoDesignProposalSchema);
+const designPlanValidator = ajv.compile(TodoDesignPlanSchema);
 const budgetValidator = ajv.compile(RunBudgetSchema);
 export function validateGraph(value: unknown): GraphRevision {
   if (!graphValidator(value))
@@ -305,6 +322,16 @@ export function validateGraphProposal(value: unknown): GraphProposal {
   if (!proposalValidator(value))
     throw new RalphError(ajv.errorsText(proposalValidator.errors), "invalid_graph", 4);
   return value as GraphProposal;
+}
+export function validateTodoDesignProposal(value: unknown): GraphProposal & { designPlan: TodoDesignPlan } {
+  if (!designProposalValidator(value))
+    throw new RalphError(ajv.errorsText(designProposalValidator.errors), "invalid_graph", 4);
+  return value as GraphProposal & { designPlan: TodoDesignPlan };
+}
+export function validateTodoDesignPlan(value: unknown): TodoDesignPlan {
+  if (!designPlanValidator(value))
+    throw new RalphError(ajv.errorsText(designPlanValidator.errors), "invalid_graph", 4);
+  return value as TodoDesignPlan;
 }
 export function validateBudget(value: unknown): RunBudget {
   if (!budgetValidator(value))

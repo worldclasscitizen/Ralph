@@ -321,6 +321,9 @@ export class CodexBuiltinAdapter extends CliAdapter {
       "--output-last-message",
       output,
       ...(schemaPath ? ["--output-schema", schemaPath] : []),
+      ...(request.imagePaths?.length ? [
+        "--skip-git-repo-check", "--disable", "shell_tool", "-c", 'web_search="disabled"',
+      ] : []),
     ];
     const args = request.sessionId
       ? ["exec", "resume", ...common, request.sessionId, "-"]
@@ -332,6 +335,7 @@ export class CodexBuiltinAdapter extends CliAdapter {
           "--cd",
           request.projectRoot,
           ...(persistent ? [] : ["--ephemeral"]),
+          ...(request.imagePaths?.length ? ["--image", ...request.imagePaths, "--"] : []),
           "-",
         ];
     const decoder = new StringDecoder();

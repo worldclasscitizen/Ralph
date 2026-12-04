@@ -78,6 +78,7 @@ export interface AgentRequest {
   responseFormat?: "json";
   outputSchema?: object;
   evidenceOnly?: boolean;
+  imagePaths?: string[];
   benchmarkProfile?: "todo";
   compactPrompt?: string;
   generation?: number;
@@ -334,6 +335,7 @@ export interface EvidencePacket {
 
 export interface ProjectConfig {
   benchmarkRouting?: "todo";
+  todoBenchmarkVersion?: 2;
   operationalMeasurements?: import("./gateway/measurements.js").OperationalMeasurement[];
   schemaVersion: 1;
   projectRoot: string;

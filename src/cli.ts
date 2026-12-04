@@ -22,6 +22,7 @@ import {
   runBenchmark,
   setBenchmarkBaseline,
 } from "./benchmark.js";
+import { writeTodoDesignComparison } from "./benchmark-design.js";
 import { capacityForProject } from "./capacity.js";
 import { providerAllowsModel } from "./providers/models.js";
 import {
@@ -1154,7 +1155,8 @@ async function commandBenchmark(args: string[]): Promise<void> {
     const suitePath = resolveSuitePath(suite);
     const keep = takeOption(args, "--keep");
     const caseId = takeOption(args, "--case");
-    const repetitions = Number(takeOption(args, "--repetitions") ?? (suite === "todo" ? 1 : 5));
+    const repetitions = Number(takeOption(args, "--repetitions") ??
+      (suite && ["todo", "todo-v1", "todo-v2"].includes(suite) ? 1 : 5));
     if (!Number.isInteger(repetitions) || repetitions < 1 || repetitions > 20)
       throw new RalphError(
         "--repetitions는 1~20 정수여야 합니다.",
@@ -1173,6 +1175,8 @@ async function commandBenchmark(args: string[]): Promise<void> {
     return;
   }
   if (sub === "compare") {
+    const visual = takeOption(args, "--visual");
+    const repetition = Number(takeOption(args, "--repetition") ?? 1);
     const baseline = args[0];
     const candidate = args[1];
     if (!baseline || !candidate)
@@ -1181,13 +1185,19 @@ async function commandBenchmark(args: string[]): Promise<void> {
         "invalid_argument",
         2,
       );
-    print(
-      compareBenchmarkResults(
-        await loadBenchmarkResult(root, baseline),
-        await loadBenchmarkResult(root, candidate),
-      ),
-      true,
-    );
+    const [before, after] = await Promise.all([
+      loadBenchmarkResult(root, baseline), loadBenchmarkResult(root, candidate),
+    ]);
+    const comparison = compareBenchmarkResults(before, after);
+    if (visual) {
+      const observations = [before, after].map((result) =>
+        result.observations.find((item) => item.caseId === "todo-app" && item.repetition === repetition)?.design);
+      const [a, b] = observations;
+      if (!a || !b || [a, b].some((entry) => ["capture_failed", "not_delivered"].includes(entry.status)))
+        throw new RalphError("두 Todo v2 실행에 해당 회차의 화면 캡처가 필요합니다.", "invalid_argument", 2);
+      print({ ...comparison, visual: await writeTodoDesignComparison(resolve(visual),
+        { id: before.id, design: a }, { id: after.id, design: b }) }, true);
+    } else print(comparison, true);
     return;
   }
   if (sub === "report") {

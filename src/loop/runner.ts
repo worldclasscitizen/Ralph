@@ -98,6 +98,8 @@ export async function runRalphLoop(context: {
     { baseHead: context.inputBase },
   );
   const contract = workerContract(plan.contract, node, input.root);
+  if (plan.designPlan && (node.taskType === "frontend_visual" || node.nodeId === "repair"))
+    contract.constraints = [...contract.constraints, "승인된 UI 설계 결정: " + JSON.stringify(plan.designPlan)];
   const editable = context.repairPaths
     ? { ...node, writePaths: context.repairPaths }
     : node;

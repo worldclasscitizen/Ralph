@@ -570,7 +570,7 @@ export async function startRun(
         const playbookProof = await comparePlaybookProof(store, plan.contract, result);
         if (playbookProof) result.summary += "\n" + playbookProof;
         if (result.ok && plan.config.benchmarkRouting === "todo") {
-          const browser = await verifyTodoBrowser(store, workspace, parent.outputHead!, signal);
+          const browser = await verifyTodoBrowser(store, workspace, parent.outputHead!, signal, plan.config.todoBenchmarkVersion);
           result.ok = browser.ok;
           result.summary += "\n" + browser.summary;
         }

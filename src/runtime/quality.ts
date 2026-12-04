@@ -20,9 +20,9 @@ export async function preflightTodoBrowser() {
   );
 }
 
-export async function verifyTodoBrowser(store: RunStore, root: string, head: string, signal: AbortSignal) {
+export async function verifyTodoBrowser(store: RunStore, root: string, head: string, signal: AbortSignal, version?: 2) {
   const output = await mkdtemp(join(store.directory, "browser-evidence-"));
-  const result = await runCommand(process.execPath, [TODO_BROWSER, root, output], { cwd: root, signal, timeoutMs: 45_000 });
+  const result = await runCommand(process.execPath, [TODO_BROWSER, root, output, ...(version === 2 ? ["--v2"] : [])], { cwd: root, signal, timeoutMs: 45_000 });
   const report = result.stdout.trim() || result.stderr.trim();
   return {
     ok: result.exitCode === 0,

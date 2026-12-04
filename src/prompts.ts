@@ -7,7 +7,7 @@ import type {
 } from "./types.js";
 import { loadRubric } from "./evaluator.js";
 import { AssessedTaskContractDraftSchema } from "./contracts.js";
-import { GraphProposalSchema } from "./graph/schema.js";
+import { GraphProposalSchema, TodoDesignProposalSchema } from "./graph/schema.js";
 import type { GraphEnvelope } from "./graph/compiler.js";
 import { ContractReviewSchema, RequestDraftSchema } from "./interaction/request-planning.js";
 import type { ContextSnapshot } from "./context/snapshot.js";
@@ -108,7 +108,7 @@ ${JSON.stringify(ContractReviewSchema)}
 JSON 객체만 출력하세요.`;
 }
 
-export function graphPlannerPrompt(contract: TaskContract, runId: string, envelope: GraphEnvelope, feedback = ""): string {
+export function graphPlannerPrompt(contract: TaskContract, runId: string, envelope: GraphEnvelope, feedback = "", design = false): string {
   return `Propose worker tasks for a Ralph graph that satisfies the contract. Give each worker a concrete goal and how to check the result. Return the workers and orderDependencies in the provided JSON format.
 Give each worker a title in the request's language, preferably 8 to 14 characters and at most 24 in a single line. Name the object and action, for example "할 일 화면 구현" or "웹 동작 검증". Put instructions, checks and failure details in the relevant fields.
 Inspect relevant repository files when needed to identify independent changes with separate write ownership and useful local checks. Split those changes into separate workers with no unnecessary edges. Keep a small or tightly coupled change in one worker.
@@ -120,13 +120,14 @@ Ralph creates the integration and final validation steps, file handoff edges, an
 - readPaths and writePaths stay within the allowed paths. Honor minWorkers when supplied. If workers must touch the same file, pass the earlier change through an artifact dependency. Input paths must be covered by the consumer's readPaths and declared by the producer.
 - Worker IDs must be unique and must not use integrate, validate, repair, ralph-playbook-baseline, or ralph-convention-review.
 - Every node has explicit acceptanceCriteria and budget.maxIterations from 1 to 6. Read source files only if needed; do not modify files during planning.
+${design ? "Plan the user experience before delegating implementation. In designPlan, choose a visual concept and explain how it supports fast task entry and scanning. Specify layout and hierarchy, typography and color, small-screen behavior, empty/error/completed/undo feedback, keyboard focus, and reduced-motion behavior. Choose these details yourself, including whether motion helps. Record concise decisions in Korean. Use taskType frontend_visual for the UI worker and give it concrete user outcomes and freedom to realize the chosen design." : ""}
 Run ID: ${runId}
 Allowed read paths: ${JSON.stringify(envelope.readPaths)}
 Allowed write paths: ${JSON.stringify(envelope.writePaths)}
 Excluded paths: ${JSON.stringify(envelope.exclude)}
 Approved verifier command strings: ${JSON.stringify(envelope.verifierIds)}
 Available capability IDs: ${JSON.stringify(envelope.capabilities ?? [])}
-Graph JSON Schema: ${JSON.stringify(GraphProposalSchema)}
+Graph JSON Schema: ${JSON.stringify(design ? TodoDesignProposalSchema : GraphProposalSchema)}
 Contract: ${JSON.stringify(contract)}
 Previous compilation errors: ${feedback || "none"}`;
 }

@@ -10,7 +10,10 @@ import { loadConfig, statePaths } from "../state.js";
 import { ProviderGateway } from "../gateway/gateway.js";
 import { routesFor } from "../gateway/routing.js";
 import { BudgetCounter } from "../runtime/budget.js";
-import { DEFAULT_BUDGET, GraphProposalSchema, type GraphRevision } from "../graph/schema.js";
+import {
+  DEFAULT_BUDGET, GraphProposalSchema, TodoDesignProposalSchema, validateTodoDesignProposal,
+  type GraphRevision, type TodoDesignPlan,
+} from "../graph/schema.js";
 import {
   singleGraph,
   compileGraph,
@@ -291,6 +294,7 @@ export async function planRun(
     let graph = options.graph
       ? { ...options.graph, runId }
       : singleGraph(runId, task);
+    let designPlan: TodoDesignPlan | undefined;
     if (mode === "answer") {
       const answerNode = {
         ...task,
@@ -327,6 +331,7 @@ export async function planRun(
       };
     } else if (!options.graph && mode !== "single") {
       let feedback = "";
+      const design = config.todoBenchmarkVersion === 2;
       for (let i = 0; i < 3; i++) {
         try {
           const r = routesFor(config, contract, "contractPlanner");
@@ -337,12 +342,19 @@ export async function planRun(
               nodeId: "graph-planner",
               role: "contractPlanner",
               projectRoot,
-              outputSchema: GraphProposalSchema,
-              prompt: graphPlannerPrompt(contract, runId, envelope, feedback),
+              outputSchema: design ? TodoDesignProposalSchema : GraphProposalSchema,
+              prompt: graphPlannerPrompt(contract, runId, envelope, feedback, design),
             },
             signal,
           );
-          graph = compileGraphProposal(parseJsonObject(answer.result.text), runId, task, envelope);
+          const proposal = parseJsonObject(answer.result.text);
+          if (design) {
+            const { designPlan: proposedDesign, ...workers } = validateTodoDesignProposal(proposal);
+            graph = compileGraphProposal(workers, runId, task, envelope);
+            if (!workers.workers.some((node) => node.taskType === "frontend_visual"))
+              throw new RalphError("The design plan needs a frontend_visual worker", "invalid_graph", 4);
+            designPlan = proposedDesign;
+          } else graph = compileGraphProposal(proposal, runId, task, envelope);
           await store.append({ type: "planning.checked", payload: { attempt: i + 1, accepted: true } }, 1);
           feedback = "";
           break;
@@ -361,6 +373,8 @@ export async function planRun(
       }
       if (feedback && contract.minWorkers)
         throw new PlanningQuestion(`요청하신 작업 분할을 안전하게 구성하지 못했습니다. ${redact(feedback)}`);
+      if (design && !designPlan)
+        throw new RalphError(`Todo UI 설계에 실패했습니다. ${feedback}`, "invalid_graph", 4);
     }
     if (mode !== "answer" && !options.graph)
       graph = attachQualityNodes(graph, contract, !!conventions?.independent);
@@ -382,6 +396,7 @@ export async function planRun(
       ...(preparedAnswer ? { preparedAnswer } : {}),
       ...(research ? { research: true as const } : {}),
       ...(conventions ? { conventions } : {}),
+      ...(designPlan ? { designPlan } : {}),
       runId,
       mode:
         mode === "answer"
