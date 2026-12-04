@@ -22,7 +22,7 @@ export interface InvocationRequest {
   role: AgentRole;
   workspaceRoot: string;
   model: ModelDescriptor;
-  context: { prompt: string; sessionId?: string; responseFormat?: "json"; benchmarkProfile?: "todo" };
+  context: { prompt: string; sessionId?: string; responseFormat?: "json"; benchmarkProfile?: "todo"; evidenceOnly?: boolean };
   permissions: {
     readPaths: string[];
     writePaths: string[];
@@ -76,6 +76,8 @@ export function adaptProvider(
           projectRoot: request.workspaceRoot,
           prompt: request.context.prompt,
           responseFormat: request.context.responseFormat,
+          outputSchema: request.outputSchema,
+          evidenceOnly: request.context.evidenceOnly,
           benchmarkProfile: request.context.benchmarkProfile,
           sessionId: request.context.sessionId,
           onHistoryId: request.onHistoryId,

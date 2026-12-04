@@ -18,6 +18,8 @@ import type { PlaybookUse } from "../playbooks.js";
 import type { ProviderAttempt } from "../storage/provider-history.js";
 
 const REVIEW_RETRY_DELAY_LIMIT_MS = 120_000;
+const REVIEW_DISABLED = Number.MAX_SAFE_INTEGER;
+const reviewKey = (route: RouteEntry) => `review:${route.connectionId}/${route.modelId}`;
 
 export class ProviderGateway {
   readonly adapters;
@@ -34,7 +36,8 @@ export class ProviderGateway {
     this.limits = new ConnectionLimits(budget.limits.connectionConcurrency);
   }
   async waitForReviewRoute(routes: readonly RouteEntry[], signal: AbortSignal) {
-    const configured = routes.filter((route) => this.adapters.has(route.connectionId));
+    const configured = routes.filter((route) =>
+      this.adapters.has(route.connectionId) && this.circuits.retryAt(reviewKey(route)) !== REVIEW_DISABLED);
     const retryAt = Math.min(...configured.map((route) => Math.max(
       this.circuits.retryAt(route.connectionId),
       this.circuits.retryAt(`${route.connectionId}/${route.modelId}`),
@@ -54,9 +57,12 @@ export class ProviderGateway {
     let attempts = 0;
     let last = "No approved model available";
     let lastKind = "";
-    const originalPrompt = this.config.benchmarkRouting === "todo"
+    const basePrompt = this.config.benchmarkRouting === "todo"
       ? request.prompt + "\nThe Todo benchmark's independent browser checks run after delivery. Keep this invocation non-interactive. Do not launch Browser Use, Computer Use, or a persistent preview server. Use the approved local commands and files."
       : request.prompt;
+    const originalPrompt = request.evidenceOnly
+      ? basePrompt + "\nUse only the supplied diff, scope and recorded verifier results. Do not invoke tools or run shell commands. Ralph runs approved checks. If evidence is limited, respond using the required format and report the limitation."
+      : basePrompt;
     let prompt = originalPrompt;
     const benchmarkFallback = this.config.benchmarkRouting === "todo" && !hardPin;
     const callTimeout = providerCallTimeoutMs(request.role);
@@ -66,6 +72,11 @@ export class ProviderGateway {
       const adapter = this.adapters.get(route.connectionId);
       if (!adapter) continue;
       const key = `${route.connectionId}/${route.modelId}`;
+      const reviewer = reviewKey(route);
+      if (request.evidenceOnly && this.circuits.retryAt(reviewer) === REVIEW_DISABLED) {
+        last = `Review output repeatedly invalid for ${route.connectionId}/${route.modelId}`;
+        continue;
+      }
       if (
         !this.circuits.available(key) ||
         !this.circuits.available(route.connectionId)
@@ -84,6 +95,7 @@ export class ProviderGateway {
       }
       if (benchmarkFallback) prompt = originalPrompt;
       let retryAfter: number | undefined;
+      let invalidReviews = 0;
       for (let n = 0; n < 2 && attempts < maxAttempts; n++) {
         signal.throwIfAborted();
         const result = await this.limits.use(
@@ -147,9 +159,11 @@ export class ProviderGateway {
                   model: { ...route, mode: adapter.mode },
                   context: {
                     prompt, sessionId: request.sessionId,
-                    ...(validate ? { responseFormat: "json" as const } : {}),
+                    ...(validate || request.outputSchema || request.responseFormat ? { responseFormat: "json" as const } : {}),
+                    ...(request.evidenceOnly ? { evidenceOnly: true } : {}),
                     ...(this.config.benchmarkRouting ? { benchmarkProfile: this.config.benchmarkRouting } : {}),
                   },
+                  ...(request.outputSchema ? { outputSchema: request.outputSchema } : {}),
                   permissions: {
                     readPaths: request.readPaths ?? ["**"],
                     writePaths: request.writePaths ?? [],
@@ -234,6 +248,8 @@ export class ProviderGateway {
                 modelId: result.rawModelId ?? route.modelId,
                 durationMs: Date.now() - started,
                 ...(result.usage ? { usage: result.usage } : {}),
+                ...(result.finishReason && /^[\w-]{1,80}$/.test(result.finishReason)
+                  ? { finishReason: result.finishReason } : {}),
                 ...(result.error
                   ? { error: redact(result.error.message) }
                   : {}),
@@ -249,6 +265,7 @@ export class ProviderGateway {
         }
         last = result.error?.message ?? "Provider returned no result";
         lastKind = result.error?.kind ?? "";
+        if (request.evidenceOnly && (lastKind === "schema_error" || lastKind === "empty_response")) invalidReviews++;
         retryAfter = result.error?.retryAfterMs;
         if (!result.error?.retryable && (!benchmarkFallback || result.error?.kind === "policy_denial"))
           throw new RalphError(
@@ -285,8 +302,10 @@ export class ProviderGateway {
           await sleep(delay, signal);
         }
       }
-      const circuitKey = lastKind === "rate_limit" ? route.connectionId : key;
-      const until = this.circuits.trip(circuitKey, Math.max(60_000, retryAfter ?? 0));
+      const circuitKey = invalidReviews >= 2 ? reviewer : lastKind === "rate_limit" ? route.connectionId : key;
+      const until = invalidReviews >= 2 ? REVIEW_DISABLED
+        : this.circuits.trip(circuitKey, Math.max(60_000, retryAfter ?? 0));
+      if (invalidReviews >= 2) this.circuits.restore(circuitKey, until);
       await this.emit({
         type: "circuit.changed",
         payload: { key: circuitKey, retryAt: until, reason: redact(last) },

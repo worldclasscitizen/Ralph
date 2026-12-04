@@ -59,6 +59,7 @@ export interface BenchmarkObservation {
   projectRoot?: string;
   pricedCalls?: number;
   modelCalls?: number;
+  planning?: import("./graph/schema.js").GraphRunState["planning"];
   benchmarkChecks?: unknown;
 }
 
@@ -205,6 +206,7 @@ export function bootstrapMeanInterval(
 
 export function summarizeBenchmark(observations: BenchmarkObservation[]) {
   const successes = observations.filter((item) => item.qualifiedSuccess).length;
+  const plans = observations.flatMap((item) => item.planning ? [item.planning] : []);
   const successInterval = wilsonInterval(successes, observations.length);
   const durations = observations.map((item) => item.durationMs);
   const tokens = observations
@@ -214,6 +216,7 @@ export function summarizeBenchmark(observations: BenchmarkObservation[]) {
     .map((item) => item.estimatedCostUsd)
     .filter((value): value is number => value !== undefined);
   return {
+    ...(plans.length ? { firstPlanPassRate: plans.filter((item) => item.firstAccepted).length / plans.length } : {}),
     measuredTokenRuns: tokens.length,
     qualifiedSuccessRate: observations.length
       ? successes / observations.length
@@ -380,6 +383,7 @@ export async function runBenchmark(
           score: typeof (benchmarkChecks as { score?: unknown } | undefined)?.score === "number"
             ? (benchmarkChecks as { score: number }).score : run.score,
           iterations: run.iteration,
+          ...(graphResult.planning ? { planning: graphResult.planning } : {}),
           durationMs: Date.now() - started,
           ...usage,
           ...(retainFixture ? { sessionId: run.id, projectRoot: fixtureRoot } : {}),

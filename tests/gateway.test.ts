@@ -246,6 +246,24 @@ describe("provider gateway", () => {
       ),
     ).rejects.toThrow(/available/);
   });
+  it("skips repeatedly malformed review output in later reviews while allowing implementation", async () => {
+    const f = setup([{ text: "incomplete", exitCode: 0 }]);
+    const other = setup([{ text: '{"ok":true}', exitCode: 0 }]);
+    const alternate = { ...route, connectionId: "fallback" };
+    f.gateway.adapters.set("fallback", other.adapter);
+    const review = { ...request, role: "critic" as const, evidenceOnly: true, outputSchema: { type: "object" } };
+    const signal = new AbortController().signal;
+    const invoke = vi.spyOn(f.adapter, "invoke");
+    await f.gateway.invoke([route, alternate], review, signal, JSON.parse);
+    await f.gateway.invoke([route, alternate], { ...review, role: "adjudicator" }, signal, JSON.parse);
+    expect(invoke).toHaveBeenCalledTimes(2);
+    expect(invoke.mock.calls[0]?.[0]).toMatchObject({
+      evidenceOnly: true, outputSchema: { type: "object" }, responseFormat: "json",
+    });
+    expect(other.calls()).toBe(2);
+    await f.gateway.invoke([route], request, signal);
+    expect(invoke).toHaveBeenCalledTimes(3);
+  });
   it("normalizes the adapter without claiming live verification", async () => {
     const f = setup([{ text: "ok", exitCode: 0 }]);
     const adapter = adaptProvider(

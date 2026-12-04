@@ -7,7 +7,7 @@ import type {
 } from "./types.js";
 import { loadRubric } from "./evaluator.js";
 import { AssessedTaskContractDraftSchema } from "./contracts.js";
-import { GraphSchema } from "./graph/schema.js";
+import { GraphProposalSchema } from "./graph/schema.js";
 import type { GraphEnvelope } from "./graph/compiler.js";
 import { ContractReviewSchema, RequestDraftSchema } from "./interaction/request-planning.js";
 import type { ContextSnapshot } from "./context/snapshot.js";
@@ -109,20 +109,16 @@ JSON 객체만 출력하세요.`;
 }
 
 export function graphPlannerPrompt(contract: TaskContract, runId: string, envelope: GraphEnvelope, feedback = ""): string {
-  return `Propose a Ralph DAG to satisfy the contract. Every node is a proposed step for later approval. Give each node a concrete goal and describe how to check the result. Return only JSON matching the schema below.
+  return `Propose worker tasks for a Ralph graph that satisfies the contract. Give each worker a concrete goal and how to check the result. Return the workers and orderDependencies in the provided JSON format.
 Give each worker a title in the request's language, preferably 8 to 14 characters and at most 24 in a single line. Name the object and action, for example "할 일 화면 구현" or "웹 동작 검증". Put instructions, checks and failure details in the relevant fields.
 Inspect relevant repository files when needed to identify independent changes with separate write ownership and useful local checks. Split those changes into separate workers with no unnecessary edges. Keep a small or tightly coupled change in one worker.
 Every worker must provide flow: { inputs, outputs, resources }. inputs lists {from, path} for exact files the worker needs from another worker, not base checkout files. outputs lists exact tracked files this worker must leave for downstream work. Do not include globs, deleted files, or optional byproducts. Shared resources outside the isolated worktree use {id, access}, with one canonical lowercase ID per resource and access "read" or "write". Use empty arrays when none apply. Ralph serializes active users of a shared resource when one writes. Add order edges only for an actual prerequisite.
-Use only necessary workers, one integrate node and one final validate node. Every worker must reach integration through artifact dependencies, then final validation.
-Runtime semantics (all are mandatory):
-- Initial revision is 1 with reason initial. Every node generation is 0; generation is a retry identity, not topological depth. Omit parentRevision.
-- There is at most ONE edge for each from/to pair. An artifact edge already orders execution AND carries the result. Never add an order edge alongside an artifact edge for the same pair.
-- Every node inputArtifacts must be []. These are durable runtime artifact IDs, not filenames or node IDs. Initial inputs are assembled from readPaths and artifact dependency edges.
-- verifierIds contain the EXACT approved command strings below, not invented aliases. Workers use relevant local checks, and final validation uses the entire approved verifier list.
+Ralph creates the integration and final validation steps, file handoff edges, and execution metadata. orderDependencies lists {from, to} only for prerequisites that do not hand off a file.
+- verifierIds contain the EXACT approved command strings below. Each worker chooses the local checks it owns. Assign new tests and checks to the worker that owns the relevant files, or to the final integrated verification if they require all outputs.
 - requiredCapabilities must be a subset of the available capability IDs below. Use [] when that list is empty; do not invent skill labels.
-- writePaths contain only each worker's approved file scope. Integrate and validate nodes use []; the runtime merges and verifies their input artifacts without model writes.
+- writePaths contain only each worker's approved file scope.
 - readPaths and writePaths stay within the allowed paths. Honor minWorkers when supplied. If workers must touch the same file, pass the earlier change through an artifact dependency. Input paths must be covered by the consumer's readPaths and declared by the producer.
-- Do not create ralph-playbook-baseline or ralph-convention-review; the runtime supplies these if required.
+- Worker IDs must be unique and must not use integrate, validate, repair, ralph-playbook-baseline, or ralph-convention-review.
 - Every node has explicit acceptanceCriteria and budget.maxIterations from 1 to 6. Read source files only if needed; do not modify files during planning.
 Run ID: ${runId}
 Allowed read paths: ${JSON.stringify(envelope.readPaths)}
@@ -130,7 +126,7 @@ Allowed write paths: ${JSON.stringify(envelope.writePaths)}
 Excluded paths: ${JSON.stringify(envelope.exclude)}
 Approved verifier command strings: ${JSON.stringify(envelope.verifierIds)}
 Available capability IDs: ${JSON.stringify(envelope.capabilities ?? [])}
-Graph JSON Schema: ${JSON.stringify(GraphSchema)}
+Graph JSON Schema: ${JSON.stringify(GraphProposalSchema)}
 Contract: ${JSON.stringify(contract)}
 Previous compilation errors: ${feedback || "none"}`;
 }
@@ -147,18 +143,28 @@ export async function criticPrompt(
       nodeId: string;
       inputHead: string;
       dependencies: Array<{ nodeId: string; outcome: string; evidenceIds: string[] }>;
+      laterWork?: Array<{ nodeId: string; writePaths: string[]; acceptanceCriteria: string[] }>;
       completedWorkers?: Array<{ nodeId: string; outcome: string; evidenceIds: string[] }>;
     };
   },
 ): Promise<string> {
   const rubric = await loadRubric(contract.taskType, evidence.scope?.stage === "integration" ? contract.playbook : undefined,
     evidence.todoBenchmark && evidence.scope?.stage === "worker");
+  if (evidence.scope?.stage === "worker" && evidence.scope.laterWork?.length) {
+    rubric.base.criteria = rubric.base.criteria.map((criterion) =>
+      criterion.id === "deterministic_verification" ? {
+        ...criterion,
+        guidance: "이 노드에 배정된 검증 명령만 평가합니다. 승인된 명령이 모두 실행되어 통과했으면 complete입니다. 후속 노드에 배정된 새 테스트는 이 항목의 근거가 아닙니다.",
+      } : criterion);
+  }
   if (evidence.scope) {
     // Interpret the existing criterion at the approved component boundary. Keep
     // its ID, weight and scoring anchors; unrelated infrastructure is not a requirement.
     rubric.task.criteria = rubric.task.criteria.map((criterion) =>
       criterion.id === "integration_evidence"
-        ? { ...criterion, guidance: "승인된 구성요소의 실제 경계(공개 모듈 함수, API, 서비스 등)를 실행하는 검증 증거를 평가합니다. 계약에 없는 HTTP route나 별도 서비스를 요구하지 마세요. 최종 통합 단계에서는 합쳐진 결과에 전체 승인 검증을 적용한 증거도 확인하세요." }
+        ? { ...criterion, guidance: evidence.scope?.stage === "worker"
+          ? "현재 노드의 공개 경계와 전달할 결과를 승인된 완료 조건, 변경 내용, 실행된 검사로 평가하세요. 따로 배정된 후속 검사와 전체 통합 증거는 여기서 요구하거나 감점하지 않습니다."
+          : "승인된 구성요소의 실제 경계를 실행하는 검증 증거를 평가합니다. 최종 통합 단계에서는 합쳐진 결과에 전체 승인 검증을 적용한 증거도 확인하세요." }
         : criterion,
     );
   }
@@ -167,6 +173,13 @@ export async function criticPrompt(
       ? { ...criterion, guidance: "이 부분 작업에서 재현 진입점, viewport 설계, 실제 저장소 공개 인터페이스 연결을 확인하세요. 브라우저 캡처와 상호작용 검사 결과는 합쳐진 결과에서 실행합니다. 이 부분 작업의 캡처 유무를 채점하지 마세요." }
       : criterion);
   }
+  const outline = {
+    criteria: Object.fromEntries([...rubric.base.criteria, ...rubric.task.criteria]
+      .map(({ id }) => [id, { level: "verified", evidence: ["근거 한 문장"] }])),
+    hardGates: Object.fromEntries([...rubric.base.hardGates, ...rubric.task.hardGates]
+      .map(({ id }) => [id, { status: "pass", evidence: ["근거 한 문장"] }])),
+    findings: [],
+  };
   return `당신은 독립적인 Ralph Critic입니다. ${phase} 평가를 수행하세요.
 ${CANONICAL_STATE}
 
@@ -176,6 +189,9 @@ ${evidence.scope?.stage === "worker"
       ? "평가 범위는 최종 통합 결과와 전체 승인 계약입니다. 아래 완료 Worker 기록과 의존 증거, 합쳐진 Git diff, 전체 검증 결과를 함께 확인하세요. 개별 Worker의 통과만으로 전체 요구사항 충족을 추정하지 마세요."
       : ""}
 ${evidence.scope ? `런타임 평가 범위와 실행 증거: ${JSON.stringify(evidence.scope)}` : ""}
+${evidence.scope?.stage === "worker" && evidence.scope.laterWork?.length
+    ? "laterWork는 현재 노드의 결과를 받아 수행할 별도 작업입니다. 별도 노드에 배정된 테스트 파일이나 완료 조건을 이 노드가 대신 구현·검증하도록 요구하거나, 아직 끝나지 않았다는 이유로 감점하지 마세요. 현재 노드 범위에서 입증된 결함은 증거와 함께 보고하세요."
+    : ""}
 ${evidence.todoBenchmark && evidence.scope?.stage === "worker" ? "Todo 벤치마크는 격리된 작업을 통합한 뒤 실제 브라우저에서 검증합니다. 형제 노드의 초기 스텁이나 전체 앱 브라우저 증거 부재를 이 부분 작업의 감점이나 실패로 기록하지 마세요. 승인된 부분 작업의 코드·완료 조건·실행 가능한 검증 증거를 평가하세요." : ""}
 ${evidence.execution ? `런타임이 확인한 Worker 호출 종료 결과: ${JSON.stringify(evidence.execution)}` : ""}
 
@@ -203,8 +219,8 @@ ${evidence.diff || "(none)"}
 검증 증거:
 ${evidence.verifier ?? "(아직 실행되지 않음)"}
 
-다음 JSON 형태만 출력하세요:
-{"criteria":[{"id":"...","level":"absent|partial|verified|complete","evidence":["..."]}],"hardGates":[{"id":"...","status":"pass|fail|unknown","evidence":["..."]}],"findings":[{"severity":"low|medium|high|critical","summary":"...","evidence":["..."]}]}`;
+criteria와 hardGates는 각 목록의 모든 ID를 키로 한 객체입니다. 키마다 간결한 근거를 한 개 이상 반환하세요. 해당 사항이 없는 findings는 []입니다.
+${JSON.stringify(outline)}`;
 }
 
 export function routerPrompt(

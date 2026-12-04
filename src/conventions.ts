@@ -2,6 +2,7 @@ import { basename, dirname, extname } from "node:path";
 import { overlap } from "./graph/compiler.js";
 import type { TaskContract } from "./types.js";
 import { parseJsonObject, RalphError, runCommand, redact } from "./util.js";
+import { Type } from "@sinclair/typebox";
 
 const ruleFile = /^(?:agents\.md|claude\.md|contributing\.md|(?:style|coding)[ _-]?(?:guide|standards)\.md|\.editorconfig|\.?eslintrc.*|eslint\.config.*|\.prettierrc.*|prettier\.config.*|checkstyle.*\.xml|ruff\.toml|\.rustfmt\.toml|rustfmt\.toml|\.golangci\..*|\.rubocop\.ya?ml)$/i;
 const nonCodeFile = /\.(?:md|mdx|txt|adoc|rst|png|jpe?g|webp|avif|gif|svg|ico|pdf|woff2?|ttf|otf|zip|gz|mp4|webm|lock|csv|fig)$/i;
@@ -64,6 +65,10 @@ export function conventionGuidance(plan?: ConventionPlan): string {
 }
 
 export type ConventionFinding = { path: string; rulePath: string; detail: string };
+export const ConventionReviewSchema = Type.Object({
+  findings: Type.Array(Type.Object({ path: Type.String(), rulePath: Type.String(), detail: Type.String() },
+    { additionalProperties: false })),
+}, { additionalProperties: false });
 export function parseConventionReview(text: string, plan: ConventionPlan): ConventionFinding[] {
   const raw = parseJsonObject<{ findings?: unknown[] } | null>(text);
   if (!Array.isArray(raw?.findings) || raw.findings.length > 30)

@@ -8,7 +8,6 @@ import {
   parseContractReview,
 } from "../src/interaction/request-planning.js";
 import { submitResponse } from "../src/interaction/responses.js";
-import { singleGraph } from "../src/graph/compiler.js";
 import { planRun } from "../src/nodes/planner.js";
 import { classifyRisk } from "../src/policy.js";
 import { GenericProcessAdapter } from "../src/providers/api.js";
@@ -295,8 +294,9 @@ it.each([
               riskReason: "Independent assessment",
             });
           case "graph-planner":
-            return respond(
-              singleGraph(call.runId, {
+            return respond({
+              workers: [{
+                nodeId: "work",
                 taskType: "backend_core",
                 title: "Update README",
                 goal: request,
@@ -304,12 +304,12 @@ it.each([
                 writePaths: ["README.md"],
                 acceptanceCriteria: contract.acceptanceCriteria,
                 requiredCapabilities: [],
-                inputArtifacts: [],
                 flow: { inputs: [], outputs: ["README.md"], resources: [] },
                 verifierIds: [verifier],
                 budget: { maxIterations: 1 },
-              }),
-            );
+              }],
+              orderDependencies: [],
+            });
           default:
             throw Error("An unapproved plan must not start a worker");
         }
@@ -331,6 +331,7 @@ it.each([
     expect(plan.approvedHash).toBeUndefined();
     await expect(startRun(plan)).rejects.toThrow(/approve/i);
     const store = await storeFor(root, plan.runId);
+    expect((await store.state()).planning).toEqual({ attempts: 1, firstAccepted: true });
     expect((await store.state()).status).toBe(
       intent === "plan" ? "ready" : "awaiting_input",
     );
@@ -347,6 +348,30 @@ it.each([
     ]);
   },
 );
+
+it("records the first rejected proposal and compiles the corrected one", async () => {
+  const contract = {
+    taskType: "backend_core" as const, goal: "Update README", include: ["README.md"], exclude: [],
+    acceptanceCriteria: ["Documentation is correct"], verifierCommands: [verifier], requiredArtifacts: [],
+    requirements: [], attachments: [], constraints: [], projectRoot: root,
+    executionProfile: "balanced" as const, riskTier: "T1" as const,
+  };
+  const worker = {
+    nodeId: "work", taskType: contract.taskType, title: "Update README", goal: contract.goal,
+    readPaths: ["**"], writePaths: ["README.md"], acceptanceCriteria: contract.acceptanceCriteria,
+    requiredCapabilities: [], verifierIds: [verifier], budget: { maxIterations: 1 },
+    flow: { inputs: [], outputs: ["README.md"], resources: [] },
+  };
+  vi.spyOn(GenericProcessAdapter.prototype, "invoke")
+    .mockResolvedValueOnce(respond({ workers: [{ ...worker, verifierIds: ["not approved"] }], orderDependencies: [] }))
+    .mockResolvedValueOnce(respond({ workers: [worker], orderDependencies: [] }));
+  const plan = await planRun(root, contract.goal, { contract });
+  const store = await storeFor(root, plan.runId);
+  expect((await store.state()).planning).toEqual({ attempts: 2, firstAccepted: false });
+  expect((await store.readAfter()).filter((event) => event.type === "planning.checked").map((event) => event.payload))
+    .toEqual([{ attempt: 1, accepted: false, reason: expect.stringContaining("Unknown verifier") },
+      { attempt: 2, accepted: true }]);
+});
 
 it("asks a focused question and reuses the conversation and run ID when it is answered", async () => {
   const question = "문구의 예시가 필요하신가요, 문서에서 바로 수정할까요?";

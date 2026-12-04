@@ -48,8 +48,6 @@ if (research) {
 } else if (request.nodeId === "graph-planner" && planOnly) {
   const work = {
     nodeId: "work",
-    kind: "worker",
-    generation: 0,
     taskType: contract.taskType,
     title: "Write smoke artifact",
     goal: contract.goal,
@@ -57,26 +55,11 @@ if (research) {
     writePaths: contract.include,
     acceptanceCriteria: contract.acceptanceCriteria,
     requiredCapabilities: [],
-    inputArtifacts: [],
     flow: { inputs: [], outputs: ["ralph-smoke.txt"], resources: [] },
     verifierIds: contract.verifierCommands,
     budget: { maxIterations: 1 },
   };
-  text = JSON.stringify({
-    schemaVersion: 1,
-    runId: request.runId,
-    revision: 1,
-    reason: "initial",
-    nodes: [
-      work,
-      { ...work, nodeId: "integrate", kind: "integrate", writePaths: [], flow: undefined },
-      { ...work, nodeId: "validate", kind: "validate", writePaths: [], flow: undefined },
-    ],
-    edges: [
-      { from: "work", to: "integrate", kind: "artifact" },
-      { from: "integrate", to: "validate", kind: "artifact" },
-    ],
-  });
+  text = JSON.stringify({ workers: [work], orderDependencies: [] });
 } else if (request.role === "contractPlanner") {
   const automatic = request.prompt.includes("\nRequest JSON Schema:\n");
   text = JSON.stringify(

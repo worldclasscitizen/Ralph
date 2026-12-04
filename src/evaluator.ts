@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import type { CriticAssessment, EvaluationResult, TaskType } from "./types.js";
 import { PLAYBOOKS, type PlaybookId } from "./playbooks.js";
 import { parseJsonObject } from "./util.js";
+import { Type } from "@sinclair/typebox";
 
 const ASSET_ROOT = fileURLToPath(new URL("../assets", import.meta.url));
 const FACTORS = { absent: 0, partial: 0.5, verified: 0.8, complete: 1 } as const;
@@ -104,7 +105,16 @@ export function validateAssessment(value: unknown): value is CriticAssessment {
 }
 
 export function readAssessment(text: string): CriticAssessment {
-  const value = parseJsonObject<Partial<CriticAssessment> | null>(text);
+  const value = parseJsonObject<Record<string, unknown> | null>(text);
+  if (value && typeof value === "object") {
+    for (const key of ["criteria", "hardGates"] as const) {
+      const entries = value[key];
+      if (entries && typeof entries === "object" && !Array.isArray(entries))
+        value[key] = Object.entries(entries).map(([id, row]) => ({
+          ...(row && typeof row === "object" ? row : {}), id,
+        }));
+    }
+  }
   // Some providers emit a single evidence citation as a string. A citation
   // can be normalized without inventing a missing finding, verdict, or gate.
   if (value && typeof value === "object") {
@@ -122,14 +132,28 @@ export async function assessmentReader(task: TaskType, playbook?: PlaybookId, de
   const rubric = await loadRubric(task, playbook, deferUiEvidence);
   const criteria = [...rubric.base.criteria, ...rubric.task.criteria].map((row) => row.id).sort();
   const gates = [...rubric.base.hardGates, ...rubric.task.hardGates].map((row) => row.id).sort();
-  return (text: string) => {
+  const read = (text: string) => {
     const assessment = readAssessment(text);
-    const ids = (rows: Array<{ id: string }>) => rows.map((row) => row.id).sort().join(",");
-    if (ids(assessment.criteria) !== criteria.join(",") || ids(assessment.hardGates) !== gates.join(","))
+    const ids = (rows: Array<{ id: string }>) => JSON.stringify(rows.map((row) => row.id).sort());
+    if (ids(assessment.criteria) !== JSON.stringify(criteria) || ids(assessment.hardGates) !== JSON.stringify(gates))
       throw new Error("Use each criterion and hard gate exactly once. Criteria: " + criteria.join(", ") +
         ". Hard gates: " + gates.join(", ") + ".");
     return assessment;
   };
+  const literals = (values: string[]) => Type.String({ enum: values });
+  const object = { additionalProperties: false } as const;
+  const evidence = Type.Array(Type.String());
+  const score = Type.Object({ level: literals(["absent", "partial", "verified", "complete"]), evidence }, object);
+  const gate = Type.Object({ status: literals(["pass", "fail", "unknown"]), evidence }, object);
+  const schema = Type.Object({
+    criteria: Type.Object(Object.fromEntries(criteria.map((id) => [id, score])), object),
+    hardGates: Type.Object(Object.fromEntries(gates.map((id) => [id, gate])), object),
+    findings: Type.Array(Type.Object({
+      severity: literals(["low", "medium", "high", "critical"]),
+      summary: Type.String(), evidence,
+    }, object)),
+  }, object);
+  return Object.assign(read, { schema });
 }
 
 export function needsBoundaryAdjudication(result: EvaluationResult): boolean {

@@ -10,6 +10,7 @@ import {
 } from "../src/graph/schema.js";
 import {
   compileGraph,
+  compileGraphProposal,
   singleGraph,
   topological,
 } from "../src/graph/compiler.js";
@@ -48,7 +49,8 @@ describe("graph compiler", () => {
     const contract = validateContract({ taskType: "backend_core", goal: "Implement code", acceptanceCriteria: ["Checks pass"] }, "/fixture");
     const prompt = graphPlannerPrompt(contract, "test-run", envelope);
     const schema = JSON.parse(prompt.match(/Graph JSON Schema: ([^\n]+)/)![1]!);
-    expect(schema.properties.nodes.items.properties.inputArtifacts.type).toBe("array");
+    expect(schema.properties.workers.items.properties).not.toHaveProperty("inputArtifacts");
+    expect(schema.properties.workers.items.properties).not.toHaveProperty("generation");
     expect(prompt).toContain('Available capability IDs: []');
     expect(prompt).toContain('Approved verifier command strings: ["check"]');
     const valid = graph();
@@ -63,6 +65,27 @@ describe("graph compiler", () => {
       expect(() => compileGraph(invalid, envelope)).toThrow();
     }
     expect(compileGraph(valid, envelope).nodes).toHaveLength(3);
+  });
+  it("adds runtime nodes and builds a file handoff from a worker proposal", () => {
+    const { nodeId, kind, generation, inputArtifacts, ...task } = graph().nodes[0]!;
+    const source = { ...task, nodeId, title: "Build store",
+      flow: { inputs: [], outputs: ["src/a.ts"], resources: [] } };
+    const consumer = { ...source, nodeId: "test", title: "Verify store", writePaths: ["src/test.ts"],
+      flow: { inputs: [{ from: nodeId, path: "src/a.ts" }], outputs: [], resources: [] } };
+    const proposal = { workers: [source, consumer], orderDependencies: [
+      { from: nodeId, to: "test" }, { from: nodeId, to: "test" },
+    ] };
+    const compiled = compileGraphProposal(proposal, "reviewed", task, envelope);
+    expect(compiled).toMatchObject({ runId: "reviewed", revision: 1, reason: "initial" });
+    expect(compiled.nodes.map((node) => [node.kind, node.generation])).toEqual([
+      ["worker", 0], ["worker", 0], ["integrate", 0], ["validate", 0],
+    ]);
+    expect(compiled.edges.filter((edge) => edge.to === "test")).toEqual([
+      { from: nodeId, to: "test", kind: "artifact" },
+    ]);
+    expect(() => compileGraphProposal({
+      ...proposal, workers: [{ ...source, writePaths: ["README.md"] }, consumer],
+    }, "reviewed", task, envelope)).toThrow(/outside approval/);
   });
   it("rejects invalid references, cycles, duplicate IDs and unverified writes", () => {
     const g = graph();

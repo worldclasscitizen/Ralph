@@ -289,13 +289,15 @@ export class CodexBuiltinAdapter extends CliAdapter {
   ): Promise<AgentResult> {
     const temp = await mkdtemp(join(tmpdir(), "ralph-codex-"));
     try {
-      return await this.exec(request, signal, join(temp, "last-message.txt"));
+      const schemaPath = request.outputSchema ? join(temp, "schema.json") : undefined;
+      if (schemaPath) await writeFile(schemaPath, JSON.stringify(request.outputSchema), "utf8");
+      return await this.exec(request, signal, join(temp, "last-message.txt"), schemaPath);
     } finally {
       await rm(temp, { recursive: true, force: true });
     }
   }
 
-  private async exec(request: AgentRequest, signal: AbortSignal, output: string): Promise<AgentResult> {
+  private async exec(request: AgentRequest, signal: AbortSignal, output: string, schemaPath?: string): Promise<AgentResult> {
     const persistent =
       request.role === "worker" || request.role === "metaPrompter";
     const common = [
@@ -318,6 +320,7 @@ export class CodexBuiltinAdapter extends CliAdapter {
       "never",
       "--output-last-message",
       output,
+      ...(schemaPath ? ["--output-schema", schemaPath] : []),
     ];
     const args = request.sessionId
       ? ["exec", "resume", ...common, request.sessionId, "-"]
@@ -611,6 +614,7 @@ export class AntigravityBuiltinAdapter extends CliAdapter {
       request.model.reasoningEffort ?? "high",
       "--print-timeout",
       timeoutMs === undefined ? "0s" : "10m",
+      ...(request.outputSchema ? ["--json-schema", JSON.stringify(request.outputSchema)] : []),
       ...(request.sessionId ? ["--conversation", request.sessionId] : []),
     ];
     const result = await runCommand("agy", args, {
@@ -642,7 +646,9 @@ export class AntigravityBuiltinAdapter extends CliAdapter {
       };
     const data = event?.result as Record<string, unknown> | undefined;
     const status = String(data?.status ?? "ERROR");
-    const text = typeof data?.response === "string" ? data.response : "";
+    const text = data?.structured_output && typeof data.structured_output === "object"
+      ? JSON.stringify(data.structured_output)
+      : typeof data?.response === "string" ? data.response : "";
     const sessionId =
       typeof data?.conversation_id === "string"
         ? data.conversation_id
@@ -658,9 +664,24 @@ export class AntigravityBuiltinAdapter extends CliAdapter {
           stderr: `${result.stderr}\n${String(data?.error ?? "")}`,
         }),
       };
+    if (!text.trim() && /headless mode cannot prompt for|permission check failed/i.test(result.stderr))
+      return {
+        text: "", exitCode: 74, ...(sessionId ? { sessionId } : {}),
+        error: { ...emptyResponseError(this.id),
+          message: "Antigravity returned no review after headless tool permission was denied." },
+      };
+    const usage = data?.usage as Record<string, unknown> | undefined;
     return {
       ...this.resultFrom(text, 0, result.stderr, sessionId),
       rawModelId: request.model.modelId,
+      ...(typeof usage?.input_tokens === "number" && typeof usage.output_tokens === "number" ? {
+        usage: {
+          inputTokens: usage.input_tokens, outputTokens: usage.output_tokens,
+          ...(typeof usage.thinking_tokens === "number" ? { reasoningTokens: usage.thinking_tokens } : {}),
+          ...(typeof usage.cache_read_tokens === "number" ? { cachedTokens: usage.cache_read_tokens } : {}),
+          ...(typeof usage.total_tokens === "number" ? { totalTokens: usage.total_tokens } : {}),
+        },
+      } : {}),
     };
   }
 }

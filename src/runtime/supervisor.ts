@@ -34,7 +34,7 @@ import { recoverFailedNode, recoveryCandidates, reviewerRepairAudit } from "./fa
 import { executeResearch } from "./research.js";
 import { todoCrossReviewRoutes } from "../gateway/benchmark-routing.js";
 import { BASELINE_NODE, CONVENTION_NODE } from "../playbooks.js";
-import { conventionGuidance, parseConventionReview } from "../conventions.js";
+import { ConventionReviewSchema, conventionGuidance, parseConventionReview } from "../conventions.js";
 import { captureBaseline, comparePlaybookProof, verifyTodoBrowser } from "./quality.js";
 import {
   IntegrationConflict,
@@ -408,7 +408,7 @@ export async function startRun(
           : routes;
         const diff = await git(parent.workspace, ["diff", plan.baseHead, "HEAD", "--"]);
         const prompt = [
-          "Review the integrated diff for repository coding conventions. Check only material inconsistencies introduced by the diff.",
+          "Review material coding conventions introduced by the integrated diff. Report explicit source rules for naming, formatting and code organization. Functional behavior and its interpretation are assessed by final validation.",
           'Return {"findings":[{"path":"changed file","rulePath":"supplied rule or example file","detail":"specific observation with a relevant line"}]}. Use an empty list if none. Report observed issues only.',
           conventionGuidance(conventions), diff,
         ].join("\n");
@@ -417,6 +417,7 @@ export async function startRun(
           return gateway.invoke(reviews, {
             runId: plan.runId, nodeId: node.nodeId, generation: node.generation,
             role: "critic", projectRoot: parent.workspace!, writePaths: [], prompt,
+            outputSchema: ConventionReviewSchema, evidenceOnly: true,
           }, signal, (text) => parseConventionReview(text, conventions), hardPin);
         })().catch((error) => { throw new NodeExecutionError("review", error); });
         const findings = parseConventionReview(response.result.text, conventions);
@@ -618,6 +619,8 @@ export async function startRun(
             role: "critic",
             ...(reviewContract.playbook ? { playbook: { id: reviewContract.playbook, phase: "review" } } : {}),
             projectRoot: workspace,
+            outputSchema: readAssessment.schema,
+            evidenceOnly: true,
             prompt: (await criticPrompt(reviewContract, "post", {
               head: await gitHead(workspace),
               status: await gitStatus(workspace),

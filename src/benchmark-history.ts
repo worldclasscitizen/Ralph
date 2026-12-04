@@ -42,6 +42,8 @@ export async function writeBenchmarkHistory(
     `- 실행 시각 ${result.startedAt} ~ ${result.endedAt} (UTC)`,
     `- 전체 소요 시간 ${duration(Date.parse(result.endedAt) - Date.parse(result.startedAt))}`,
     `- 통과 ${successes}/${result.observations.length}회`,
+    ...(result.summary.firstPlanPassRate !== undefined
+      ? [`- 첫 그래프 계획 통과율 ${(result.summary.firstPlanPassRate * 100).toFixed(1)}%`] : []),
     "",
     "| 과제 | 회차 | 결과 | 점수 | 소요 시간 | 예상 API 비용 | 모델 호출 |",
     "| --- | ---: | --- | ---: | ---: | ---: | ---: |",

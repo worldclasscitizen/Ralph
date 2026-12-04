@@ -128,7 +128,52 @@ it.each(["critic", "worker"] as const)(
     }
   },
 );
+it("uses Gemini's structured result and records an empty reply after headless command denial", async () => {
+  const run = vi.spyOn(util, "runCommand");
+  const schema = { type: "object" };
+  const response = (result: object, stderr = "") => ({
+    stdout: JSON.stringify({ event: "result", result }) + "\n", stderr, exitCode: 0,
+  });
+  run.mockResolvedValueOnce(response({ status: "SUCCESS", response: "", structured_output: { ok: true } }))
+    .mockResolvedValueOnce(response({ status: "SUCCESS", response: "" }, "headless mode cannot prompt for permission"));
+  const adapter = new AntigravityBuiltinAdapter();
+  const review = { ...request, outputSchema: schema, model: { ...request.model, modelId: "gemini-4-neon" } };
+  const signal = new AbortController().signal;
+  try {
+    expect(await adapter.invoke(review, signal)).toMatchObject({ text: '{"ok":true}', exitCode: 0 });
+    expect(run.mock.calls[0]?.[1]).toContain("--json-schema");
+    expect((await adapter.invoke(review, signal)).error).toMatchObject({
+      kind: "empty_response", message: expect.stringContaining("headless tool permission"),
+    });
+  } finally {
+    run.mockRestore();
+  }
+});
 describe("API transport conformance with recorded protocol shapes", () => {
+  it.each(["deepseek-api", "zai-general-api"])(
+    "requests structured, evidence-only reviews from %s",
+    async (adapter) => {
+      vi.stubEnv("RALPH_PROTOCOL_FIXTURE_KEY", "fixture-value");
+      const configEntry = connection(adapter);
+      const useResponses = adapter === "deepseek-api";
+      if (useResponses) configEntry.baseUrl = "https://api.deepseek.com";
+      const fetch = vi.fn(async (_url: string, _options: RequestInit) => Response.json(useResponses
+        ? { status: "completed", output_text: '{"ok":true}' }
+        : { choices: [{ finish_reason: "stop", message: { content: '{"ok":true}' } }] }));
+      vi.stubGlobal("fetch", fetch);
+      const schema = { type: "object", required: ["ok"], properties: { ok: { type: "boolean" } } };
+      const result = await createAdapter(configEntry, config).invoke({
+        ...request, responseFormat: "json", outputSchema: schema, evidenceOnly: true,
+      }, new AbortController().signal);
+      const [url, options] = fetch.mock.calls[0]!;
+      const body = JSON.parse(String(options.body));
+      expect(url.endsWith(useResponses ? "/responses" : "/chat/completions")).toBe(true);
+      expect(body.tools).toBeUndefined();
+      if (useResponses) expect(body.text.format).toMatchObject({ type: "json_schema", schema });
+      else expect(body.response_format).toEqual({ type: "json_object" });
+      expect(result).toMatchObject({ text: '{"ok":true}', finishReason: useResponses ? "completed" : "stop" });
+    },
+  );
   it.each(variants)(
     "normalizes $adapter text without inventing usage",
     async ({ adapter, body }) => {

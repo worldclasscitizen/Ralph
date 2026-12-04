@@ -1,7 +1,9 @@
 import { isAbsolute } from "node:path";
 import { RalphError } from "../util.js";
+import { BASELINE_NODE, CONVENTION_NODE } from "../playbooks.js";
 import {
   validateGraph,
+  validateGraphProposal,
   type GraphRevision,
   type NodeSpec,
   type RunBudget,
@@ -341,4 +343,33 @@ export function singleGraph(
       { from: "integrate", to: "validate", kind: "artifact" },
     ],
   };
+}
+
+export function compileGraphProposal(
+  input: unknown,
+  runId: string,
+  task: Omit<Parameters<typeof singleGraph>[1], "inputArtifacts">,
+  envelope: GraphEnvelope,
+): GraphRevision {
+  const { workers, orderDependencies } = validateGraphProposal(input);
+  const runtime = singleGraph(runId, { ...task, inputArtifacts: [] });
+  const workerIds = new Set(workers.map((node) => node.nodeId));
+  if ([BASELINE_NODE, CONVENTION_NODE, ...runtime.nodes.slice(1).map((node) => node.nodeId)]
+    .some((id) => workerIds.has(id)) ||
+    orderDependencies.some(({ from, to }) => !workerIds.has(from) || !workerIds.has(to)))
+    throw new RalphError("A planned dependency must refer to proposed workers with distinct IDs", "invalid_graph", 4);
+  const order = new Map(orderDependencies.map(({ from, to }) =>
+    [from + ":" + to, { from, to, kind: "order" as const }]));
+  return compileGraph({
+    ...runtime,
+    nodes: [
+      ...workers.map((node) => ({ ...node, kind: "worker", generation: 0, inputArtifacts: [] })),
+      ...runtime.nodes.slice(1),
+    ],
+    edges: [
+      ...order.values(),
+      ...workers.map((node) => ({ from: node.nodeId, to: "integrate", kind: "artifact" })),
+      runtime.edges[1],
+    ],
+  }, envelope);
 }

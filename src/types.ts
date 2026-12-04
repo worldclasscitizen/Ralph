@@ -76,6 +76,8 @@ export interface ModelDescriptor {
 
 export interface AgentRequest {
   responseFormat?: "json";
+  outputSchema?: object;
+  evidenceOnly?: boolean;
   benchmarkProfile?: "todo";
   compactPrompt?: string;
   generation?: number;
@@ -111,6 +113,7 @@ export interface AgentResult {
   sessionId?: string;
   usage?: AgentUsage;
   rawModelId?: string;
+  finishReason?: string;
   usageCumulative?: boolean;
   error?: ProviderError;
 }

@@ -3,7 +3,7 @@ import { saveLoopCheckpoint, loadLoopCheckpoint, loadReviewCheckpoint, saveRevie
 import { ConnectionLimits } from "../gateway/limits.js";
 import { git } from "../workspace/manager.js";
 import { gitHead, gitStatus } from "../git.js";
-import { matches, covered } from "../graph/compiler.js";
+import { artifactAncestors, matches, covered } from "../graph/compiler.js";
 import { digest, type NodeSpec, type NodeResult } from "../graph/schema.js";
 import type { ExecutionPlan } from "../interaction/approval.js";
 import type { ProviderGateway } from "../gateway/gateway.js";
@@ -106,6 +106,9 @@ export async function runRalphLoop(context: {
     nodeId: node.nodeId,
     inputHead: input.inputHead,
     dependencies: context.dependencies.map(({ nodeId, outcome, evidenceIds }) => ({ nodeId, outcome, evidenceIds })),
+    laterWork: plan.graph.nodes.filter((entry) => entry.kind === "worker" &&
+      artifactAncestors(plan.graph, entry.nodeId).has(node.nodeId))
+      .map(({ nodeId, writePaths, acceptanceCriteria }) => ({ nodeId, writePaths, acceptanceCriteria })),
   };
   const old = await store.state();
   const saved = await loadLoopCheckpoint(store, node, input.inputDigest);
@@ -266,6 +269,8 @@ export async function runRalphLoop(context: {
           role,
           ...(contract.playbook ? { playbook: { id: contract.playbook, phase: "review" } } : {}),
           projectRoot: input.root,
+          outputSchema: readAssessment.schema,
+          evidenceOnly: true,
           prompt: prompt + "\n" + conventions,
         }, signal, readAssessment, hardPin);
         await checkReviewTree(prepared.head, prepared.tree);

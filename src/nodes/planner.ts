@@ -10,10 +10,11 @@ import { loadConfig, statePaths } from "../state.js";
 import { ProviderGateway } from "../gateway/gateway.js";
 import { routesFor } from "../gateway/routing.js";
 import { BudgetCounter } from "../runtime/budget.js";
-import { DEFAULT_BUDGET, type GraphRevision } from "../graph/schema.js";
+import { DEFAULT_BUDGET, GraphProposalSchema, type GraphRevision } from "../graph/schema.js";
 import {
   singleGraph,
   compileGraph,
+  compileGraphProposal,
   type GraphEnvelope,
 } from "../graph/compiler.js";
 import {
@@ -336,27 +337,18 @@ export async function planRun(
               nodeId: "graph-planner",
               role: "contractPlanner",
               projectRoot,
+              outputSchema: GraphProposalSchema,
               prompt: graphPlannerPrompt(contract, runId, envelope, feedback),
             },
             signal,
           );
-          const candidate = compileGraph(
-            { ...parseJsonObject<GraphRevision>(answer.result.text), runId },
-            envelope,
-          );
-          if (candidate.nodes.some((node) => node.kind === "worker" && (!node.title || !node.flow)))
-            throw new RalphError("Every planned worker needs a short title and flow", "invalid_graph", 4);
-          graph = {
-            ...candidate,
-            nodes: candidate.nodes.map((node) => node.kind === "integrate"
-              ? { ...node, title: "작업 결과 통합" }
-              : node.kind === "validate"
-                ? { ...node, title: "최종 결과 검증" }
-                : node),
-          };
+          graph = compileGraphProposal(parseJsonObject(answer.result.text), runId, task, envelope);
+          await store.append({ type: "planning.checked", payload: { attempt: i + 1, accepted: true } }, 1);
           feedback = "";
           break;
         } catch (e) {
+          feedback = redact(String(e)).slice(0, 2000);
+          await store.append({ type: "planning.checked", payload: { attempt: i + 1, accepted: false, reason: feedback } }, 1);
           if (
             e instanceof RalphError &&
             ["authentication", "policy_denial", "budget_exhausted"].includes(
@@ -364,7 +356,6 @@ export async function planRun(
             )
           )
             throw e;
-          feedback = String(e);
           graph = singleGraph(runId, task);
         }
       }

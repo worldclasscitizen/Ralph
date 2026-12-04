@@ -117,6 +117,12 @@ export function replay(runId: string, events: EventEnvelope[]): GraphRunState {
       case "runtime.elapsed":
         state.activeMs += event.payload.ms;
         break;
+      case "planning.checked":
+        state.planning = {
+          attempts: (state.planning?.attempts ?? 0) + 1,
+          firstAccepted: state.planning?.firstAccepted ?? event.payload.accepted,
+        };
+        break;
       case "command.applied":
         state.commands[event.payload.commandId] = event.payload.result;
         break;

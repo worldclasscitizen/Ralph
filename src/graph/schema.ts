@@ -91,6 +91,14 @@ export const GraphSchema = Type.Object(
   object,
 );
 export type GraphRevision = Static<typeof GraphSchema>;
+export const GraphProposalSchema = Type.Object({
+  workers: Type.Array(Type.Required(Type.Pick(NodeSchema, [
+    "nodeId", "taskType", "title", "goal", "readPaths", "writePaths",
+    "acceptanceCriteria", "requiredCapabilities", "verifierIds", "flow", "budget",
+  ], object)), { minItems: 1 }),
+  orderDependencies: Type.Array(Type.Object({ from: id, to: id }, object)),
+}, object);
+export type GraphProposal = Static<typeof GraphProposalSchema>;
 export type NodeStatus =
   | "pending"
   | "queued"
@@ -176,6 +184,7 @@ export interface GraphRunState {
   commands: Record<string, unknown>;
   latestDirection?: AppliedDirection;
   latestRecovery?: AppliedRecovery;
+  planning?: { attempts: number; firstAccepted: boolean };
 }
 export interface AppliedDirection {
   commandId: string;
@@ -240,6 +249,7 @@ export type RunEvent =
         modelId: string;
         durationMs: number;
         usage?: import("../types.js").AgentUsage;
+        finishReason?: string;
         error?: string;
       };
     }
@@ -253,6 +263,7 @@ export type RunEvent =
       };
     }
   | { type: "runtime.elapsed"; payload: { ms: number } }
+  | { type: "planning.checked"; payload: { attempt: number; accepted: boolean; reason?: string } }
   | { type: "command.applied"; payload: { commandId: string; result: unknown } }
   | {
       type: "evidence.saved";
@@ -279,6 +290,7 @@ export type EventEnvelope = RunEvent & {
 };
 const ajv = new Ajv.default({ allErrors: true, strict: false });
 const graphValidator = ajv.compile(GraphSchema);
+const proposalValidator = ajv.compile(GraphProposalSchema);
 const budgetValidator = ajv.compile(RunBudgetSchema);
 export function validateGraph(value: unknown): GraphRevision {
   if (!graphValidator(value))
@@ -288,6 +300,11 @@ export function validateGraph(value: unknown): GraphRevision {
       4,
     );
   return value as GraphRevision;
+}
+export function validateGraphProposal(value: unknown): GraphProposal {
+  if (!proposalValidator(value))
+    throw new RalphError(ajv.errorsText(proposalValidator.errors), "invalid_graph", 4);
+  return value as GraphProposal;
 }
 export function validateBudget(value: unknown): RunBudget {
   if (!budgetValidator(value))
@@ -445,6 +462,7 @@ const payloads = {
       modelId: Type.String(),
       durationMs: Type.Number({ minimum: 0 }),
       usage: Type.Optional(UsageSchema),
+      finishReason: Type.Optional(Type.String({ maxLength: 80 })),
       error: Type.Optional(Type.String()),
     },
     object,
@@ -459,6 +477,9 @@ const payloads = {
     object,
   ),
   "runtime.elapsed": Type.Object({ ms: Type.Number({ minimum: 0 }) }, object),
+  "planning.checked": Type.Object({
+    attempt: positive, accepted: Type.Boolean(), reason: Type.Optional(Type.String({ maxLength: 2000 })),
+  }, object),
   "command.applied": Type.Object(
     {
       commandId: Type.String(),

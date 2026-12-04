@@ -350,6 +350,13 @@ it("projects local acceptance while preserving global requirements for final ass
   const final = await criticPrompt(parent, "post", { ...evidence, scope: { ...evidence.scope, stage: "integration" } });
   expect(final).toContain("Both modules pass full validation");
   expect(final).toContain("right-check");
+  const handoff = await criticPrompt(local, "post", {
+    ...evidence, scope: { ...evidence.scope, laterWork: [
+      { nodeId: "tests", writePaths: ["left.test.mjs"], acceptanceCriteria: ["Run store behavior tests"] },
+    ] },
+  });
+  expect(handoff).toContain('"writePaths":["left.test.mjs"]');
+  expect(handoff).toContain("아직 끝나지 않았다는 이유로 감점하지 마세요");
 });
 
 it.each(["validation", "merge"])(
