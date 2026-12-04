@@ -86,7 +86,8 @@ async function captureDesignStates() {
       await page.goto(url);
       const capture = async (state) => {
         const file = `todo-${device}-${state}.png`;
-        await page.screenshot({ path: join(output, file), animations: "disabled", caret: "hide" });
+        await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+        await page.screenshot({ path: join(output, file), fullPage: true, animations: "disabled", caret: "hide" });
         captures.push({ state, device, viewport: `${width} × ${height}`, file });
       };
       await capture("empty");

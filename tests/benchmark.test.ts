@@ -163,6 +163,10 @@ it("embeds matched screenshots in a comparison without revealing run or model id
     const html = await readFile(path, "utf8");
     expect(html.match(/data:image\/png;base64,/g)).toHaveLength(12);
     expect(html).not.toMatch(/secret-(model|run)/);
+    await expect(writeTodoDesignComparison(join(output, "different.html"),
+      { id: "before", design: { status: "rated", directory: folders[0]!, rubricVersion: "v1" } },
+      { id: "after", design: { status: "rated", directory: folders[1]!, rubricVersion: "v2" } }))
+      .rejects.toThrow(/같은 화면 촬영 기준/);
   } finally {
     await rm(output, { recursive: true, force: true });
   }

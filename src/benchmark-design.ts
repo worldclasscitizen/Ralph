@@ -12,7 +12,7 @@ import { parseJsonObject, redact, runCommand, writeJson } from "./util.js";
 
 const browserCheck = fileURLToPath(new URL("../assets/benchmarks/todo-browser-check.mjs", import.meta.url));
 const modelId = "gpt-6.1-terra";
-const rubricVersion = "todo-v2-ui-1";
+const rubricVersion = "todo-v2-ui-2";
 const criteria = {
   hierarchy: "작업의 우선순위와 주요 조작을 바로 알아볼 수 있는가",
   legibility: "글자, 간격, 대비, 긴 제목이 읽기 쉬운가",
@@ -128,6 +128,8 @@ export async function writeTodoDesignComparison(
   baseline: { id: string; design: TodoDesignResult },
   candidate: { id: string; design: TodoDesignResult },
 ) {
+  if (baseline.design.rubricVersion !== candidate.design.rubricVersion)
+    throw new Error("같은 화면 촬영 기준으로 저장한 실행끼리 비교할 수 있습니다.");
   const [a, b] = randomInt(2) === 0 ? [baseline, candidate] : [candidate, baseline];
   const sections = await Promise.all(screenshots.map(async ({ file, label }) => {
     const pair = await Promise.all([a, b].map(async ({ design }, index) =>

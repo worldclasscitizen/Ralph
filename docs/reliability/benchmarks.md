@@ -34,7 +34,7 @@ The `todo` alias selects Todo v2. Use `--suite todo-v1` to replay the original d
 
 Todo v2 gives the planner the user goals and asks it to choose the visual concept, layout, typography, color, mobile behavior, and action feedback. Those decisions are saved in the approved plan and in `design-plan.json`. Browser checks exercise real visible controls and permit accessible button groups, tabs, radio groups, or selects for the status filter.
 
-The functional oracle and visual score are reported separately. Each delivered v2 app is captured at the same desktop and mobile sizes with empty, populated, and undo states. An enabled Codex subscription with GPT-6.1 Terra can review the six anonymized screenshots against the fixed visual rubric. The report retains the reviewer, criterion scores, and evidence. Captures remain available when the visual reviewer is unavailable. Graph runtime and model calls report the execution workload, while the visual review has its own usage record.
+The functional oracle and visual score are reported separately. Each delivered v2 app is captured from the top of the full page at fixed desktop and mobile viewport sizes with empty, populated, and undo states. An enabled Codex subscription with GPT-6.1 Terra can review the six anonymized screenshots against the fixed visual rubric. The report retains the reviewer, criterion scores, and evidence. Captures remain available when the visual reviewer is unavailable. Graph runtime and model calls report the execution workload, while the visual review has its own usage record.
 
 To compare the same repetition side by side, add `--visual` to the compare command. The standalone HTML labels the screenshots A and B. The CLI returns the run IDs mapped to those labels.
 
