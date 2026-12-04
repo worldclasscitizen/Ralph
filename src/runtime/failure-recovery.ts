@@ -15,12 +15,13 @@ import type {
 import type { ProviderGateway } from "../gateway/gateway.js";
 import { routesFor } from "../gateway/routing.js";
 import { gitHead, gitStatus } from "../git.js";
-import type { WorkspaceManager } from "../workspace/manager.js";
+import { git, type WorkspaceManager } from "../workspace/manager.js";
 import type { ExecutionPlan } from "../interaction/approval.js";
 import type { RunStore } from "../storage/run-store.js";
 import { parseJsonObject, RalphError, redact } from "../util.js";
 import { checkGenerationBudget } from "./direction.js";
 import { CONVENTION_NODE } from "../playbooks.js";
+import type { ConventionFinding } from "../conventions.js";
 
 type Decision = {
   action: "repair" | "dependency" | "pause";
@@ -75,7 +76,11 @@ function parseDecision(text: string): Decision {
   return value;
 }
 
-function finalRepair(plan: ExecutionPlan, instruction: string): GraphRevision {
+function finalRepair(
+  plan: ExecutionPlan,
+  instruction: string,
+  writePaths = plan.envelope.writePaths,
+): GraphRevision {
   const graph = plan.graph;
   const original = graph.nodes.filter(
     (node) =>
@@ -90,7 +95,7 @@ function finalRepair(plan: ExecutionPlan, instruction: string): GraphRevision {
     direction: undefined,
     goal: instruction,
     readPaths: plan.envelope.readPaths,
-    writePaths: plan.envelope.writePaths,
+    writePaths,
     acceptanceCriteria: plan.contract.acceptanceCriteria,
     verifierIds: plan.envelope.verifierIds,
   };
@@ -342,6 +347,11 @@ export async function recoverFailedNode(
   const integration = graph.nodes.find((entry) => entry.kind === "integrate");
   const integratedHead =
     integration && state.nodes[integration.nodeId]?.result?.outputHead;
+  const conventionHead = node.nodeId === CONVENTION_NODE &&
+    node.kind === "read" && failed.status === "failed" &&
+    plan.conventions?.independent && workersDone &&
+    integration && state.nodes[integration.nodeId]?.status === "completed"
+    ? integratedHead : undefined;
   if (
     workersDone &&
     ["integrate", "validate"].includes(node.kind) &&
@@ -455,7 +465,7 @@ export async function recoverFailedNode(
       {
         baseHead:
           failed.result?.outputHead ??
-          (node.kind === "validate" ? integratedHead : undefined),
+          (node.kind === "validate" ? integratedHead : conventionHead),
       },
     );
     const { result } = await gateway.invoke(
@@ -593,6 +603,34 @@ export async function recoverFailedNode(
           patchBase: failed.result!.inputHead,
           evidenceId: artifactId,
         });
+      }
+      if (conventionHead) {
+        const rules = new Set(plan.conventions!.sources.filter((source) =>
+          source.kind === "document").map((source) => source.path));
+        const findings = knownEvidence.flatMap((value) =>
+          (value as { findings?: ConventionFinding[] } | null)?.findings ?? []);
+        const reported = new Set(findings.filter((finding) =>
+          rules.has(finding.rulePath)).map((finding) => finding.path));
+        const changed = new Set((await git(manager.projectRoot, [
+          "diff", "--name-only", "--no-renames", "-z", plan.baseHead, conventionHead, "--",
+        ])).split("\0"));
+        const adapters = new Set(reviewerFiles(plan));
+        if (!paths.every((path) => changed.has(path) && reported.has(path) &&
+          !rules.has(path) && !adapters.has(path)))
+          return {
+            waiting: `${node.nodeId}: 검토에서 지적한 승인 범위 내 변경 파일만 자동으로 복구할 수 있습니다. · ${diagnosis}`,
+          };
+        return proposeRecovery(
+          store,
+          plan,
+          target,
+          finalRepair(plan, "문서에 명시된 코드 규칙 위반을 수정합니다.", paths),
+          {
+            action: "repair", diagnosis, workerId: "repair",
+            inputHead: conventionHead, evidenceId: artifactId,
+          },
+          ["repair"],
+        );
       }
       if (
         node.kind === "validate" &&

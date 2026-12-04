@@ -246,6 +246,90 @@ it.each([
   else expect(await readFile(join(root, "update.mjs"), "utf8")).toContain("export default");
 }, 30_000);
 
+it.each(["reported", "unreported"] as const)(
+  "resumes a convention review failure and only repairs the reported file (%s)",
+  async (repairTarget) => {
+    const { root, config, contract: base } = await fixture();
+    const rule = "CONTRIBUTING.md";
+    const file = "update.mjs";
+    const other = "other.mjs";
+    await writeFile(join(root, rule), "New modules use named exports.\n");
+    await git(root, ["add", rule]);
+    await git(root, ["commit", "-m", "Add repository rules"]);
+    config.verifierCommands = [`node --check ${file}`, `node --check ${other}`, "git diff --check"];
+    const contract = validateContract({
+      ...base, goal: "Add modules within the approved scope",
+      include: [file, other], requiredArtifacts: [file, other],
+      conventionReview: true, verifierCommands: config.verifierCommands,
+    }, root);
+    const plan = approvePlan(await planRun(root, contract.goal, { contract, config, mode: "single" }));
+    const original = ProviderGateway.prototype.invoke;
+    let allowRepair = false;
+    let implementationCalls = 0;
+    const spy = vi.spyOn(ProviderGateway.prototype, "invoke").mockImplementation(
+      async function (this: ProviderGateway, ...args) {
+        const [routes, request] = args;
+        const result = (text: string) => ({ route: routes[0]!, result: { exitCode: 0, text } });
+        if (request.role === "worker" && request.nodeId === "work") {
+          implementationCalls++;
+          await writeFile(join(request.projectRoot, file), "export default 'ok';\n");
+          await writeFile(join(request.projectRoot, other), "export const other = 'ok';\n");
+          return result("Created the two modules.");
+        }
+        if (request.nodeId === CONVENTION_NODE && request.role === "critic") {
+          const code = await readFile(join(request.projectRoot, file), "utf8");
+          return result(JSON.stringify({ findings: code.includes("export default") ? [{
+            path: file, rulePath: rule, detail: "Line 1 uses a default export.",
+          }] : [] }));
+        }
+        if (request.nodeId === CONVENTION_NODE && request.role === "contractPlanner") {
+          expect(request.writePaths).toEqual([]);
+          expect(await readFile(join(request.projectRoot, file), "utf8")).toContain("export default");
+          return result(JSON.stringify({
+            action: allowRepair ? "repair" : "pause",
+            diagnosis: "The repository requires named exports.",
+            instruction: "Use the named export without changing either module's behavior.",
+            paths: [repairTarget === "reported" ? file : other],
+          }));
+        }
+        if (request.role === "worker" && request.nodeId === "repair") {
+          expect(request.writePaths).toEqual([file]);
+          expect(await readFile(join(request.projectRoot, other), "utf8")).toContain("export const other");
+          await writeFile(join(request.projectRoot, file), "export const update = 'ok';\n");
+          return result("Switched the module to a named export.");
+        }
+        return original.apply(this, args);
+      },
+    );
+    try {
+      const failed = await startRun(plan);
+      expect(failed.nodes.integrate?.status).toBe("completed");
+      expect(failed.nodes[CONVENTION_NODE]?.status).toBe("failed");
+      expect(failed.status).toBe("failed");
+      allowRepair = true;
+      const resumed = await resumeGraphRun(root, plan.runId);
+      expect(implementationCalls).toBe(1);
+      if (repairTarget === "unreported") {
+        expect(resumed.status).toBe("failed");
+        expect(resumed.nodes.repair).toBeUndefined();
+        expect(await git(root, ["rev-parse", "HEAD"])).toBe(plan.baseHead);
+        return;
+      }
+      expect(resumed.status, resumed.message).toBe("completed");
+      expect(resumed.latestRecovery).toMatchObject({
+        nodeId: CONVENTION_NODE, workerId: "repair", reused: ["work"],
+        inputHead: failed.nodes.integrate?.result?.outputHead,
+      });
+      for (const id of ["integrate", CONVENTION_NODE, "validate"])
+        expect(resumed.nodes[id]).toMatchObject({ status: "completed", generation: 1 });
+      expect(await readFile(join(root, file), "utf8")).toContain("export const update");
+      expect(await readFile(join(root, other), "utf8")).toContain("export const other");
+    } finally {
+      spy.mockRestore();
+    }
+  }, 30_000,
+);
+
 it("projects local acceptance while preserving global requirements for final assessment and all safety constraints", async () => {
   const parent = validateContract({ taskType: "backend_core", goal: "Deliver two modules", include: ["left.mjs", "right.mjs"], exclude: ["*.test.mjs"], requirements: ["Use two workers", "Both modules pass full validation"], constraints: ["Never modify tests"], acceptanceCriteria: ["Both modules pass"], verifierCommands: ["left-check", "right-check"], requiredArtifacts: ["left.mjs", "right.mjs"] }, "/project");
   const original = structuredClone(parent);

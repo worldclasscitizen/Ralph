@@ -352,7 +352,8 @@ export async function startRun(
               }
             : undefined,
           repairPaths: fix?.paths,
-          reviewRoute: fix && node.nodeId === "repair" ? reviewerRepairAudit(plan) : undefined,
+          reviewRoute: fix && node.nodeId === "repair" && source?.type === "node.status" &&
+            source.payload.failure?.stage === "review" ? reviewerRepairAudit(plan) : undefined,
           plan,
           node,
           store,
