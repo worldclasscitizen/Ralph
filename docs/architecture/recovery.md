@@ -1,6 +1,14 @@
-# Inspecting interrupted execution
+# Recovery and interrupted runs
 
-Normal stopped runs resume with ralph resume RUN_ID. Durable completed results are reused. Invocation/iteration budgets never reset. If a call has no confirmed outcome, resume refuses to start another worker.
+## Automatic recovery
+
+A node can retry or enter diagnosis while unrelated branches continue. If Ralph can recover safely, it uses the existing attempt budget and preserves independent verified results. A new graph revision can add a repair or a missing dependency within the approved scope.
+
+In the current source checkout, a transient final-review transport failure can reuse the verified integrated result when its input and checks still match the saved checkpoint. A convention finding can trigger a repair from that integrated commit for files supported by the finding and covered by the original approval. The convention check and final validation run again after the repair. [Verification](../reliability/verification.md)
+
+## Resume an interrupted run
+
+Normal stopped runs resume with `ralph resume RUN_ID`. Durable completed results are reused. Invocation/iteration budgets never reset. If a call has no confirmed outcome, resume refuses to start another worker.
 
 For an interrupted Worker workspace, first confirm the old supervisor and every provider subprocess have ended using the operating system's process tools. Check the retained files and any external effects. Then request a local inspection:
 

@@ -31,3 +31,11 @@ ralph config invariant list
 ```
 
 An approved contract may authorize one frozen change with `allow-frozen:<path>`. Ralph records that exception in the contract hash instead of treating it as an invisible bypass.
+
+## Review and coding conventions
+
+Ralph looks for applicable repository convention documents and patterns in existing code. Small changes can receive the guidance in their worker instructions. Larger changes can add a **Code conventions** node between integration and final verification. That node checks the changed code for material naming, formatting, and structural issues tied to documented rules. Read-only answers skip coding-convention checks. [Architecture](../architecture/index.md)
+
+The current source uses structured review responses where transports support them. Ralph validates the exact required criteria and computes the verdict locally. Critic and adjudicator calls have no Ralph-imposed invocation deadline. Cancellation and the approved attempt and revision budgets still apply. Deterministic check commands and other provider roles keep their own deadlines.
+
+Todo benchmark review prefers a different provider from the implementing worker. The current source can use the implementing provider in a fresh call if the other eligible reviewers are unavailable. The report labels that choice. A retry of review can reuse an unchanged, already verified integrated result. [Benchmark and review policy](benchmarks.md) · [Recovery](../architecture/recovery.md)

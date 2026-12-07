@@ -8,7 +8,7 @@ export default defineConfig({
   themeConfig: {
     nav: [
       { text: "Guide", link: "/getting-started" },
-      { text: "Reliability", link: "/reliability/verification" },
+      { text: "Dashboard", link: "/dashboard/" },
       { text: "Reference", link: "/reference/cli" },
       { text: "Roadmap", link: "/project/roadmap" },
     ],
@@ -18,6 +18,7 @@ export default defineConfig({
         items: [
           { text: "Install and first run", link: "/getting-started" },
           { text: "Adoption", link: "/ADOPTION" },
+          { text: "Ralph Dashboard", link: "/dashboard/" },
         ],
       },
       {
@@ -34,14 +35,13 @@ export default defineConfig({
           { text: "Verification gates", link: "/reliability/verification" },
           { text: "Benchmarks", link: "/reliability/benchmarks" },
           { text: "Coverage baseline", link: "/reliability/COVERAGE_BASELINE" },
-          { text: "Control Center", link: "/dashboard/" },
         ],
       },
       {
-        text: "Graph migration",
+        text: "Release history and migration",
         items: [
           { text: "v0.2 to v0.3", link: "/migration/v0.3" },
-          { text: "Release readiness", link: "/project/v0.3-readiness" },
+          { text: "Ralph 0.4.2", link: "/releases/0.4.2" },
         ],
       },
       {

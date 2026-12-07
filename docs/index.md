@@ -3,21 +3,21 @@ layout: home
 
 hero:
   name: Ralph
-  text: Graph-native agent orchestration
-  tagline: Isolated Ralph Loops, durable evidence, and guarded Git results. Version 0.4.2.
+  text: A local AI harness for verified work
+  tagline: Plan the task, run independent work in parallel, and follow the results in a local dashboard.
   actions:
     - theme: brand
       text: Get started
       link: /getting-started
     - theme: alt
-      text: Reliability model
-      link: /reliability/verification
+      text: Explore the dashboard
+      link: /dashboard/
 
 features:
-  - title: Your local graph
-    details: Decompose independent work into a DAG, run isolated workers, and inspect each node before results reach your branch.
-  - title: Evidence, not context faith
-    details: Contracts, EvidencePackets, deterministic verification, critic evidence, and Git checkpoints remain recoverable outside any model session.
-  - title: Quality, time, and cost
-    details: Quality is the primary objective. Faster or cheaper routes win only inside Ralph's explicit quality-equivalent candidate band; benchmark confidence intervals govern release comparisons.
+  - title: Parallel work with dependencies
+    details: Run independent workers in separate Git worktrees and wait for the required results before integrating.
+  - title: Models for each task
+    details: Connect subscriptions and API accounts. Ralph assigns models from the connections you enable.
+  - title: Evidence you can reopen
+    details: Follow live nodes, inspect checks and API cost estimates, and reopen the last graph when a run finishes.
 ---

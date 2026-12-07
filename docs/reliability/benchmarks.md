@@ -1,6 +1,6 @@
 # Benchmarking
 
-The packaged `ralph-quality-24-v1` suite contains six task types with four difficulty and risk levels each. These are live repository tasks with hidden deterministic checks, not the 24 synthetic Critic unit fixtures.
+The packaged `ralph-quality-24-v1` suite contains six task types with four difficulty and risk levels each. These are live repository tasks with hidden deterministic checks.
 
 ```bash
 ralph benchmark run --repetitions 5
@@ -11,9 +11,9 @@ ralph benchmark baseline set <run-id>
 ralph benchmark calibrate <run-id> --case <case-id> --repetition 1 --outcome pass --note "human evidence review"
 ```
 
-Release candidates should use ten repetitions. Beta development uses five by default.
+Use ten repetitions for candidate release comparisons and five for development comparisons.
 
-v0.3 runs these cases through the graph planner and the same approval/execution engine as the CLI. Independent tasks can become parallel workers; a validated single-worker fallback remains possible. Use the identical suite, models, budgets and repetitions on the fixed v0.2 checkout for comparison. No such live comparison has been completed for this beta.
+The suite uses the graph planner and the same execution engine as the CLI. Independent tasks can become parallel workers when the plan validates. Use the same suite version, models, budgets, and repetitions when comparing runs.
 
 The primary metric is **Qualified Success Rate**: Ralph must finish successfully and the hidden verifier must pass. Independent Critic scores remain separate supporting evidence. Sampled human calibration can be attached without replacing deterministic results. Reports also retain Wilson 95% intervals, bootstrap 95% mean intervals, p50/p95 duration, token use, iteration count, and official estimated cost when the provider supplies it.
 
@@ -21,7 +21,7 @@ A cheaper or faster route is accepted automatically only when qualified quality 
 
 ## Todo app
 
-Run the current Todo v2 workload and retain the project, dashboard session and design evidence:
+The 0.4.2 package includes Todo v1. The current source checkout also includes Todo v2 and makes it the default for the `todo` alias. Build the checkout and run this command with its CLI to retain the project, dashboard session, and design evidence.
 
 ```bash
 output=$(mktemp -d "$HOME/Downloads/Ralph Todo Benchmark-XXXXXX")
@@ -30,7 +30,7 @@ ralph benchmark run --suite todo-v2 --case todo-app --repetitions 1 --keep "$out
 
 The source checkout automatically records each benchmark run with results, including failed runs, in `.ralph/benchmark-history/<run-id>.md`. The Markdown records contain the suite version, timestamps, outcomes, available scores, elapsed time, and available model call and API cost figures. The directory is ignored by Git. These records remain available after the corresponding Downloads folders are removed. Keep screenshots, recordings, and generated project files in the Downloads folder for that run.
 
-The `todo` alias selects Todo v2. Use `--suite todo-v1` to replay the original design brief and checks. The 24-case quality suite remains at v1. Compare results within the same benchmark version. Get the maintainer's approval before changing conditions that affect comparability and keep the recorded version on historical results.
+Use `--suite todo-v1` to replay the original design brief and checks. The 24-case quality suite remains at v1. Compare results within the same benchmark version. Get the maintainer's approval before changing conditions that affect comparability and keep the recorded version on historical results.
 
 Todo v2 gives the planner the user goals and asks it to choose the visual concept, layout, typography, color, mobile behavior, and action feedback. Those decisions are saved in the approved plan and in `design-plan.json`. Browser checks exercise real visible controls and permit accessible button groups, tabs, radio groups, or selects for the status filter.
 
