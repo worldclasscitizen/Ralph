@@ -44,7 +44,7 @@ export const NodeSchema = Type.Object(
       ["worker", "read", "integrate", "validate"].map((x) => Type.Literal(x)),
     ),
     taskType: Type.Union(TASK_TYPES.map((x) => Type.Literal(x))),
-    title: Type.Optional(Type.String({ minLength: 1, maxLength: 24, pattern: "^[^\\r\\n\\u2028\\u2029]+$" })),
+    title: Type.Optional(Type.String({ minLength: 1, maxLength: 24, pattern: "^[^\\r\\n\u2028\u2029]+$" })),
     goal: Type.String({ minLength: 1 }),
     direction: Type.Optional(Type.String({ minLength: 1, maxLength: 4000 })),
     readPaths: strings,
@@ -104,6 +104,11 @@ export const GraphProposalSchema = Type.Object({
   workers: Type.Array(Type.Object({ ...proposedWorker.properties, prerequisites: Type.Optional(prerequisites) }, object), { minItems: 1 }),
   orderDependencies: Type.Array(Type.Object({ from: id, to: id }, object)),
 }, object);
+// Structured-output transports require every object property, while older proposals may omit prerequisites.
+export const GraphProposalOutputSchema = Type.Object({
+  ...GraphProposalSchema.properties,
+  workers: Type.Array(Type.Object({ ...proposedWorker.properties, prerequisites }, object), { minItems: 1 }),
+}, object);
 export type GraphProposal = Static<typeof GraphProposalSchema>;
 const designText = Type.String({ minLength: 1, maxLength: 500, pattern: "\\S" });
 export const TodoDesignPlanSchema = Type.Object({
@@ -118,6 +123,10 @@ export const TodoDesignPlanSchema = Type.Object({
 export type TodoDesignPlan = Static<typeof TodoDesignPlanSchema>;
 export const TodoDesignProposalSchema = Type.Object({
   ...GraphProposalSchema.properties,
+  designPlan: TodoDesignPlanSchema,
+}, object);
+export const TodoDesignProposalOutputSchema = Type.Object({
+  ...GraphProposalOutputSchema.properties,
   designPlan: TodoDesignPlanSchema,
 }, object);
 export type NodeStatus =

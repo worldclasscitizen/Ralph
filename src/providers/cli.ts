@@ -416,10 +416,12 @@ export class CodexBuiltinAdapter extends CliAdapter {
           ),
         }
       : undefined;
+    const failure = events.findLast((event) => event.type === "turn.failed")?.error as
+      { message?: unknown } | undefined;
     const normalized = this.resultFrom(
       text,
       result.exitCode,
-      result.stderr,
+      typeof failure?.message === "string" ? failure.message : result.stderr,
       sessionId,
     );
     return {

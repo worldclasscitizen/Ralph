@@ -117,6 +117,20 @@ it("runs Codex without interactive approval while retaining the sandbox on start
     run.mockRestore();
   }
 });
+it("preserves a structured Codex failure when stderr omits the provider message", async () => {
+  const message = "Invalid schema for response_format: missing required field";
+  const run = vi.spyOn(util, "runCommand").mockResolvedValue({
+    stdout: JSON.stringify({ type: "turn.failed", error: { message } }),
+    stderr: "",
+    exitCode: 1,
+  });
+  try {
+    const result = await new CodexBuiltinAdapter().invoke(request, new AbortController().signal);
+    expect(result.error?.message).toBe(message);
+  } finally {
+    run.mockRestore();
+  }
+});
 it.each(["claude-sonnet-5-5-medium", "gpt-oss-120b-medium"])(
   "blocks %s on the Gemini subscription before invoking the CLI",
   async (modelId) => {

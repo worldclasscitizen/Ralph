@@ -16,7 +16,7 @@ import { pendingComputerUse, submitComputerUse } from "../src/runtime/computer-u
 import { loadConfig, saveConfig } from "../src/state.js";
 import { TASK_TYPES, type ProjectConfig, type RiskTier } from "../src/types.js";
 import { git } from "../src/workspace/manager.js";
-import { DEFAULT_BUDGET } from "../src/graph/schema.js";
+import { DEFAULT_BUDGET, TodoDesignProposalOutputSchema } from "../src/graph/schema.js";
 import { BASELINE_NODE } from "../src/playbooks.js";
 
 const route = {
@@ -455,6 +455,12 @@ it("records the Todo design decisions in the exact approved plan", async () => {
   const config = { ...await loadConfig(root), todoBenchmarkVersion: 2 as const };
   const plan = await planRun(root, contract.goal, { contract, config });
   expect(model.mock.calls[0]?.[0].prompt).toContain("In designPlan, choose a visual concept");
+  const transport = model.mock.calls[0]?.[0].outputSchema as typeof TodoDesignProposalOutputSchema;
+  const workerOutput = transport.properties.workers.items;
+  expect(workerOutput.required?.slice().sort()).toEqual(Object.keys(workerOutput.properties).sort());
+  const titlePattern = workerOutput.properties.title.pattern!;
+  expect(titlePattern).not.toContain("\\u");
+  expect(new RegExp(titlePattern).test("작업\u2028구현")).toBe(false);
   expect(plan.designPlan).toEqual(designPlan);
   const approved = approvePlan(plan);
   await expect(startRun({ ...approved, designPlan: { ...designPlan, concept: "changed" } }))

@@ -3,7 +3,7 @@ import type { ContextSnapshot } from "../context/snapshot.js";
 import type { ProviderGateway } from "../gateway/gateway.js";
 import { routesFor } from "../gateway/routing.js";
 import { compileGraph, compileGraphProposal, type GraphEnvelope, type singleGraph } from "../graph/compiler.js";
-import { digest, GraphProposalSchema } from "../graph/schema.js";
+import { digest, GraphProposalOutputSchema } from "../graph/schema.js";
 import { attachQualityNodes } from "../playbooks.js";
 import { graphPlannerPrompt } from "../prompts.js";
 import type { RunStore } from "../storage/run-store.js";
@@ -11,7 +11,7 @@ import type { TaskContract } from "../types.js";
 import { parseJsonObject, RalphError, redact } from "../util.js";
 
 const text = Type.String({ pattern: "\\S", maxLength: 2400 });
-const designSchema = Type.Object({ design: text, proposal: GraphProposalSchema }, { additionalProperties: false });
+const designSchema = Type.Object({ design: text, proposal: GraphProposalOutputSchema }, { additionalProperties: false });
 const judgeSchema = Type.Object({
   choice: Type.Union([Type.Literal("a"), Type.Literal("b")]),
   reason: text,

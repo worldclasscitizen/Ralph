@@ -7,7 +7,7 @@ import type {
 } from "./types.js";
 import { loadRubric } from "./evaluator.js";
 import { AssessedTaskContractDraftSchema } from "./contracts.js";
-import { GraphProposalSchema, TodoDesignProposalSchema } from "./graph/schema.js";
+import { GraphProposalOutputSchema, TodoDesignProposalOutputSchema } from "./graph/schema.js";
 import type { GraphEnvelope } from "./graph/compiler.js";
 import { ContractReviewSchema, RequestDraftSchema } from "./interaction/request-planning.js";
 import type { ContextSnapshot } from "./context/snapshot.js";
@@ -118,7 +118,7 @@ Ralph creates the integration and final validation steps, file handoff edges, an
 - verifierIds contain the EXACT approved command strings below. Each worker chooses the local checks it owns. Assign new tests and checks to the worker that owns the relevant files, or to the final integrated verification if they require all outputs.
 - requiredCapabilities must be a subset of the available capability IDs below. Use [] when that list is empty; do not invent skill labels.
 - writePaths contain only each worker's approved file scope.
-- Declare prerequisites only for an executable on PATH or a readable project file that must already be available when a worker starts. Use {kind:"tool",name} or {kind:"file",path}. Use flow.inputs for files produced by another worker. Do not guess prerequisites or list tools the worker itself will install.
+- Declare prerequisites only for an executable on PATH or a readable project file that must already be available when a worker starts. Use {kind:"tool",name} or {kind:"file",path}. Use flow.inputs for files produced by another worker. Do not guess prerequisites or list tools the worker itself will install. Use prerequisites: [] when none apply.
 - readPaths and writePaths stay within the allowed paths. Honor minWorkers when supplied. If workers must touch the same file, pass the earlier change through an artifact dependency. Input paths must be covered by the consumer's readPaths and declared by the producer.
 - Worker IDs must be unique and must not use integrate, validate, repair, ralph-playbook-baseline, or ralph-convention-review.
 - Every node has explicit acceptanceCriteria and budget.maxIterations from 1 to 6. Do not modify files during planning.
@@ -129,7 +129,7 @@ Allowed write paths: ${JSON.stringify(envelope.writePaths)}
 Excluded paths: ${JSON.stringify(envelope.exclude)}
 Approved verifier command strings: ${JSON.stringify(envelope.verifierIds)}
 Available capability IDs: ${JSON.stringify(envelope.capabilities ?? [])}
-Graph JSON Schema: ${JSON.stringify(design ? TodoDesignProposalSchema : GraphProposalSchema)}
+Graph JSON Schema: ${JSON.stringify(design ? TodoDesignProposalOutputSchema : GraphProposalOutputSchema)}
 Contract: ${JSON.stringify(contract)}
 Previous compilation errors: ${feedback || "none"}`;
 }

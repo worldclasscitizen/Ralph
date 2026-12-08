@@ -12,7 +12,7 @@ import { ProviderGateway } from "../gateway/gateway.js";
 import { routesFor } from "../gateway/routing.js";
 import { BudgetCounter } from "../runtime/budget.js";
 import {
-  DEFAULT_BUDGET, GraphProposalSchema, TodoDesignProposalSchema, validateTodoDesignProposal,
+  DEFAULT_BUDGET, GraphProposalOutputSchema, TodoDesignProposalOutputSchema, validateTodoDesignProposal,
   type GraphRevision, type TodoDesignPlan,
 } from "../graph/schema.js";
 import {
@@ -360,7 +360,7 @@ export async function planRun(
               nodeId: "graph-planner",
               role: "contractPlanner",
               projectRoot,
-              outputSchema: design ? TodoDesignProposalSchema : GraphProposalSchema,
+              outputSchema: design ? TodoDesignProposalOutputSchema : GraphProposalOutputSchema,
               prompt: graphPlannerPrompt(contract, runId, envelope, feedback, design),
             },
             signal,
