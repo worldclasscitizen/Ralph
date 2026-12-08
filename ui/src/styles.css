@@ -2675,7 +2675,10 @@ meter {
 .review-activity[aria-pressed="true"], .review-report[aria-pressed="true"] { border-color: var(--active-border); }
 .review-event-detail { position: sticky; top: 0; }
 .review-event-detail > .review-tag { justify-self: start; }
-.review-page dl { margin: 0; }
+.review-page dl {
+  grid-template-columns: minmax(0, 1fr);
+  margin: 0;
+}
 .review-value {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);

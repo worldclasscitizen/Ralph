@@ -120,6 +120,14 @@ test("approves the reviewed plan once and applies an ordinary result automatical
     await view(page, "타임라인").click();
     await expect(page.locator(".review-page").getByRole("heading", { name: "실행 타임라인" })).toBeVisible();
     await expect(page.locator(".review-page").getByRole("button", { name: /호출 종료.*gpt-6.2-sol/ })).toBeVisible();
+    const elapsedTime = page.locator(".review-event-detail .review-value")
+      .filter({ hasText: "경과 시각" }).locator("dd");
+    await expect(elapsedTime).toHaveText(/^\+\d{2}:\d{2}$/);
+    expect(await elapsedTime.evaluate((element) => {
+      const text = document.createRange();
+      text.selectNodeContents(element);
+      return text.getClientRects().length;
+    })).toBe(1);
     await view(page, "노드 상세").click();
     await page.getByLabel("노드 선택").selectOption("work");
     await expect(page.getByRole("heading", { name: "실제 수행 단계" })).toBeVisible();
