@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import type { Decision } from "../../src/dashboard/decision-result";
 import { useText } from "./locale";
+import { ArenaSummary } from "./run-review";
 
 export type DecisionAction =
   | { kind: "question"; questionId: string; answers: Record<string, string> }
@@ -90,6 +91,7 @@ export function DecisionPanel({ decision, hidden, dismiss, submit, readChanges }
                 <dt>{t("모델 후보", "Model candidates")}</dt><dd>{decision.models.join(" · ")}</dd>
               </>}
             </dl>
+            {decision.arena && <ArenaSummary arena={decision.arena} />}
             <p className="decision-hint">{t("그래프의 노드를 누르면 작업 내용과 완료 기준을 볼 수 있어요.", "Select a node to see what it will do and how it will be checked.")}</p>
           </>}
           {decision.kind === "final" && <>

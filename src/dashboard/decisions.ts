@@ -9,6 +9,7 @@ import type { RunStore } from "../storage/run-store.js";
 import { git } from "../workspace/manager.js";
 import { redact } from "../util.js";
 import type { Decision } from "./decision-result.js";
+import { reviewArena } from "./run-review.js";
 
 async function saved<T>(store: RunStore, name: string): Promise<T | undefined> {
   try {
@@ -36,7 +37,8 @@ export async function runDecision(store: RunStore, state: GraphRunState, showDif
     const models = workers.flatMap((node) =>
       candidateRoutes(plan.config, { ...plan.contract, taskType: node.taskType }).map((route) => route.modelId));
     return { kind: "plan", token: planHash(plan), scope: plan.contract.include,
-      workers: workers.length, checks: plan.envelope.verifierIds, models: [...new Set(models)] };
+      workers: workers.length, checks: plan.envelope.verifierIds, models: [...new Set(models)],
+      arena: await reviewArena(store, (plan as ExecutionPlan & { arena?: unknown }).arena) };
   }
   if (state.message !== FINAL_CONFIRMATION || !plan.approvedHash || classifyRisk(plan.contract) !== "T3")
     return null;

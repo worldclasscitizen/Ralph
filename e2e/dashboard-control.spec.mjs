@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { access, readFile, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -44,6 +45,9 @@ async function withDashboard(page, options, exercise) {
 
 const node = (page, id) =>
   page.getByRole("button", { name: `Inspect ${id}`, exact: true });
+const view = (page, name) =>
+  page.getByRole("navigation", { name: "세션 화면", exact: true }).getByRole("button", { name, exact: true });
+
 
 test("approves the reviewed plan once and applies an ordinary result automatically", async ({ page }) => {
   await withDashboard(page, {}, async ({ root, plan }) => {
@@ -69,6 +73,60 @@ test("approves the reviewed plan once and applies an ordinary result automatical
     await expect.poll(async () => (await store.state()).status).toBe("completed");
     await expect(panel).toHaveCount(0);
     expect(await git(root, ["rev-list", "--count", `${proposal.baseHead}..HEAD`])).toBe("1");
+
+    // Exercise controlled usage on the real journal in addition to the mock provider's unpriced calls.
+    const revision = (await store.state()).revision;
+    const attemptId = randomUUID();
+    const invocation = { attemptId, nodeId: "work", generation: 0, iteration: 1,
+      connectionId: "openai:api", modelId: "gpt-6.2-sol" };
+    await expect.poll(async () => Boolean(await store.liveOwner())).toBe(false);
+    await store.acquire();
+    try {
+      await store.append({ type: "invocation.started",
+        payload: { ...invocation, role: "worker", invocationId: randomUUID() } }, revision);
+      await store.append({ type: "invocation.finished", payload: {
+        ...invocation, durationMs: 1250, usage: { inputTokens: 1000, cachedTokens: 0, outputTokens: 100, totalTokens: 1100 },
+      } }, revision);
+    } finally {
+      await store.release();
+    }
+
+    const reviewUrl = new URL(`/api/v2/runs/${proposal.runId}/review?node=work`, page.url()).href;
+    expect((await page.request.get(reviewUrl)).status()).toBe(403);
+    const response = await page.request.get(reviewUrl, { headers: { "X-Ralph-Token": controlToken } });
+    expect(response.ok()).toBe(true);
+    const review = await response.json();
+    expect(review.request).toBe("Approve a plan from the dashboard");
+    expect(review.result.outputHead).toBe(await git(root, ["rev-parse", "HEAD"]));
+    expect(review.node.evidence.some((entry) => entry.checks.some((check) => check.exitCode === 0))).toBe(true);
+    expect(review.calls.find((call) => call.id === attemptId)).toMatchObject({ tokens: 1100, durationMs: 1250, usd: 0.003 });
+    expect(review).not.toHaveProperty("config");
+
+    await page.locator(".review-request summary").click();
+    await expect(page.locator(".review-request p")).toHaveText(review.request);
+    await view(page, "비용").click();
+    const costs = page.getByRole("table", { name: "호출별 비용" });
+    await expect(costs.getByRole("columnheader", { name: "API 환산 비용 (USD)" })).toBeVisible();
+    await expect(costs.getByRole("row").filter({ hasText: "gpt-6.2-sol" })).toContainText("1,100");
+    await expect(costs.getByRole("row").filter({ hasText: "gpt-6.2-sol" })).toContainText("$0.0030");
+    await expect(costs.getByRole("row")).toHaveCount(review.calls.length + 1);
+    await expect(page.getByText(/사용량 또는 단가를 확인할 수 없는 호출/)).toBeVisible();
+    await view(page, "완료 결과").click();
+    await expect(page.locator(".review-page").getByText(review.result.outputHead.slice(0, 12))).toBeVisible();
+    await expect(page.locator(".review-page").getByText("right.txt", { exact: true })).toBeVisible();
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await view(page, "타임라인").click();
+    await expect(page.locator(".review-page").getByRole("heading", { name: "실행 타임라인" })).toBeVisible();
+    await expect(page.locator(".review-page").getByRole("button", { name: /호출 종료.*gpt-6.2-sol/ })).toBeVisible();
+    await view(page, "노드 상세").click();
+    await page.getByLabel("노드 선택").selectOption("work");
+    await expect(page.getByRole("heading", { name: "실제 수행 단계" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "계획의 완료 기준" })).toBeVisible();
+    await expect(page.locator(".review-node-evidence").getByText("exit 0").first()).toBeVisible();
+    await expect(page.locator(".review-node-observation").getByText("부분 관측", { exact: true })).toBeVisible();
+    expect(await page.locator(".review-page").evaluate((panel) => panel.scrollWidth <= panel.clientWidth)).toBe(true);
+
   });
 });
 
@@ -83,6 +141,10 @@ test("answers a numbered question or types an answer in the same session before 
     expect(run).toBeTruthy();
     const panel = page.getByRole("complementary", { name: "확인 요청" });
     await expect(panel.getByRole("heading", { name: "알림을 언제 보여줄까요?" })).toBeVisible();
+    await page.getByRole("button", { name: /^보고/ }).click();
+    await expect(page.locator(".review-page").getByRole("heading", { name: "보고 센터" })).toBeVisible();
+    await expect(page.locator(".review-report").first()).toHaveAttribute("data-priority", "input");
+    await page.getByRole("button", { name: "확인 요청 보기", exact: true }).last().click();
     await expect(panel.getByRole("button", { name: "답변 보내기" })).toBeDisabled();
     await panel.getByText("중요한 알림만 표시", { exact: true }).click();
     await expect(panel.getByRole("radio", { name: "중요한 알림만 표시" })).toBeChecked();
@@ -226,6 +288,12 @@ test("automatic recovery delivers verified files and keeps the failed attempt vi
     await expect(node(page, "validate")).toHaveAttribute("data-tone", "error");
     await page.getByLabel("그래프 이력").selectOption("latest");
     await expect(node(page, "validate")).toHaveAttribute("data-tone", "done");
+    await view(page, "타임라인").click();
+    await page.getByLabel("이벤트 유형").selectOption("recovery");
+    await expect(page.locator(".review-activity").first()).toContainText(/복구|재시도/);
+    await page.getByRole("button", { name: /^보고/ }).click();
+    await expect(page.locator(".review-report").first()).toHaveAttribute("data-priority", "incident");
+    await expect(page.locator('.review-report[data-priority="result"]').first()).toBeVisible();
   });
 });
 
