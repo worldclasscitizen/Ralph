@@ -22,6 +22,7 @@ import { parseJsonObject, RalphError, redact } from "../util.js";
 import { checkGenerationBudget } from "./direction.js";
 import { CONVENTION_NODE } from "../playbooks.js";
 import type { ConventionFinding } from "../conventions.js";
+import { runProofCommand, verificationEnvironment } from "../verifier.js";
 
 type Decision = {
   action: "repair" | "dependency" | "pause";
@@ -31,8 +32,55 @@ type Decision = {
   dependencies?: string[];
 };
 type Applied = { graph: GraphRevision; requeued?: boolean };
-type RecoveryResult = { apply: () => Promise<Applied> } | { waiting: string };
+type RecoveryResult = { apply: () => Promise<Applied> } | { waiting: string; operator?: true };
 type Target = { node: NodeSpec; state: NodeState };
+
+const premiseRefuted = "반복 실패가 공유한 가정이 반증됐습니다.";
+
+async function reassessPremise(store: RunStore, plan: ExecutionPlan, state: GraphRunState,
+  manager: WorkspaceManager, signal: AbortSignal, { node, state: failed }: Target) {
+  const probe = plan.contract.premiseProbe;
+  if (!probe || node.kind !== "worker" || !failed.result?.outputHead) return;
+  const inputHead = failed.result.outputHead;
+  const sources = await Promise.all(failed.result.evidenceIds.map(async (id) => ({
+    id, artifact: await store.artifact(id) as { premiseReview?: { assumption: string; failedGate: string } },
+  })));
+  const source = sources.find(({ artifact }) => artifact?.premiseReview);
+  if (!source) return;
+
+  const history = await store.readAfter();
+  for (const event of history) {
+    if (event.type !== "evidence.saved" || event.payload.nodeId !== node.nodeId || event.payload.summary !== premiseRefuted) continue;
+    const evidence = await store.artifact(event.payload.artifactId) as { sourceEvidenceId?: string; inputHead?: string; outcome?: string };
+    if (evidence.sourceEvidenceId === source.id && evidence.inputHead === inputHead && evidence.outcome === "refuted")
+      return { evidenceId: event.payload.artifactId, evidence, summary: premiseRefuted };
+  }
+
+  // Each observation gets a clean worktree, including after an inconclusive attempt.
+  const nodeIndex = plan.graph.nodes.findIndex((entry) => entry.nodeId === node.nodeId);
+  const workspace = await manager.prepare(`premise-${plan.graph.revision}-${nodeIndex}-${state.seq}`,
+    node.generation, [], { baseHead: inputHead });
+  const environment = verificationEnvironment();
+  let result: Awaited<ReturnType<typeof runProofCommand>> | undefined;
+  let probeError: string | undefined;
+  try {
+    result = await runProofCommand(workspace.root, probe.command, signal);
+  } catch (error) {
+    signal.throwIfAborted();
+    probeError = redact(String(error));
+  }
+  const observed = result ? result.stdout + "\n" + result.stderr : "";
+  const confirmed = observed.includes(probe.confirms);
+  const refuted = observed.includes(probe.refutes);
+  const outcome = result?.exitCode === 0 && confirmed !== refuted
+    ? (confirmed ? "confirmed" : "refuted") : "inconclusive";
+  const evidence = { ...source.artifact.premiseReview, sourceEvidenceId: source.id, inputHead, environment, outcome, result, probeError };
+  const summary = outcome === "confirmed" ? "반복 실패가 공유한 가정을 확인했습니다."
+    : outcome === "refuted" ? premiseRefuted
+      : "반복 실패가 공유한 가정을 확인할 수 없어 운영자 판단이 필요합니다.";
+  const evidenceId = await store.recordEvidence(node.nodeId, plan.graph.revision, summary, evidence);
+  return { evidenceId, evidence, summary };
+}
 
 const requiresInspection = new Set([
   "scope_violation",
@@ -47,6 +95,7 @@ const requiresInspection = new Set([
   "git_failure",
   "authentication",
   "playbook_evidence_missing",
+  "prerequisite_unavailable",
 ]);
 const transient = new Set(["EAGAIN", "EMFILE", "ENFILE"]);
 const resumableReview = new Set(["providers_blocked", "timeout", ...transient]);
@@ -87,7 +136,7 @@ function finalRepair(
       ["worker", "read"].includes(node.kind) && node.nodeId !== "repair" && node.nodeId !== CONVENTION_NODE,
   );
   const worker = original.find((node) => node.kind === "worker")!;
-  const { flow, ...repairBase } = worker;
+  const { flow, prerequisites, ...repairBase } = worker;
   const repair: NodeSpec = {
     ...repairBase,
     nodeId: "repair",
@@ -321,6 +370,7 @@ export async function recoverFailedNode(
     if (failures.length > 1)
       return { waiting: `${node.nodeId}: ${error} · 검토만 다시 시도했지만 실패했습니다.` };
     return { apply: async () => {
+      await store.recordEvidence(node.nodeId, graph.revision, "검토 연결 오류로 저장된 구현을 사용해 검토만 다시 시도합니다.", { failure: failed.failure, generation: node.generation });
       await store.append({
         type: "node.status", payload: { nodeId: node.nodeId, generation: node.generation, status: "pending" },
       }, graph.revision);
@@ -330,6 +380,9 @@ export async function recoverFailedNode(
       return { graph, requeued: true };
     } };
   }
+  const premise = await reassessPremise(store, plan, state, manager, signal, target);
+  if (premise && premise.evidence.outcome !== "confirmed")
+    return { waiting: `${node.nodeId}: ${premise.summary}`, operator: true };
   if (
     repairs >= plan.budget.maxRepairs ||
     graph.revision >= plan.budget.maxRevisions
@@ -415,6 +468,7 @@ export async function recoverFailedNode(
     const knownEvidence = await Promise.all(
       (failed.result?.evidenceIds ?? []).map((id) => store.artifact(id)),
     );
+    if (premise) knownEvidence.unshift(premise.evidence);
     if (
       knownEvidence.some(
         (value) =>
@@ -456,6 +510,7 @@ export async function recoverFailedNode(
       "Use repair for an approved in-workspace fix. Give exact relative files and a short fix instruction. Preserve the original acceptance criteria, validator and outputs.",
       "Use dependency only when the failed worker is missing an input from a listed completed worker. Give the producer IDs.",
       "Use pause for external adapters, missing permission, ambiguous side effects or insufficient evidence.",
+      "If the evidence shows repeated failures, identify the assumption common to the attempts. Propose a repair only when already recorded observations support the next approach.",
       redact(JSON.stringify(details)).slice(0, 18000),
     ].join("\n");
     const workspace = await manager.prepare(
@@ -502,6 +557,7 @@ export async function recoverFailedNode(
       failure: failed.failure,
       error,
       decision,
+      premiseEvidenceId: premise?.evidenceId,
     });
     await store.append(
       {
@@ -570,7 +626,7 @@ export async function recoverFailedNode(
         diagnosis,
         paths,
         instruction,
-        originalEvidence: failed.result?.evidenceIds ?? [],
+        originalEvidence: [...(failed.result?.evidenceIds ?? []), ...(premise ? [premise.evidenceId] : [])],
       });
       if (safeWorker) {
         let id = `recover-${graph.revision + 1}`;

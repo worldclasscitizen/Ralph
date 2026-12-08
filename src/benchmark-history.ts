@@ -42,6 +42,8 @@ export async function writeBenchmarkHistory(
     `- 실행 시각 ${result.startedAt} ~ ${result.endedAt} (UTC)`,
     `- 전체 소요 시간 ${duration(Date.parse(result.endedAt) - Date.parse(result.startedAt))}`,
     `- 통과 ${successes}/${result.observations.length}회`,
+    ...(result.arena ? ["- T2·T3 과제에서 Arena 사용"] : []),
+    ...(result.conditions ? [`- 비교 조건 ${result.conditions.settingsHash}`, `- 비교 과제 ${result.conditions.workloadHash}`] : []),
     ...(result.summary.firstPlanPassRate !== undefined
       ? [`- 첫 그래프 계획 통과율 ${(result.summary.firstPlanPassRate * 100).toFixed(1)}%`] : []),
     "",

@@ -12,6 +12,8 @@ export interface LoopCheckpoint {
   nodeDigest: string;
   iteration: number;
   fingerprint: string;
+  failedGate?: string;
+  needsPremiseReview?: boolean;
   score: number;
   stagnation: number;
   memory: string;
@@ -26,6 +28,8 @@ export interface ReviewCheckpoint {
   execution: { exitCode: number; connectionId: string; modelId: string; provider: string };
   summary: string;
   verifierId: string;
+  environment?: ReturnType<typeof import("../verifier.js").verificationEnvironment>;
+  files?: Awaited<ReturnType<typeof import("../runtime/prerequisites.js").verificationFiles>>;
   assessmentId?: string;
   assessmentReviewer?: Pick<RouteEntry, "connectionId" | "modelId" | "provider">;
 }

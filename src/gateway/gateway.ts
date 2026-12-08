@@ -52,6 +52,7 @@ export class ProviderGateway {
     signal: AbortSignal,
     validate?: (text: string) => void,
     hardPin = false,
+    attemptLimit?: number,
   ): Promise<{ result: AgentResult; route: RouteEntry }> {
     const invocationId = randomUUID();
     let attempts = 0;
@@ -67,7 +68,7 @@ export class ProviderGateway {
     const benchmarkFallback = this.config.benchmarkRouting === "todo" && !hardPin;
     const callTimeout = providerCallTimeoutMs(request.role);
     const retryDelayLimit = callTimeout ?? REVIEW_RETRY_DELAY_LIMIT_MS;
-    const maxAttempts = benchmarkFallback ? routes.length * 2 : 6;
+    const maxAttempts = Math.min(attemptLimit ?? Infinity, benchmarkFallback ? routes.length * 2 : 6);
     for (const route of hardPin ? routes.slice(0, 1) : routes) {
       const adapter = this.adapters.get(route.connectionId);
       if (!adapter) continue;

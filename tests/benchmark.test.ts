@@ -6,6 +6,7 @@ import {
   compareBenchmarkResults,
   loadBenchmarkSuite,
   resolveSuitePath,
+  runBenchmark,
   summarizeBenchmark,
   wilsonInterval,
 } from "../src/benchmark.js";
@@ -61,6 +62,62 @@ describe("quality benchmark", () => {
     expect(compareBenchmarkResults(base, candidate).recommendation).toBe(
       "reject_quality_regression",
     );
+  });
+});
+
+it.each([undefined, "todo-v2"])("declines Arena on a built-in benchmark suite (%s)", async (suite) => {
+  await expect(runBenchmark("unused", { suitePath: resolveSuitePath(suite), arena: true })).rejects.toThrow(/사용자 지정/);
+});
+
+it("compares paired cost evidence only under the same workload and runtime settings", () => {
+  const conditions = { workloadHash: "fixture", settingsHash: "fixed", lowDifficultyCases: ["small"] };
+  const observations = Array.from({ length: 5 }, (_, index) => ({
+    caseId: "small", repetition: index + 1, qualifiedSuccess: true, ralphStatus: "pass", hiddenVerifierPassed: true,
+    iterations: 1, durationMs: 100, totalTokens: 500, modelCalls: 3, pricedCalls: 1, estimatedCostUsd: 0.1,
+  }));
+  const base: BenchmarkResult = { schemaVersion: 1, id: "base", suite: "fixture-v1", startedAt: "", endedAt: "", repetitions: 5,
+    observations, summary: summarizeBenchmark(observations), conditions };
+  const faster = observations.map((observation) => ({ ...observation, durationMs: 80, totalTokens: 400 }));
+  const candidate = { ...base, id: "after", observations: faster, summary: summarizeBenchmark(faster) };
+  expect(compareBenchmarkResults(base, candidate).costComparison).toMatchObject({
+    outcome: "savings_supported", pairedRuns: 5, completeCost: null, durationMs: { meanDelta: -20 },
+  });
+  expect(() => compareBenchmarkResults(base, { ...candidate, conditions: { ...conditions, settingsHash: "changed" } })).toThrow();
+});
+
+it("reports missing usage and rejects API deltas computed on different pricing bases", () => {
+  const conditions = { workloadHash: "fixture", settingsHash: "fixed", lowDifficultyCases: ["small"] };
+  const observations = [1, 2].map((repetition) => ({
+    caseId: "small", repetition, qualifiedSuccess: true, ralphStatus: "pass", hiddenVerifierPassed: true,
+    iterations: 1, durationMs: 100, totalTokens: 500, modelCalls: 3, pricedCalls: 3, estimatedCostUsd: 0.1,
+    costBasis: "provider" as const,
+  }));
+  const base: BenchmarkResult = { schemaVersion: 1, id: "base", suite: "fixture-v1", startedAt: "", endedAt: "", repetitions: 2,
+    observations, summary: summarizeBenchmark(observations), conditions };
+  const candidate: BenchmarkResult["observations"] = observations.map((item) => ({ ...item, durationMs: 80,
+    totalTokens: item.repetition === 1 ? 100 : undefined, estimatedCostUsd: 0.01, costBasis: "reference" }));
+  const compare = (rows: BenchmarkResult["observations"]) => compareBenchmarkResults(base, { ...base, id: "after", observations: rows, summary: summarizeBenchmark(rows) });
+  expect(compare(candidate)).toMatchObject({ tokenMeanDelta: null, recommendation: "human_review_tradeoff",
+    costComparison: { outcome: "inconclusive", completeCost: null, tokens: null, improvedMetrics: ["durationMs"] } });
+  expect(compare(candidate.map((item) => ({ ...item, costBasis: "provider" }))).costComparison).toMatchObject({
+    outcome: "savings_supported", completeCost: { meanDelta: expect.closeTo(-0.09) },
+  });
+});
+
+it("does not average away an increase in model calls for a small case", () => {
+  const conditions = { workloadHash: "fixture", settingsHash: "fixed", lowDifficultyCases: ["one", "two"] };
+  const observations = ["one", "two"].flatMap((caseId) => [1, 2].map((repetition) => ({
+    caseId, repetition, qualifiedSuccess: true, ralphStatus: "pass", hiddenVerifierPassed: true,
+    iterations: 1, durationMs: 100, totalTokens: 500, modelCalls: 3,
+  })));
+  const base: BenchmarkResult = { schemaVersion: 1, id: "base", suite: "fixture-v1", startedAt: "", endedAt: "", repetitions: 2,
+    observations, summary: summarizeBenchmark(observations), conditions };
+  const candidate = observations.map((item) => ({ ...item, totalTokens: 400, modelCalls: item.caseId === "one" ? 4 : 1 }));
+  expect(compareBenchmarkResults(base, { ...base, id: "after", observations: candidate, summary: summarizeBenchmark(candidate) })).toMatchObject({
+    recommendation: "human_review_tradeoff",
+    costComparison: { outcome: "small_task_calls_increased", smallTaskCallsByCase: [
+      { caseId: "one", calls: { meanDelta: 1 } }, { caseId: "two", calls: { meanDelta: -2 } },
+    ] },
   });
 });
 

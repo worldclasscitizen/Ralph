@@ -19,6 +19,10 @@ The primary metric is **Qualified Success Rate**: Ralph must finish successfully
 
 A cheaper or faster route is accepted automatically only when qualified quality does not regress. Session API cost is a reference estimate from recorded tokens and published standard rates. DeepSeek uses its published peak rate for the reference estimate. Missing usage or rates are listed separately from the priced calls. Subscription limits and account balances are separate.
 
+For a workflow comparison, repeat the same cases on both revisions. Compare pairs by case and repetition. The `costComparison` report checks the recorded workload and settings, includes planning and retries in model usage, and reports uncertainty in the cost deltas. It identifies the metrics that improved and checks model use for each low-difficulty case. API cost is compared only with complete estimates on the same pricing basis. Older reports still show their available measurements.
+
+For an opt-in Arena comparison, use the same custom suite with and without `--arena`. The flag applies to its T2 and T3 cases. Custom bug and performance cases can specify a `playbook` and a `playbookProof` with the command and expected symptom or metric direction. These options let the operator evaluate workflow changes with fixed fixtures and checks.
+
 ## Todo app
 
 The 0.4.2 package includes Todo v1. The current source checkout also includes Todo v2 and makes it the default for the `todo` alias. Build the checkout and run this command with its CLI to retain the project, dashboard session, and design evidence.

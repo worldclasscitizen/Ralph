@@ -362,6 +362,11 @@ export class RunStore {
     }
     return id;
   }
+  async recordEvidence(nodeId: string, revision: number, summary: string, value: Record<string, unknown>) {
+    const artifactId = await this.putArtifact({ ...value, nodeId, graphRevision: revision });
+    await this.append({ type: "evidence.saved", payload: { nodeId, artifactId, summary } }, revision);
+    return artifactId;
+  }
   async artifact(id: string): Promise<unknown> {
     if (!/^[a-f0-9]{64}$/.test(id))
       throw new RalphError("Invalid artifact ID", "invalid_id", 4);

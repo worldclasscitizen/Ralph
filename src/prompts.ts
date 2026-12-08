@@ -44,6 +44,7 @@ const CONTRACT_INSTRUCTIONS = `
 검증 명령은 비대화형이며 실제 프로젝트에서 실행 가능한 것만 제안하세요.
 작업 목적과 완료 증거를 기준으로 playbook ID를 고르세요. 추가 절차의 증거는 acceptanceCriteria에 적으세요. 별도 코드 일관성 검토를 요청했다면 conventionReview를 true로 쓰세요.
 버그 재현·성능 측정 명령이 확인되면 verifierCommands와 playbookProof.command에 같은 명령을 넣으세요. bugfix에는 실제 실패를 구분하는 failureMarker가 필요합니다. performance는 RALPH_METRIC=<공통 단위의 숫자>를 출력하고 개선 방향 lower 또는 higher를 지정하세요. 명령이나 관측 결과를 꾸며내지 마세요.
+동일해야 하는 고정 입력 파일이 확인된 경우에만 playbookProof.inputs에 정확한 상대 경로를 넣으세요. premiseProbe는 현재 계획이 의존하는 가정과 그 가정을 확인할 기존의 승인 대상 검사 명령 및 서로 다른 확인·반증 출력이 이미 알려진 경우에만 지정하세요.
 ${JSON.stringify(PLAYBOOKS)}
 요청하지 않은 외부 서비스 변경, 배포, push를 범위에 넣지 마세요.
 계약의 목표 필드는 goal입니다. id, approvedHash, approvedAt은 생략하세요.
@@ -108,18 +109,19 @@ ${JSON.stringify(ContractReviewSchema)}
 JSON 객체만 출력하세요.`;
 }
 
-export function graphPlannerPrompt(contract: TaskContract, runId: string, envelope: GraphEnvelope, feedback = "", design = false): string {
-  return `Propose worker tasks for a Ralph graph that satisfies the contract. Give each worker a concrete goal and how to check the result. Return the workers and orderDependencies in the provided JSON format.
+export function graphPlannerPrompt(contract: TaskContract, runId: string, envelope: GraphEnvelope, feedback = "", design = false, arena = false): string {
+  return `Propose worker tasks for a Ralph graph that satisfies the contract. Give each worker a concrete goal and how to check the result. ${arena ? "Return the worker graph as the proposal member of the design response." : "Return the workers and orderDependencies in the provided JSON format."}
 Give each worker a title in the request's language, preferably 8 to 14 characters and at most 24 in a single line. Name the object and action, for example "할 일 화면 구현" or "웹 동작 검증". Put instructions, checks and failure details in the relevant fields.
-Inspect relevant repository files when needed to identify independent changes with separate write ownership and useful local checks. Split those changes into separate workers with no unnecessary edges. Keep a small or tightly coupled change in one worker.
+${arena ? "Use the supplied repository context and contract to identify independent changes." : "Inspect relevant repository files when needed to identify independent changes."} Split independent changes into separate workers with no unnecessary edges, separate write ownership and useful local checks. Keep a small or tightly coupled change in one worker.
 Every worker must provide flow: { inputs, outputs, resources }. inputs lists {from, path} for exact files the worker needs from another worker, not base checkout files. outputs lists exact tracked files this worker must leave for downstream work. Do not include globs, deleted files, or optional byproducts. Shared resources outside the isolated worktree use {id, access}, with one canonical lowercase ID per resource and access "read" or "write". Use empty arrays when none apply. Ralph serializes active users of a shared resource when one writes. Add order edges only for an actual prerequisite.
 Ralph creates the integration and final validation steps, file handoff edges, and execution metadata. orderDependencies lists {from, to} only for prerequisites that do not hand off a file.
 - verifierIds contain the EXACT approved command strings below. Each worker chooses the local checks it owns. Assign new tests and checks to the worker that owns the relevant files, or to the final integrated verification if they require all outputs.
 - requiredCapabilities must be a subset of the available capability IDs below. Use [] when that list is empty; do not invent skill labels.
 - writePaths contain only each worker's approved file scope.
+- Declare prerequisites only for an executable on PATH or a readable project file that must already be available when a worker starts. Use {kind:"tool",name} or {kind:"file",path}. Use flow.inputs for files produced by another worker. Do not guess prerequisites or list tools the worker itself will install.
 - readPaths and writePaths stay within the allowed paths. Honor minWorkers when supplied. If workers must touch the same file, pass the earlier change through an artifact dependency. Input paths must be covered by the consumer's readPaths and declared by the producer.
 - Worker IDs must be unique and must not use integrate, validate, repair, ralph-playbook-baseline, or ralph-convention-review.
-- Every node has explicit acceptanceCriteria and budget.maxIterations from 1 to 6. Read source files only if needed; do not modify files during planning.
+- Every node has explicit acceptanceCriteria and budget.maxIterations from 1 to 6. Do not modify files during planning.
 ${design ? "Plan the user experience before delegating implementation. In designPlan, choose a visual concept and explain how it supports fast task entry and scanning. Specify layout and hierarchy, typography and color, small-screen behavior, empty/error/completed/undo feedback, keyboard focus, and reduced-motion behavior. Choose these details yourself, including whether motion helps. Record concise decisions in Korean. Use taskType frontend_visual for the UI worker and give it concrete user outcomes and freedom to realize the chosen design." : ""}
 Run ID: ${runId}
 Allowed read paths: ${JSON.stringify(envelope.readPaths)}

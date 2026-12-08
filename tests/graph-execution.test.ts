@@ -1,7 +1,7 @@
 import { it, expect, vi } from "vitest";
-import { mkdtemp, writeFile, readFile } from "node:fs/promises";
+import { mkdtemp, writeFile, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { delimiter, join, resolve } from "node:path";
 import {
   WorkspaceManager,
   IntegrationConflict,
@@ -130,6 +130,65 @@ it("executes the real graph loop in isolated workspaces and delivers once", asyn
   expect(await git(root, ["rev-parse", "HEAD"])).toBe(head);
 }, 30000);
 
+it("resumes the same approved run when a missing executable becomes available", async () => {
+  const { root, contract } = await fixture();
+  const graph = singleGraph("planned", {
+    taskType: contract.taskType, goal: contract.goal, readPaths: ["**"], writePaths: contract.include,
+    acceptanceCriteria: contract.acceptanceCriteria, requiredCapabilities: [], inputArtifacts: [],
+    prerequisites: [{ kind: "file", path: "README.md" }, { kind: "tool", name: "ralph-fixture-unavailable-tool" }],
+    verifierIds: contract.verifierCommands, budget: { maxIterations: 1 },
+  });
+  const plan = approvePlan(await planRun(root, contract.goal, { contract, graph }));
+  const state = await startRun(plan);
+  expect(state).toMatchObject({ status: "awaiting_input", nodes: {
+    work: { status: "blocked", failure: { code: "prerequisite_unavailable" } },
+  } });
+  expect(state.message).toContain("ralph-fixture-unavailable-tool");
+  const events = await (await storeFor(root, plan.runId)).readAfter();
+  expect(events.some((event) => event.type === "invocation.started")).toBe(false);
+  const tools = await mkdtemp(join(tmpdir(), "ralph-prerequisite-bin-"));
+  const windows = process.platform === "win32";
+  try {
+    await writeFile(join(tools, `ralph-fixture-unavailable-tool${windows ? ".cmd" : ""}`),
+      windows ? "@exit /b 0\r\n" : "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    vi.stubEnv("PATH", tools + delimiter + (process.env.PATH ?? ""));
+    const resumed = await resumeGraphRun(root, plan.runId);
+    expect(resumed).toMatchObject({ runId: plan.runId, status: "completed", revision: 1, nodes: {
+      work: { status: "completed", generation: 0, iteration: 1 },
+    } });
+    const resumedEvents = await (await storeFor(root, plan.runId)).readAfter();
+    expect(resumedEvents.filter((event) => event.type === "invocation.started" && event.payload.role === "worker")).toHaveLength(1);
+  } finally {
+    vi.unstubAllEnvs();
+    await rm(tools, { recursive: true, force: true });
+  }
+});
+
+it("reassesses a refuted premise with no repairs left and preserves the result on resume", async () => {
+  const { root, contract: base, config } = await fixture();
+  const probe = `node -e "console.log('assumption-refuted')"`;
+  const failedCheck = `node -e "process.exit(1)"`;
+  const contract = validateContract({ ...base, verifierCommands: [failedCheck, probe],
+    premiseProbe: { assumption: "The fixture is still loaded", command: probe, confirms: "assumption-confirmed", refutes: "assumption-refuted" },
+  }, root);
+  const plan = approvePlan(await planRun(root, contract.goal, { contract, config, mode: "single", budget: { ...DEFAULT_BUDGET, maxRepairs: 0 } }));
+  const state = await startRun(plan);
+  expect(state.status, state.message).toBe("awaiting_input");
+  expect(state.message).toContain("반증");
+  const store = await storeFor(root, plan.runId);
+  const events = await store.readAfter();
+  expect(events.filter((event) => event.type === "invocation.started" && event.payload.role === "worker")).toHaveLength(2);
+  const refuted = events.find((event) => event.type === "evidence.saved" && event.payload.summary.includes("반증됐습니다"));
+  expect(refuted?.type).toBe("evidence.saved");
+  if (refuted?.type === "evidence.saved") expect(await store.artifact(refuted.payload.artifactId)).toMatchObject({
+    outcome: "refuted", result: { exitCode: 0, command: probe }, sourceEvidenceId: state.nodes.work?.result?.evidenceIds[0],
+  });
+  expect(await resumeGraphRun(root, plan.runId)).toMatchObject({ status: "awaiting_input", message: state.message });
+  const replayed = await store.readAfter();
+  expect(replayed.filter((event) => event.type === "evidence.saved" && event.payload.summary.includes("반증됐습니다"))).toHaveLength(1);
+  expect(replayed.filter((event) => event.type === "invocation.started")).toHaveLength(events.filter((event) => event.type === "invocation.started").length);
+}, 30000);
+
 it.each(["tracked", "missing", "ignored"])("consumes verified file handoffs and runs unrelated work (%s output)", async (kind) => {
   const { root, config } = await fixture();
   const output = kind === "missing" ? "missing.txt" : "left.txt";
@@ -179,9 +238,10 @@ it.each(["tracked", "missing", "ignored"])("consumes verified file handoffs and 
   }
 }, 30_000);
 
-it.each([true, false])("requires a reproduced bug before implementation (expected symptom: %s)", async (matches) => {
+it.each(["matches", "wrong symptom", "changed input"] as const)("compares the reproduced bug under the same conditions (%s)", async (scenario) => {
   const { root, config, contract: base } = await fixture();
   const command = "node reproduce.mjs";
+  const matches = scenario !== "wrong symptom";
   await writeFile(join(root, "reproduce.mjs"), [
     'import { existsSync } from "node:fs";',
     'if (!existsSync("ralph-smoke.txt")) { console.log("missing smoke result"); process.exitCode = 1; }',
@@ -191,17 +251,29 @@ it.each([true, false])("requires a reproduced bug before implementation (expecte
   config.verifierCommands = [command, "git diff --check"];
   const contract = validateContract({
     ...base, playbook: "bugfix", verifierCommands: config.verifierCommands,
-    playbookProof: { command, failureMarker: matches ? "missing smoke result" : "unrelated symptom" },
+    ...(scenario === "changed input" ? { include: [...base.include, "README.md"] } : {}),
+    playbookProof: { command, failureMarker: matches ? "missing smoke result" : "unrelated symptom", inputs: ["README.md"] },
   }, root);
   const plan = await planRun(root, contract.goal, { contract, config, mode: "single" });
-  const state = await startRun(approvePlan(plan));
+  const invoke = ProviderGateway.prototype.invoke;
+  const patchInput = scenario === "changed input" ? vi.spyOn(ProviderGateway.prototype, "invoke").mockImplementation(async function (this: ProviderGateway, ...args) {
+    const outcome = await invoke.apply(this, args);
+    if (args[1].role === "worker") await writeFile(join(args[1].projectRoot, "README.md"), "changed fixture\n");
+    return outcome;
+  }) : undefined;
+  const state = await startRun(approvePlan(plan)).finally(() => patchInput?.mockRestore());
   const store = await storeFor(root, plan.runId);
   const events = await store.readAfter();
   const baseline = events.find((event) => event.type === "evidence.saved" && event.payload.nodeId === BASELINE_NODE);
   expect(baseline?.payload).toHaveProperty("artifactId");
   const artifactId = (baseline!.payload as { artifactId: string }).artifactId;
-  expect(await store.artifact(artifactId)).toMatchObject({ command, exitCode: 1, stdout: expect.stringContaining("missing smoke result") });
-  if (matches) {
+  expect(await store.artifact(artifactId)).toMatchObject({ command, exitCode: 1, stdout: expect.stringContaining("missing smoke result"),
+    conditions: { inputs: [{ path: "README.md", sha256: expect.stringMatching(/^[a-f0-9]{64}$/) }] },
+  });
+  if (scenario === "changed input") {
+    expect(state.nodes.validate).toMatchObject({ status: "blocked", failure: { code: "playbook_evidence_missing" }, error: expect.stringContaining("재현 입력") });
+    expect(await git(root, ["rev-parse", "HEAD"])).toBe(plan.baseHead);
+  } else if (matches) {
     expect(state.status).toBe("completed");
     const validate = plan.graph.nodes.find((node) => node.kind === "validate")!;
     const id = state.nodes[validate.nodeId]!.result!.evidenceIds[0]!;
@@ -907,7 +979,7 @@ it("retries a transient final review without running the completed nodes again",
   }
 });
 
-it("reuses the integrated verification when only the final review transport fails", async () => {
+it.each([false, true])("rechecks integrated verification after a review failure only when the environment changes (%s)", async (changeEnvironment) => {
   const { root, contract } = await fixture();
   const plan = approvePlan(await planRun(root, contract.goal, { contract, mode: "single" }));
   const verify = verifierModule.runVerifier;
@@ -919,18 +991,69 @@ it("reuses the integrated verification when only the final review transport fail
     return verify(...args);
   });
   const provider = vi.spyOn(ProviderGateway.prototype, "invoke").mockImplementation(async function (this: ProviderGateway, ...args) {
-    if (args[1].nodeId === "validate" && ++finalReviews === 1)
+    if (args[1].nodeId === "validate" && ++finalReviews === 1) {
+      if (changeEnvironment) vi.stubEnv("RALPH_FIXTURE_CHECK_MODE", "changed");
       throw new RalphError("All reviewer responses were invalid", "providers_blocked", 10);
+    }
     return invoke.apply(this, args);
   });
   try {
     const result = await startRun(plan);
     expect(result.status, result.message).toBe("completed");
-    expect([integratedChecks, finalReviews]).toEqual([1, 2]);
+    expect([integratedChecks, finalReviews]).toEqual([changeEnvironment ? 2 : 1, 2]);
     expect(result.nodes.integrate?.generation).toBe(0);
   } finally {
     provider.mockRestore();
     verifier.mockRestore();
+    vi.unstubAllEnvs();
+  }
+});
+
+it("reruns worker verification when a Git-ignored input changes during a review retry", async () => {
+  const { root, contract: base, config } = await fixture();
+  await writeFile(join(root, ".gitignore"), "fixture-data.txt\n");
+  await git(root, ["add", ".gitignore"]);
+  await git(root, ["commit", "-m", "Ignore local test input"]);
+  const verifier = `node -e "if (require('node:fs').readFileSync('fixture-data.txt','utf8') !== 'good') process.exit(1)"`;
+  const contract = validateContract({ ...base, verifierCommands: [verifier] }, root);
+  const graph = singleGraph("planned", {
+    taskType: contract.taskType, goal: contract.goal, readPaths: ["**"], writePaths: contract.include,
+    acceptanceCriteria: contract.acceptanceCriteria, requiredCapabilities: [], inputArtifacts: [],
+    prerequisites: [{ kind: "file", path: "fixture-data.txt" }], verifierIds: [verifier], budget: { maxIterations: 1 },
+  });
+  const plan = approvePlan(await planRun(root, contract.goal, { contract, config, graph, budget: { ...DEFAULT_BUDGET, maxRepairs: 0 } }));
+  const prepare = WorkspaceManager.prototype.prepare;
+  let seeded = false;
+  const workspace = vi.spyOn(WorkspaceManager.prototype, "prepare").mockImplementation(async function (...args) {
+    const input = await prepare.apply(this, args);
+    if (args[0] === "work" && !seeded) {
+      seeded = true;
+      await writeFile(join(input.root, "fixture-data.txt"), "good");
+    }
+    return input;
+  });
+  const invoke = ProviderGateway.prototype.invoke;
+  let reviews = 0;
+  const provider = vi.spyOn(ProviderGateway.prototype, "invoke").mockImplementation(async function (this: ProviderGateway, ...args) {
+    const request = args[1];
+    if (request.nodeId === "work" && request.role === "critic" && ++reviews === 1) {
+      await writeFile(join(request.projectRoot, "fixture-data.txt"), "changed");
+      throw new RalphError("Failed review transport", "providers_blocked", 10);
+    }
+    return invoke.apply(this, args);
+  });
+  try {
+    const state = await startRun(plan);
+    expect(state.nodes.work).toMatchObject({ status: "blocked", generation: 0, iteration: 1 });
+    expect(reviews).toBe(2);
+    const store = await storeFor(root, plan.runId);
+    expect(await store.artifact(state.nodes.work!.result!.evidenceIds[0]!)).toMatchObject({
+      verifier: { ok: false, commands: expect.arrayContaining([{ command: verifier, exitCode: 1, stdout: "", stderr: "" }]) },
+    });
+    expect((await store.readAfter()).filter((event) => event.type === "invocation.started" && event.payload.role === "worker")).toHaveLength(1);
+  } finally {
+    provider.mockRestore();
+    workspace.mockRestore();
   }
 });
 

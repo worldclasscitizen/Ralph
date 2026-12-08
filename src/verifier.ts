@@ -7,10 +7,21 @@ import {
   rm,
   symlink,
 } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { release, tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { ProjectConfig, RiskTier, TaskContract } from "./types.js";
 import { runCommand } from "./util.js";
+import { digest } from "./graph/schema.js";
+
+export function verificationEnvironment() {
+  return {
+    platform: process.platform,
+    arch: process.arch,
+    osRelease: release(),
+    nodeVersion: process.version,
+    envHash: digest(process.env),
+  };
+}
 
 export interface VerificationGate {
   id: string;

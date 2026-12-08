@@ -1152,6 +1152,7 @@ async function commandBenchmark(args: string[]): Promise<void> {
   const root = await projectRoot(args);
   if (sub === "run") {
     const suite = takeOption(args, "--suite");
+    const arena = takeFlag(args, "--arena");
     const suitePath = resolveSuitePath(suite);
     const keep = takeOption(args, "--keep");
     const caseId = takeOption(args, "--case");
@@ -1169,6 +1170,7 @@ async function commandBenchmark(args: string[]): Promise<void> {
         ...(caseId ? { caseId } : {}),
         ...(keep ? { keep: resolve(keep) } : {}),
         repetitions,
+        ...(arena ? { arena } : {}),
       }),
       true,
     );

@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
-import { access, mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { constants } from "node:fs";
+import { access, mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import {
   delimiter,
   dirname,
@@ -150,7 +151,7 @@ export async function resolveExecutable(
     : { command: process.execPath, prefix: [entry] };
 }
 
-async function executableCandidates(command: string): Promise<string[]> {
+async function executableCandidates(command: string, options: { executable?: boolean; cwd?: string } = {}): Promise<string[]> {
   const extensions =
     process.platform === "win32" ? [".exe", ".cmd", ".bat", ".com", ""] : [""];
   const directories =
@@ -163,11 +164,13 @@ async function executableCandidates(command: string): Promise<string[]> {
   const paths: string[] = [];
   for (const directory of directories)
     for (const extension of extensions) {
-      const path = directory
+      const candidate = directory
         ? join(directory, command + extension)
         : command + extension;
+      const path = options.cwd ? resolvePath(options.cwd, candidate) : candidate;
       try {
-        await access(path);
+        await access(path, options.executable ? constants.X_OK : undefined);
+        if (options.executable && !(await stat(path)).isFile()) continue;
         paths.push(path);
       } catch {
         /* Continue PATH search. */
@@ -177,8 +180,9 @@ async function executableCandidates(command: string): Promise<string[]> {
 }
 export async function commandExists(
   command: string,
+  options: { executable?: boolean; cwd?: string } = {},
 ): Promise<string | undefined> {
-  return (await executableCandidates(command))[0];
+  return (await executableCandidates(command, options))[0];
 }
 
 export async function readJson<T>(path: string): Promise<T> {

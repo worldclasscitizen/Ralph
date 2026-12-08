@@ -219,6 +219,15 @@ export function compileGraph(
     }
     if (n.kind === "read" && n.writePaths.length)
       throw new RalphError("Read nodes cannot write", "scope_violation", 4);
+    for (const prerequisite of n.prerequisites ?? []) {
+      if (n.kind !== "worker")
+        throw new RalphError("Only workers can declare prerequisites", "invalid_graph", 4);
+      if (prerequisite.kind === "file" && (
+        normalizePattern(prerequisite.path) !== prerequisite.path ||
+        prerequisite.path.split("/").some((part) => !part || part === ".") ||
+        /[*?]/.test(prerequisite.path) || !covered(prerequisite.path, n.readPaths)
+      )) throw new RalphError(`Prerequisite is outside the worker's read scope: ${prerequisite.path}`, "scope_violation", 4);
+    }
     if (n.title !== undefined && !n.title.trim())
       throw new RalphError("Node title cannot be blank", "invalid_graph", 4);
     if (n.inputArtifacts.length)
@@ -313,7 +322,7 @@ export function singleGraph(
   runId: string,
   task: Omit<NodeSpec, "nodeId" | "kind" | "generation">,
 ): GraphRevision {
-  const { flow, ...step } = task;
+  const { flow, prerequisites, ...step } = task;
   return {
     schemaVersion: 1,
     runId,

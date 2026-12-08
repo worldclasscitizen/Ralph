@@ -158,6 +158,7 @@ export async function graphCli(
       contractStdin = flag(args, "--contract-stdin"),
       hostComputerUse = flag(args, "--host-computer-use");
     const legacyId = option(args, "--from-run");
+    const arena = flag(args, "--arena");
     const hostPath = option(args, "--host-context");
     const host = hostPath
       ? JSON.parse(await readFile(hostPath, "utf8"))
@@ -168,6 +169,8 @@ export async function graphCli(
     const eventFormat = option(args, "--events");
     if (mode && !["answer", "single", "graph"].includes(mode))
       throw new RalphError("Invalid execution mode", "invalid_argument", 2);
+    if (arena && (planStdin || existing || legacyId || (mode && mode !== "graph")))
+      throw new RalphError("Use --arena when requesting a new graph plan", "invalid_argument", 2);
     if (yes && !planStdin && !existing)
       throw new RalphError(
         "Use ralph plan, review its JSON, then run --plan-stdin --yes",
@@ -200,6 +203,7 @@ export async function graphCli(
       plan = await planRun(root, request, {
         mode,
         host,
+        arena,
         ...(legacy
           ? { contract: legacy.contract, originRunId: legacy.originRunId }
           : {}),

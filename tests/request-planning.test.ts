@@ -16,6 +16,8 @@ import { pendingComputerUse, submitComputerUse } from "../src/runtime/computer-u
 import { loadConfig, saveConfig } from "../src/state.js";
 import { TASK_TYPES, type ProjectConfig, type RiskTier } from "../src/types.js";
 import { git } from "../src/workspace/manager.js";
+import { DEFAULT_BUDGET } from "../src/graph/schema.js";
+import { BASELINE_NODE } from "../src/playbooks.js";
 
 const route = {
   connectionId: "mock:process",
@@ -72,6 +74,62 @@ const answer = "먼저 관련 기록을 확인하고 도움을 요청하세요."
 const respond = (value: unknown) => ({
   exitCode: 0,
   text: JSON.stringify(value),
+});
+
+it("uses the single worker without another planning call for a small documentation change", async () => {
+  const contract = {
+    taskType: "backend_core", playbook: "documentation", goal: "Fix a typo", include: ["README.md"],
+    exclude: [], requiredArtifacts: [], verifierCommands: [verifier], acceptanceCriteria: ["The typo is corrected"],
+    executionProfile: "balanced", riskTier: "T0", riskReason: "Only prose changes",
+  };
+  const invoke = vi.spyOn(GenericProcessAdapter.prototype, "invoke")
+    .mockResolvedValueOnce(respond({ intent: "change", contract }))
+    .mockResolvedValueOnce(respond({ status: "pass", issues: [], riskTier: "T0", riskReason: "Only prose changes" }));
+  const plan = await planRun(root, contract.goal);
+  expect(plan.mode).toBe("single");
+  expect(plan.graph.nodes.map((node) => node.kind)).toEqual(["worker", "integrate", "validate"]);
+  expect(invoke).toHaveBeenCalledTimes(2);
+});
+
+it.each(["same", "different", "extra validation"] as const)("checks complete Arena candidates before deciding whether to judge (%s)", async (scenario) => {
+  const distinct = scenario === "different";
+  const addsBaseline = scenario === "extra validation";
+  const goal = "Change the API boundary without breaking existing callers";
+  const contract = {
+    taskType: "planning_architecture" as const, goal, projectRoot: root,
+    id: "fixture", include: ["README.md", "adapter.md"], exclude: [], requirements: [], attachments: [], constraints: [],
+    verifierCommands: [verifier], acceptanceCriteria: ["Existing callers keep their behavior"],
+    requiredArtifacts: [], executionProfile: "balanced" as const, riskTier: "T2" as const,
+    ...(addsBaseline ? { playbook: "bugfix" as const, playbookProof: { command: verifier, failureMarker: "original symptom" } } : {}),
+  };
+  const proposal = { workers: [{
+    nodeId: "work", taskType: contract.taskType, title: "Plan boundary update", goal,
+    readPaths: ["**"], writePaths: ["README.md"], acceptanceCriteria: contract.acceptanceCriteria,
+    requiredCapabilities: [], flow: { inputs: [], outputs: [], resources: [] }, verifierIds: [verifier],
+    budget: { maxIterations: 1 },
+  }], orderDependencies: [] };
+  const proposedA = addsBaseline ? { ...proposal, workers: [proposal.workers[0],
+    { ...proposal.workers[0], nodeId: "adapter", writePaths: ["adapter.md"] }] } : proposal;
+  const invoke = vi.spyOn(GenericProcessAdapter.prototype, "invoke").mockImplementation(async (call) => {
+    expect(call.writePaths).toEqual([]);
+    if (call.nodeId === "arena-a") return respond({ design: "A staged interface", proposal: proposedA });
+    if (call.nodeId === "arena-b") return respond({ design: distinct ? "An adapter at the current boundary" : "A staged interface", proposal });
+    if (call.nodeId === "arena-judge" && distinct) return respond({ choice: "b", reason: "Keeps the current caller interface" });
+    throw Error(`Unexpected Arena call: ${call.nodeId}`);
+  });
+  const plan = await planRun(root, goal, { contract, arena: true,
+    ...(addsBaseline ? { budget: { ...DEFAULT_BUDGET, maxNodes: 4 } } : {}) });
+  expect(plan.arena).toMatchObject({ selected: distinct || addsBaseline ? "b" : "a", maxModelAttempts: 3,
+    candidates: [{ valid: !addsBaseline }, { valid: true }] });
+  expect(plan.approvedHash).toBeUndefined();
+  expect(approvePlan(plan).approvedHash).toBeTruthy();
+  expect(invoke).toHaveBeenCalledTimes(distinct ? 3 : 2);
+  expect(invoke.mock.calls[0]?.[0].prompt).toBe(invoke.mock.calls[1]?.[0].prompt);
+  if (addsBaseline) {
+    const store = await storeFor(root, plan.runId);
+    expect(await store.artifact(plan.arena!.candidates[0]!.evidenceId)).toMatchObject({ error: expect.stringContaining("Graph node budget exceeded") });
+    expect(plan.graph.nodes.filter((node) => node.nodeId === BASELINE_NODE)).toHaveLength(1);
+  }
 });
 
 it.each([

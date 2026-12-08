@@ -10,6 +10,7 @@ import {
 } from "../graph/schema.js";
 import { compileGraph, type GraphEnvelope } from "../graph/compiler.js";
 import { RalphError } from "../util.js";
+import { validatePremiseProbe } from "../contracts.js";
 
 export interface PreparedAnswer {
   text: string;
@@ -35,6 +36,7 @@ export interface ExecutionPlan {
   research?: true;
   conventions?: import("../conventions.js").ConventionPlan;
   designPlan?: TodoDesignPlan;
+  arena?: import("../nodes/arena.js").ArenaDecision;
   originRunId?: string;
   approvedHash?: string;
   approvedAt?: string;
@@ -45,6 +47,8 @@ export function planHash(plan: ExecutionPlan): string {
 }
 
 function validatePlanIntent(plan: ExecutionPlan): void {
+  if (plan.contract.premiseProbe !== undefined)
+    validatePremiseProbe(plan.contract.premiseProbe, plan.envelope.verifierIds);
   if (plan.config.todoBenchmarkVersion === 2 || plan.designPlan !== undefined)
     validateTodoDesignPlan(plan.designPlan);
   if ((plan.mode === "answer" ? undefined : plan.contract.minWorkers) !== plan.envelope.minWorkers)

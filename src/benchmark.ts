@@ -3,21 +3,22 @@ import { planRun } from "./nodes/planner.js";
 import { approvePlan } from "./interaction/approval.js";
 import { startRun } from "./runtime/supervisor.js";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
-import { homedir, tmpdir } from "node:os";
+import { homedir, release, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { approveContract } from "./contracts.js";
+import { approveContract, validateContract } from "./contracts.js";
 import { executeContract } from "./orchestrator.js";
 import { ensureState, loadConfig, saveConfig } from "./state.js";
 import type { RiskTier, TaskContract, TaskType } from "./types.js";
-import { makeId, now, readJson, runCommand, writeJson } from "./util.js";
+import { makeId, now, RalphError, readJson, redact, runCommand, writeJson } from "./util.js";
 import { todoBenchmarkRouting } from "./gateway/benchmark-routing.js";
 import { sessionCost } from "./gateway/session-cost.js";
 import { registerProject } from "./registry.js";
-import { DEFAULT_BUDGET } from "./graph/schema.js";
+import { DEFAULT_BUDGET, digest, type EventEnvelope } from "./graph/schema.js";
 import { preflightTodoBrowser } from "./runtime/quality.js";
 import { writeBenchmarkHistory } from "./benchmark-history.js";
 import { reviewTodoDesign, type TodoDesignResult } from "./benchmark-design.js";
+import { isPlaybook } from "./playbooks.js";
 
 const DEFAULT_SUITE = fileURLToPath(
   new URL("../assets/benchmarks/quality-suite.json", import.meta.url),
@@ -39,6 +40,9 @@ export interface BenchmarkCase {
   frozenInvariants?: string[];
   routing?: "todo";
   todoVersion?: 2;
+  playbook?: TaskContract["playbook"];
+  playbookProof?: TaskContract["playbookProof"];
+  premiseProbe?: TaskContract["premiseProbe"];
 }
 
 export interface BenchmarkSuite {
@@ -58,6 +62,7 @@ export interface BenchmarkObservation {
   durationMs: number;
   totalTokens?: number;
   estimatedCostUsd?: number;
+  costBasis?: "provider" | "reference";
   sessionId?: string;
   projectRoot?: string;
   pricedCalls?: number;
@@ -74,6 +79,12 @@ export interface BenchmarkResult {
   startedAt: string;
   endedAt: string;
   repetitions: number;
+  arena?: true;
+  conditions?: {
+    workloadHash: string;
+    settingsHash: string;
+    lowDifficultyCases: string[];
+  };
   outputDirectory?: string;
   observations: BenchmarkObservation[];
   humanCalibration?: Array<{
@@ -127,12 +138,7 @@ async function runHiddenVerifiers(
   return true;
 }
 
-async function usageTotals(
-  root: string,
-  runId: string,
-): Promise<{ totalTokens?: number; estimatedCostUsd?: number }> {
-  const paths = await ensureState(root);
-  const events = await new RunStore(paths.root, runId).readAfter();
+function usageTotals(events: EventEnvelope[], calls: number) {
   const seen = new Set<string>();
   const usage = [];
   for (const event of events) {
@@ -153,12 +159,27 @@ async function usageTotals(
   );
   const costs = usage.map((u) => u?.estimatedCostUsd);
   return {
-    ...(tokens.length && tokens.every((t) => t !== undefined)
+    ...(calls && tokens.length === calls && tokens.every((t) => t !== undefined)
       ? { totalTokens: tokens.reduce<number>((sum, t) => sum + t!, 0) }
       : {}),
-    ...(costs.length && costs.every((c) => c !== undefined)
+    ...(calls && costs.length === calls && costs.every((c) => c !== undefined)
       ? { estimatedCostUsd: costs.reduce<number>((sum, c) => sum + c!, 0) }
       : {}),
+  };
+}
+
+function benchmarkUsage(events: EventEnvelope[], preferReference = false) {
+  const reference = sessionCost(events);
+  const usage = usageTotals(events, reference.calls);
+  const providerEstimate = preferReference ? undefined : usage.estimatedCostUsd;
+  const costBasis = providerEstimate !== undefined ? "provider" as const
+    : reference.usd !== null ? "reference" as const : undefined;
+  return {
+    totalTokens: usage.totalTokens,
+    estimatedCostUsd: providerEstimate ?? reference.usd ?? undefined,
+    costBasis,
+    modelCalls: reference.calls,
+    pricedCalls: providerEstimate === undefined ? reference.pricedCalls : reference.calls,
   };
 }
 
@@ -290,7 +311,7 @@ export async function loadBenchmarkSuite(
 
 export async function runBenchmark(
   projectRoot: string,
-  options: { suitePath?: string; caseId?: string; repetitions?: number; keep?: string } = {},
+  options: { suitePath?: string; caseId?: string; repetitions?: number; keep?: string; arena?: boolean } = {},
 ): Promise<BenchmarkResult> {
   const suite = await loadBenchmarkSuite(options.suitePath);
   const selected = options.caseId
@@ -298,9 +319,17 @@ export async function runBenchmark(
     : suite.cases;
   if (!selected.length)
     throw new Error(`Benchmark case를 찾지 못했습니다: ${options.caseId}`);
+  if (options.arena && (/^ralph-(?:quality-24|todo-app)-v\d+$/.test(suite.name) ||
+      selected.some((testCase) => testCase.routing === "todo") ||
+      !selected.some((testCase) => ["T2", "T3"].includes(testCase.riskTier))))
+    throw new Error("Arena 비교에는 T2 또는 T3 과제가 있는 사용자 지정 벤치마크가 필요합니다.");
   if (selected.some((item) => item.routing === "todo")) await preflightTodoBrowser();
   const repetitions = options.repetitions ?? 5;
   const { todoBenchmarkVersion: _version, ...sourceConfig } = await loadConfig(projectRoot);
+  const usesTodo = selected.some((testCase) => testCase.routing === "todo");
+  const todo = usesTodo ? todoBenchmarkRouting(sourceConfig) : undefined;
+  const oracleHash = usesTodo ? digest(await readFile(TODO_ORACLE, "utf8")) : undefined;
+  const browserHash = usesTodo ? digest(await readFile(new URL("../assets/benchmarks/todo-browser-check.mjs", import.meta.url), "utf8")) : undefined;
   const hasDesign = selected.some((testCase) => testCase.todoVersion === 2);
   let keep = options.keep;
   if (keep) await mkdir(keep, { recursive: true });
@@ -316,6 +345,18 @@ export async function runBenchmark(
     startedAt: now(),
     endedAt: "",
     repetitions,
+    ...(options.arena ? { arena: true as const } : {}),
+    conditions: {
+      workloadHash: digest({ selected, oracleHash, browserHash }),
+      settingsHash: digest({
+        repetitions, node: process.version, platform: process.platform, arch: process.arch, osRelease: release(),
+        routes: { standard: sourceConfig.routes, todo: todo?.routes }, routePolicies: sourceConfig.routePolicies,
+        connections: sourceConfig.connections.map(({ id, enabled, mode, adapter, models, command, baseUrl }) => ({ id, enabled, mode, adapter, models, command, baseUrl })),
+        catalogVersion: sourceConfig.catalogVersion, verification: sourceConfig.verification,
+        budgets: { standard: DEFAULT_BUDGET, todo: usesTodo ? { ...DEFAULT_BUDGET, maxAttempts: 30 } : undefined },
+      }),
+      lowDifficultyCases: selected.filter((testCase) => testCase.difficulty === "low").map((testCase) => testCase.id),
+    },
     ...(hasDesign && keep ? { outputDirectory: keep } : {}),
     observations: [],
     summary: summarizeBenchmark([]),
@@ -342,7 +383,7 @@ export async function runBenchmark(
         const config = testCase.routing === "todo" ? todoBenchmarkRouting(fixtureConfig) : fixtureConfig;
         await saveConfig(fixtureRoot, config);
         if (keep) await registerProject(fixtureRoot);
-        const contract: TaskContract = approveContract({
+        const draft: TaskContract = {
           id: `${result.id}-${testCase.id}-${repetition}`,
           taskType: testCase.taskType,
           goal: testCase.request,
@@ -361,13 +402,36 @@ export async function runBenchmark(
           routeSnapshot: config.routes,
           routePolicySnapshot: config.routePolicies,
           approvedCatalogVersion: sourceConfig.catalogVersion,
-        });
-        const plan = approvePlan(await planRun(fixtureRoot, contract.goal, {
-          contract,
-          mode: "graph",
+        };
+        if (testCase.playbook !== undefined && !isPlaybook(testCase.playbook))
+          throw new Error(`Unknown playbook for benchmark case ${testCase.id}`);
+        if (testCase.playbook || testCase.playbookProof || testCase.premiseProbe) {
+          const playbook = validateContract({ ...draft, playbook: testCase.playbook, playbookProof: testCase.playbookProof,
+            premiseProbe: testCase.premiseProbe }, fixtureRoot);
+          draft.playbook = playbook.playbook;
+          draft.playbookVersion = playbook.playbookVersion;
+          draft.playbookProof = playbook.playbookProof;
+          draft.premiseProbe = playbook.premiseProbe;
+        }
+        const contract = approveContract(draft);
+        const arenaRunId = options.arena && ["T2", "T3"].includes(testCase.riskTier) ? makeId("run") : undefined;
+        const plan = await planRun(fixtureRoot, contract.goal, {
+          contract, mode: "graph",
+          ...(arenaRunId ? { arena: true, runId: arenaRunId } : {}),
           ...(testCase.routing === "todo" ? { budget: { ...DEFAULT_BUDGET, maxAttempts: 30 } } : {}),
-        }));
-        const graphResult = await startRun(plan);
+        }).catch(async (error: unknown) => {
+          if (!arenaRunId || !(error instanceof RalphError) ||
+              !["input_required", "schema_error", "providers_blocked", "budget_exhausted", "model_unavailable"].includes(error.code)) throw error;
+          const events = await new RunStore((await ensureState(fixtureRoot)).root, arenaRunId).readAfter();
+          result.observations.push({
+            caseId: testCase.id, repetition, qualifiedSuccess: false, ralphStatus: "needs_operator", hiddenVerifierPassed: false,
+            iterations: 0, durationMs: Date.now() - started, ...benchmarkUsage(events),
+            benchmarkChecks: { status: "not_run", reason: redact(error.message) },
+            ...(retainFixture ? { sessionId: arenaRunId, projectRoot: fixtureRoot } : {}),
+          });
+        });
+        if (!plan) continue;
+        const graphResult = await startRun(approvePlan(plan));
         const run = {
           id: graphResult.runId,
           status:
@@ -396,9 +460,8 @@ export async function runBenchmark(
           catch { benchmarkChecks = { error: (oracle.stderr || "Missing Todo score").slice(-2000) }; }
           hiddenVerifierPassed &&= oracle.exitCode === 0;
         }
-        const usage = await usageTotals(fixtureRoot, run.id);
-        const cost = testCase.routing === "todo"
-          ? sessionCost(await new RunStore((await ensureState(fixtureRoot)).root, run.id).readAfter()) : undefined;
+        const events = await new RunStore((await ensureState(fixtureRoot)).root, run.id).readAfter();
+        const usage = benchmarkUsage(events, testCase.routing === "todo");
         const durationMs = Date.now() - started;
         const design = keep && plan.designPlan && testCase.todoVersion === 2
           ? await reviewTodoDesign({ root: fixtureRoot, directory: join(keep, basename(fixtureRoot) + "-design"),
@@ -417,7 +480,6 @@ export async function runBenchmark(
           ...(design ? { design } : {}),
           ...usage,
           ...(retainFixture ? { sessionId: run.id, projectRoot: fixtureRoot } : {}),
-          ...(cost ? { estimatedCostUsd: cost.usd ?? undefined, pricedCalls: cost.pricedCalls, modelCalls: cost.calls } : {}),
           ...(benchmarkChecks ? { benchmarkChecks } : {}),
         });
       } finally {
@@ -451,9 +513,16 @@ export function compareBenchmarkResults(
 ) {
   if (baseline.suite !== candidate.suite)
     throw new Error("서로 다른 벤치마크 버전은 별도로 비교해야 합니다.");
+  if (baseline.conditions && candidate.conditions &&
+      digest(baseline.conditions) !== digest(candidate.conditions))
+    throw new Error("같은 과제, 실행 환경, 모델 설정과 한도, 반복 횟수를 사용한 결과가 필요합니다.");
+  const costComparison = compareBenchmarkCosts(baseline, candidate);
+  const tokensComplete = [baseline, candidate].every(({ summary, observations }) =>
+    summary.measuredTokenRuns > 0 && summary.measuredTokenRuns === observations?.length);
   return {
     baseline: baseline.id,
     candidate: candidate.id,
+    ...(baseline.arena || candidate.arena ? { arena: { baseline: Boolean(baseline.arena), candidate: Boolean(candidate.arena) } } : {}),
     ...(baseline.suite === "ralph-todo-app-v2" ? { designScoreDelta: compareDesignScores(baseline, candidate) } : {}),
     qualifiedSuccessRateDelta:
       candidate.summary.qualifiedSuccessRate -
@@ -461,21 +530,18 @@ export function compareBenchmarkResults(
     durationMeanDeltaMs:
       candidate.summary.durationMs.mean - baseline.summary.durationMs.mean,
     tokenMeanDelta:
-      candidate.summary.measuredTokenRuns && baseline.summary.measuredTokenRuns
+      tokensComplete
         ? candidate.summary.totalTokens.mean - baseline.summary.totalTokens.mean
         : null,
     qualityRegressed:
       candidate.summary.qualifiedSuccessRate <
       baseline.summary.qualifiedSuccessWilson95[0],
+    costComparison,
     recommendation:
       candidate.summary.qualifiedSuccessRate <
       baseline.summary.qualifiedSuccessRate
         ? "reject_quality_regression"
-        : candidate.summary.measuredTokenRuns ===
-              candidate.observations.length &&
-            baseline.summary.measuredTokenRuns ===
-              baseline.observations.length &&
-            candidate.summary.measuredTokenRuns > 0 &&
+        : tokensComplete && (!baseline.conditions || !candidate.conditions || costComparison.outcome === "savings_supported") &&
             candidate.summary.durationMs.mean <=
               baseline.summary.durationMs.mean &&
             candidate.summary.totalTokens.mean <=
@@ -483,6 +549,54 @@ export function compareBenchmarkResults(
           ? "accept_pareto_improvement"
           : "human_review_tradeoff",
   };
+}
+
+function compareBenchmarkCosts(baseline: BenchmarkResult, candidate: BenchmarkResult) {
+  if (!baseline.conditions || !candidate.conditions)
+    return { outcome: "conditions_unverified" as const };
+  const key = ({ caseId, repetition }: BenchmarkObservation) => `${caseId}\0${repetition}`;
+  const original = new Map(baseline.observations.map((observation) => [key(observation), observation]));
+  const pairs = candidate.observations.flatMap((after) => {
+    const before = original.get(key(after));
+    return before ? [{ before, after }] : [];
+  });
+  const repeats = new Map<string, number>();
+  for (const { before } of pairs) repeats.set(before.caseId, (repeats.get(before.caseId) ?? 0) + 1);
+  if (!pairs.length || pairs.length !== baseline.observations.length || pairs.length !== candidate.observations.length ||
+      new Set(candidate.observations.map(key)).size !== pairs.length || [...repeats.values()].some((count) => count < 2))
+    return { outcome: "insufficient_repetitions" as const, pairedRuns: pairs.length };
+
+  const metric = (read: (observation: BenchmarkObservation) => number | undefined, rows = pairs) => {
+    if (!rows.length) return null;
+    const values = rows.flatMap(({ before, after }) => {
+      const originalValue = read(before), newValue = read(after);
+      return originalValue === undefined || newValue === undefined ? [] : [newValue - originalValue];
+    });
+    return values.length === rows.length ? { meanDelta: values.reduce((sum, value) => sum + value, 0) / values.length,
+      meanDelta95: bootstrapMeanInterval(values) } : null;
+  };
+  const durationMs = metric((observation) => observation.durationMs);
+  const tokens = metric((observation) => observation.totalTokens);
+  const modelCalls = metric((observation) => observation.modelCalls);
+  const basis = pairs[0]?.before.costBasis;
+  const completeCost = basis ? metric((observation) =>
+    observation.costBasis === basis && observation.modelCalls && observation.modelCalls === observation.pricedCalls
+      ? observation.estimatedCostUsd : undefined) : null;
+  const lowDifficultyCases = baseline.conditions.lowDifficultyCases;
+  const smallRows = pairs.filter(({ before }) => lowDifficultyCases.includes(before.caseId));
+  const smallTaskModelCalls = metric((observation) => observation.modelCalls, smallRows);
+  const smallTaskCallsByCase = lowDifficultyCases.map((caseId) => ({
+    caseId, calls: metric((observation) => observation.modelCalls, smallRows.filter(({ before }) => before.caseId === caseId)),
+  }));
+  const qualityRegressed = candidate.summary.qualifiedSuccessRate < baseline.summary.qualifiedSuccessRate;
+  const metrics = { durationMs, tokens, modelCalls, completeCost };
+  const improvedMetrics = Object.entries(metrics).filter(([, value]) => value && value.meanDelta95[1] < 0).map(([name]) => name);
+  const usageReduced = improvedMetrics.some((name) => name !== "durationMs");
+  const outcome = qualityRegressed ? "quality_regressed"
+    : smallTaskCallsByCase.some(({ calls }) => calls && calls.meanDelta > 0) ? "small_task_calls_increased"
+      : usageReduced && smallTaskModelCalls && Object.values(metrics).every((value) => !value || value.meanDelta95[0] <= 0) ? "savings_supported"
+        : "inconclusive";
+  return { outcome, pairedRuns: pairs.length, ...metrics, improvedMetrics, smallTaskModelCalls, smallTaskCallsByCase };
 }
 
 function compareDesignScores(baseline: BenchmarkResult, candidate: BenchmarkResult): number | null {

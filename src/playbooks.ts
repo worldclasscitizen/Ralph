@@ -43,7 +43,8 @@ export const defaultPlaybooks: Record<TaskType, PlaybookId> = {
   static_review: "review",
   delivery_evidence: "release",
 };
-export type PlaybookProof = { command: string; failureMarker?: string; direction?: "lower" | "higher" };
+export type PlaybookProof = { command: string; failureMarker?: string; direction?: "lower" | "higher"; inputs?: string[] };
+export type PremiseProbe = { assumption: string; command: string; confirms: string; refutes: string };
 export const BASELINE_NODE = "ralph-playbook-baseline";
 export const CONVENTION_NODE = "ralph-convention-review";
 

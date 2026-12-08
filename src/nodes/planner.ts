@@ -1,7 +1,8 @@
 import { collectRoutingHistory } from "../gateway/history.js";
 import { attachQualityNodes, defaultPlaybooks, isPlaybook, type PlaybookId } from "../playbooks.js";
 import { collectConventions } from "../conventions.js";
-import { roleRoutes } from "../policy.js";
+import { classifyRisk, roleRoutes } from "../policy.js";
+import { planArena, type ArenaDecision } from "./arena.js";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { collectContext, type ContextSnapshot } from "../context/snapshot.js";
@@ -185,6 +186,7 @@ export async function planRun(
     config?: ProjectConfig;
     budget?: import("../graph/schema.js").RunBudget;
     originRunId?: string;
+    arena?: boolean;
   } = {},
 ): Promise<ExecutionPlan> {
   const runId = options.runId ?? `run-${randomUUID()}`;
@@ -202,6 +204,7 @@ export async function planRun(
       );
     const context = await collectContext(projectRoot, request, options.host);
     if (options.mode) context.requestedMode = options.mode;
+    if (options.arena) context.requestedArena = true;
     await durableWrite(
       join(store.directory, "context.json"),
       JSON.stringify(context),
@@ -295,6 +298,14 @@ export async function planRun(
       ? { ...options.graph, runId }
       : singleGraph(runId, task);
     let designPlan: TodoDesignPlan | undefined;
+    let arena: ArenaDecision | undefined;
+    const risk = classifyRisk(contract);
+    if (options.arena && (mode !== "graph" || options.graph || config.todoBenchmarkVersion || !["T2", "T3"].includes(risk)))
+      throw new RalphError("Arena is available for a new T2 or T3 change plan", "input_required", 10);
+    const smallChange = Boolean(drafted && mode === "graph" && !options.mode && !options.graph && !options.arena &&
+      !contract.minWorkers && !config.todoBenchmarkVersion && ["T0", "T1"].includes(risk) &&
+      contract.include.length === 1 && !/[*?]/.test(contract.include[0]!) &&
+      (contract.playbook === "documentation" || ["fast", "budget"].includes(contract.executionProfile)));
     if (mode === "answer") {
       const answerNode = {
         ...task,
@@ -329,6 +340,13 @@ export async function planRun(
           kind: "artifact",
         })),
       };
+    } else if (options.arena) {
+      const selected = await planArena({ contract, context, task, envelope,
+        independentConventions: !!conventions?.independent, config, gateway, store, signal });
+      graph = selected.graph;
+      arena = selected.decision;
+    } else if (smallChange) {
+      await store.recordEvidence("work", 1, "범위가 작은 변경이라 기존 단일 작업자 계획을 사용합니다.", { scope: contract.include, risk });
     } else if (!options.graph && mode !== "single") {
       let feedback = "";
       const design = config.todoBenchmarkVersion === 2;
@@ -376,7 +394,7 @@ export async function planRun(
       if (design && !designPlan)
         throw new RalphError(`Todo UI 설계에 실패했습니다. ${feedback}`, "invalid_graph", 4);
     }
-    if (mode !== "answer" && !options.graph)
+    if (mode !== "answer" && !options.graph && !arena)
       graph = attachQualityNodes(graph, contract, !!conventions?.independent);
     graph = compileGraph(graph, envelope);
     if (Object.keys(state.nodes).length) {
@@ -397,6 +415,7 @@ export async function planRun(
       ...(research ? { research: true as const } : {}),
       ...(conventions ? { conventions } : {}),
       ...(designPlan ? { designPlan } : {}),
+      ...(arena ? { arena } : {}),
       runId,
       mode:
         mode === "answer"

@@ -104,6 +104,7 @@ export async function submitResponse(
       {
         runId,
         mode: context.requestedMode,
+        arena: context.requestedArena,
         ...(host ? { host: { summary: host.content } } : {}),
       },
     );

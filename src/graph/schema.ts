@@ -8,6 +8,10 @@ const id = Type.String({ pattern: "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$" });
 const strings = Type.Array(Type.String());
 const positive = Type.Integer({ minimum: 1 });
 const object = { additionalProperties: false } as const;
+const prerequisites = Type.Array(Type.Union([
+  Type.Object({ kind: Type.Literal("tool"), name: Type.String({ pattern: "^[a-zA-Z0-9][a-zA-Z0-9._+-]{0,79}$" }) }, object),
+  Type.Object({ kind: Type.Literal("file"), path: Type.String({ minLength: 1, maxLength: 500 }) }, object),
+]), { maxItems: 12 });
 export const RunBudgetSchema = Type.Object(
   {
     concurrency: positive,
@@ -50,6 +54,7 @@ export const NodeSchema = Type.Object(
     }),
     requiredCapabilities: strings,
     inputArtifacts: strings,
+    prerequisites: Type.Optional(prerequisites),
     flow: Type.Optional(Type.Object({
       inputs: Type.Array(Type.Object({ from: id, path: Type.String({ minLength: 1 }) }, object)),
       outputs: strings,
@@ -91,11 +96,12 @@ export const GraphSchema = Type.Object(
   object,
 );
 export type GraphRevision = Static<typeof GraphSchema>;
-export const GraphProposalSchema = Type.Object({
-  workers: Type.Array(Type.Required(Type.Pick(NodeSchema, [
+const proposedWorker = Type.Required(Type.Pick(NodeSchema, [
     "nodeId", "taskType", "title", "goal", "readPaths", "writePaths",
     "acceptanceCriteria", "requiredCapabilities", "verifierIds", "flow", "budget",
-  ], object)), { minItems: 1 }),
+], object));
+export const GraphProposalSchema = Type.Object({
+  workers: Type.Array(Type.Object({ ...proposedWorker.properties, prerequisites: Type.Optional(prerequisites) }, object), { minItems: 1 }),
   orderDependencies: Type.Array(Type.Object({ from: id, to: id }, object)),
 }, object);
 export type GraphProposal = Static<typeof GraphProposalSchema>;

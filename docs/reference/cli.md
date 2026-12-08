@@ -6,6 +6,7 @@ All graph commands resolve the project through `--project <absolute-git-root>` o
 |---|---|
 | plan "request" --json | Collect context, compile and save a reviewable plan |
 | plan "request" --mode single | Request one worker plus integration and validation |
+| plan "request" --arena | Compare design plans for a T2 or T3 change before approving execution |
 | plan "request" --mode answer | Explicit read-only response path |
 | plan --stdin --json | Read a request from stdin and emit the plan JSON |
 | plan "request" --host-context /absolute/context.json | Add explicitly supplied host summary |
@@ -47,6 +48,8 @@ Host context JSON is `{ "summary": "Explicit context supplied by the host" }`. I
 With no explicit mode, the planner reads the full request and provided context. It can answer, research, save a plan for later review, propose a change, or ask a focused question. Research can request a browser or screen interaction from a Computer Use host that supports the handoff. A successful answer uses the response from the initial model call and appears in the completed answer node's `result.summary`. `ralph run "request"` records that answer without an approval prompt. Use `--mode answer` for an explicit read-only request.
 
 If the request asks for a plan only, even `ralph run` saves the proposal, returns `planOnly: true` and its run ID, and exits successfully before approval or execution. The proposal includes scope, dependencies, and verification. `ralph plan` explicitly prepares a result for review. To implement a reviewed plan later, use `ralph run --plan RUN_ID --yes` with the same ID.
+
+`--arena` authorizes two read-only design calls and up to one judging call in addition to contract planning. Ralph checks both plans against the same scope and acceptance criteria. The saved plan records the selection and evidence for operator approval. Approved worker prerequisites are checked before model execution. A missing tool or unreadable input puts the run in `awaiting_input` with the reason.
 
 Exit code 10 means approval, required input, recovery or other operator action is needed. In noninteractive execution, the response includes the run ID and structured question or pending state. Required consent is never inferred from elapsed time. For an automated change, inspect `plan` first and pass the approved plan by ID or stdin. In the current source checkout, the dashboard can also collect approvals and clarification responses. [Dashboard decisions](../dashboard/index.md#decisions-in-the-current-source-checkout)
 

@@ -1,4 +1,4 @@
-import { runProofCommand } from "../verifier.js";
+import { runProofCommand, verificationEnvironment } from "../verifier.js";
 import type { VerifierResult } from "../verifier.js";
 import type { TaskContract } from "../types.js";
 import { BASELINE_NODE } from "../playbooks.js";
@@ -8,6 +8,8 @@ import { mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { runCommand } from "../util.js";
+import { digest } from "../graph/schema.js";
+import { hashProjectFile } from "./prerequisites.js";
 
 type CommandResult = VerifierResult["commands"][number];
 const TODO_BROWSER = fileURLToPath(new URL("../../assets/benchmarks/todo-browser-check.mjs", import.meta.url));
@@ -35,25 +37,47 @@ function metric(result: CommandResult) {
   return value === undefined ? undefined : Number(value);
 }
 
+export async function proofConditions(root: string, contract: TaskContract) {
+  const environment = verificationEnvironment();
+  const inputs = await Promise.all((contract.playbookProof?.inputs ?? []).map(async (path) => {
+    try {
+      return await hashProjectFile(root, path);
+    } catch {
+      throw new RalphError(`재현용 입력 파일을 확인할 수 없습니다: ${path}`, "playbook_evidence_missing", 10);
+    }
+  }));
+  return { environment, inputs };
+}
+
 export async function captureBaseline(root: string, contract: TaskContract, signal: AbortSignal) {
   const proof = contract.playbookProof;
   if (!proof || !contract.verifierCommands.includes(proof.command))
     throw new RalphError("변경 전 결과를 확인할 승인된 명령이 없습니다.", "playbook_evidence_missing", 10);
-  const result = await runProofCommand(root, proof.command, signal);
+  const conditions = await proofConditions(root, contract);
+  const result = { ...await runProofCommand(root, proof.command, signal), conditions };
+  await assertProofInputsUnchanged(root, contract, conditions);
   const expected = contract.playbook === "bugfix"
     ? result.exitCode !== 0 && !!proof.failureMarker && (result.stdout + result.stderr).includes(proof.failureMarker)
     : result.exitCode === 0 && Number.isFinite(metric(result));
   return { result, expected };
 }
 
-export async function comparePlaybookProof(store: RunStore, contract: TaskContract, result: VerifierResult) {
+export async function assertProofInputsUnchanged(root: string, contract: TaskContract, conditions: Awaited<ReturnType<typeof proofConditions>>) {
+  if (conditions.inputs.length && digest(conditions.inputs) !== digest((await proofConditions(root, contract)).inputs))
+    throw new RalphError("검증 중 고정 재현 입력이 변경됐습니다.", "playbook_evidence_missing", 10);
+}
+
+export async function comparePlaybookProof(store: RunStore, contract: TaskContract, result: VerifierResult, conditions?: Awaited<ReturnType<typeof proofConditions>>) {
   if (!["bugfix", "performance"].includes(contract.playbook ?? "")) return;
   const id = (await store.state()).nodes[BASELINE_NODE]?.result?.evidenceIds[0];
-  const before = id ? await store.artifact(id) as CommandResult : undefined;
+  const before = id ? await store.artifact(id) as CommandResult & { conditions?: typeof conditions } : undefined;
   const proof = contract.playbookProof;
   const after = result.commands.find((row) => row.command === proof?.command);
   if (!proof || !before || before.command !== proof.command || !after || after.exitCode !== 0)
     throw new RalphError("같은 명령의 변경 전후 검증 결과가 모두 필요합니다.", "playbook_evidence_missing", 10);
+  if ((!before.conditions && proof.inputs?.length) ||
+      (before.conditions && (!conditions || digest(before.conditions) !== digest(conditions))))
+    throw new RalphError("변경 전후 재현 입력 또는 실행 환경이 달라졌습니다.", "playbook_evidence_missing", 10);
   if (contract.playbook === "bugfix") {
     if (!proof.failureMarker || (after.stdout + after.stderr).includes(proof.failureMarker))
       throw new RalphError("동일한 재현 명령에서 기존 증상이 남아 있습니다.", "playbook_evidence_missing", 10);
