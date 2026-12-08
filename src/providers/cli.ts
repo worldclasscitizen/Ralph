@@ -313,6 +313,9 @@ export class CodexBuiltinAdapter extends CliAdapter {
       request.model.modelId,
       "-c",
       'model_provider="openai"',
+      // The headless adapter cannot answer approval prompts or grant extra access.
+      "-c",
+      'approval_policy="never"',
       "-c",
       `model_reasoning_effort=\"${request.model.reasoningEffort ?? "high"}\"`,
       "--json",

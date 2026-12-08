@@ -8,7 +8,7 @@ import { ProviderGateway } from "../src/gateway/gateway.js";
 import { BudgetCounter } from "../src/runtime/budget.js";
 import { DEFAULT_BUDGET } from "../src/graph/schema.js";
 import { routesFor } from "../src/gateway/routing.js";
-import { AntigravityBuiltinAdapter, codexWorkspaceConfig } from "../src/providers/cli.js";
+import { AntigravityBuiltinAdapter, CodexBuiltinAdapter, codexWorkspaceConfig } from "../src/providers/cli.js";
 import * as util from "../src/util.js";
 import type {
   AgentRequest,
@@ -97,6 +97,26 @@ const request: AgentRequest = {
     mode: "api",
   },
 };
+it("runs Codex without interactive approval while retaining the sandbox on start and resume", async () => {
+  const run = vi.spyOn(util, "runCommand").mockResolvedValue({ stdout: "", stderr: "", exitCode: 0 });
+  const adapter = new CodexBuiltinAdapter();
+  const signal = new AbortController().signal;
+  try {
+    await adapter.invoke(request, signal);
+    await adapter.invoke({ ...request, role: "worker" }, signal);
+    await adapter.invoke({ ...request, role: "worker", sessionId: "fixture-session" }, signal);
+    const [read, worker, resume] = run.mock.calls.map(([, args]) => args);
+    for (const args of [read!, worker!, resume!]) {
+      expect(args).toContain('approval_policy="never"');
+      expect(args).not.toContain("--dangerously-bypass-approvals-and-sandbox");
+    }
+    expect(read![read!.indexOf("--sandbox") + 1]).toBe("read-only");
+    expect(worker![worker!.indexOf("--sandbox") + 1]).toBe("workspace-write");
+    expect(resume!.slice(0, 2)).toEqual(["exec", "resume"]);
+  } finally {
+    run.mockRestore();
+  }
+});
 it.each(["claude-sonnet-5-5-medium", "gpt-oss-120b-medium"])(
   "blocks %s on the Gemini subscription before invoking the CLI",
   async (modelId) => {
