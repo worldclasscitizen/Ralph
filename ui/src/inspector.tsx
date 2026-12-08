@@ -115,6 +115,7 @@ export function Inspector({
   tab,
   setTab,
   onClose,
+  openReview,
   send,
   sending,
 }: {
@@ -127,6 +128,7 @@ export function Inspector({
   tab: InspectorTab;
   setTab: (tab: InspectorTab) => void;
   onClose: () => void;
+  openReview: () => void;
   send?: (instruction: string) => Promise<boolean>;
   sending: boolean;
 }) {
@@ -219,6 +221,9 @@ export function Inspector({
         <div className="inspector-heading">
           <div className="eyebrow">{t("노드 상세", "Node details")}&nbsp; / &nbsp;{spec.nodeId}</div>
           <h2 title={title}>{easyTitle}</h2>
+          <button className="review-inspector-entry" type="button" onClick={openReview}>
+            {t("노드 검토 화면", "Review this node")} <Icon name="chevron" />
+          </button>
           {description && <p title={description}>{easyDescription}</p>}
           {spec.title && spec.direction && <p title={spec.direction}>
             {explain("description", spec.direction) || spec.direction}

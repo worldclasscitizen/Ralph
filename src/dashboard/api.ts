@@ -20,6 +20,7 @@ import { catalogVersionLabel, loadCatalog } from "../catalog.js";
 import { readExplanationItems, type DashboardExplanations } from "./explanations.js";
 import type { PlaybookId, PlaybookUsage } from "../playbooks.js";
 import { readPlan, readQuestion, runDecision } from "./decisions.js";
+import { runReview } from "./run-review.js";
 import { submitResponse } from "../interaction/responses.js";
 import { gitHead, gitStatus } from "../git.js";
 export const controlToken = randomUUID();
@@ -282,6 +283,11 @@ export async function handleGraphApi(
       return true;
     }
     const store = new RunStore(paths.root, parts[4]);
+    const reviewRequest = parts.length === 6 && parts[5] === "review";
+    if (reviewRequest && (req.method !== "GET" || req.headers["x-ralph-token"] !== controlToken)) {
+      json(res, req.method === "GET" ? 403 : 405, { error: req.method === "GET" ? "Control token required" : "Method not allowed" });
+      return true;
+    }
     if (parts.length === 5 && req.method === "DELETE") {
       const result = await deleteSession(root, store.runId);
       explanations.forget(root, store.runId);
@@ -314,6 +320,15 @@ export async function handleGraphApi(
     }
     if (parts.length === 5) {
       json(res, 200, { ...state, sessionCost: sessionCost(rows) });
+      return true;
+    }
+    if (reviewRequest) {
+      const nodeId = url.searchParams.get("node") ?? undefined;
+      if (nodeId && !Object.hasOwn(state.nodes, nodeId)) {
+        json(res, 404, { error: "Node not found" });
+        return true;
+      }
+      json(res, 200, await runReview(root, store, rows, state, await readPlan(store), nodeId, Boolean(revision)));
       return true;
     }
     if (parts[5] === "cost") {

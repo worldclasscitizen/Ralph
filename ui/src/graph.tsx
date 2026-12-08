@@ -119,7 +119,7 @@ function Dependency({
   const mid = (sourceX + targetX) / 2;
   const path = `M${sourceX},${sourceY} C${mid},${sourceY} ${mid},${targetY} ${targetX},${targetY}`;
   return (
-    <g className="dependency" data-tone={data?.tone}>
+    <g className="dependency" data-tone={data?.tone} data-kind={data?.kind}>
       <BaseEdge id={id} path={path} />
       {(live || finishPacket) && (
         <g
@@ -402,7 +402,7 @@ export function RunGraph({
           source: edge.from,
           target: edge.to,
           type: "dependency",
-          data: { tone: to, live: run?.status === "running" && from === "done" && to === "active" },
+          data: { kind: edge.kind, tone: to, live: run?.status === "running" && from === "done" && to === "active" },
         };
       }),
     [displayedGraph, run],
@@ -439,6 +439,10 @@ export function RunGraph({
             offset={14}
             color="var(--grid)"
           />
+          <div className="graph-dependency-key" aria-label={t("연결 관계", "Dependency types")}>
+            <span>{t("산출물 전달", "Artifact transfer")}</span>
+            <span>{t("실행 순서", "Execution order")}</span>
+          </div>
           <GraphControls
             count={graph.nodes.length}
             bounds={bounds}

@@ -23,6 +23,10 @@ import {
 import { projectEvent } from "./projection";
 import { useExplanations } from "./explanations";
 import { SessionCostButton, SessionCostPopover } from "./session-cost";
+import {
+  GraphWaitNotice, ReportCenter, ReviewElapsed, ReviewNavigation, ReviewPage,
+  shortRequest, useRunReview, type ReviewReport as Report, type ReviewView,
+} from "./run-review";
 import { DeleteSessionDialog, SessionDeletionReceipt } from "./session-deletion";
 import { NoticeDetails, RunNotice } from "./notice";
 import { DecisionPanel, type DecisionAction } from "./decision-panel";
@@ -30,18 +34,8 @@ import type { Decision } from "../../src/dashboard/decision-result";
 import type { SessionDeletion } from "../../src/dashboard/session-deletion-result";
 
 type View = "runs" | "metrics";
-type Panel = "inbox" | "capacity" | "commands" | "cost";
+type Panel = "capacity" | "commands" | "cost";
 type SessionRow = Row & { runId: string; projectRoot?: string; status: string };
-type Report = {
-  id: string;
-  runId: string;
-  projectRoot?: string;
-  nodeId?: string;
-  goal: string;
-  text: string;
-  timestamp: string;
-  urgent: boolean;
-};
 
 function sessionKey(run: { runId: string; projectRoot?: string }) {
   return JSON.stringify([run.projectRoot ?? "", run.runId]);
@@ -68,6 +62,7 @@ function sessionGroup(status: string) {
   return group < 0 ? 1 : group;
 }
 
+const reportPriority = { input: 0, incident: 1, result: 2 };
 function reportsFor(runs: SessionRow[]): Report[] {
   return runs
     .flatMap((run) => {
@@ -86,28 +81,35 @@ function reportsFor(runs: SessionRow[]): Report[] {
               text,
               timestamp,
               urgent: statusTone(node.status) === "error",
+              priority: statusTone(node.status) === "error" ? "incident" : "result",
             },
           ];
         },
       );
-      if (
-        run.message &&
-        run.updatedAt &&
-        ["failed", "awaiting_input"].includes(run.status)
-      ) {
+      if (run.updatedAt && !run.legacy && ["ready", "awaiting_input", "failed", "completed"].includes(run.status)) {
+        const fallback = run.status === "completed" ? Object.values<Row>(run.nodes ?? {}).find((node) => node.result?.outputHead)?.result?.summary : undefined;
         reports.push({
-          id: `${run.runId}/status/${run.status}/${String(run.message).slice(0, 200)}`,
+          id: `${run.runId}/status/${run.status}/${String(run.message ?? fallback ?? "").slice(0, 200)}`,
           runId: run.runId,
           projectRoot: run.projectRoot,
           goal: run.goal || run.runId,
-          text: run.message,
+          text: run.message ?? fallback ?? "",
           timestamp: run.updatedAt,
-          urgent: true,
+          urgent: run.status === "awaiting_input" || run.status === "failed",
+          priority: run.status === "failed" ? "incident" : run.status === "completed" ? "result" : "input",
+        });
+      }
+      if (run.latestRecovery?.diagnosis && run.updatedAt) {
+        const recovery = run.latestRecovery;
+        reports.push({
+          id: `${run.runId}/recovery/${recovery.nodeId}/${recovery.generation}/${recovery.action}`,
+          runId: run.runId, projectRoot: run.projectRoot, nodeId: recovery.nodeId, goal: run.goal || run.runId,
+          text: recovery.diagnosis, timestamp: run.updatedAt, urgent: false, priority: "incident",
         });
       }
       return reports;
     })
-    .sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+    .sort((a, b) => reportPriority[a.priority] - reportPriority[b.priority] || b.timestamp.localeCompare(a.timestamp));
 }
 
 function savedReports(): string[] {
@@ -158,6 +160,9 @@ function App({ language, setLanguage }: {
     : "";
   const projectName = selectedRun?.projectName ?? project;
   const [view, setView] = useState<View>("runs");
+  const [reviewView, setReviewView] = useState<ReviewView>("graph");
+  const [reviewNode, setReviewNode] = useState("");
+  const [reviewRefresh, setReviewRefresh] = useState(0);
   const [panel, setPanel] = useState<Panel>();
   const [run, setRun] = useState<Row>();
   const [graph, setGraph] = useState<Row>();
@@ -310,6 +315,7 @@ function App({ language, setLanguage }: {
         api(`runs/${selected}/graph${query}`, selectedProject),
       ]);
       if (cancelled || snapshot.seq < cursor) return;
+      if (snapshot.seq !== cursor) setReviewRefresh(snapshot.seq);
       cursor = snapshot.seq;
       setRun({ ...snapshot, sessionKey: selection });
       setGraph((current) =>
@@ -342,6 +348,7 @@ function App({ language, setLanguage }: {
             return;
           }
           cursor = event.seq;
+          if (event.type !== "runtime.elapsed") setReviewRefresh(event.seq);
           setRun((current) =>
             current?.sessionKey === selection
               ? projectEvent(current, event)
@@ -395,6 +402,9 @@ function App({ language, setLanguage }: {
       ? graph
       : undefined;
   const specs: Row[] = currentGraph?.nodes ?? [];
+  const reviewNodeId = specs.some((entry) => entry.nodeId === reviewNode) ? reviewNode : specs[0]?.nodeId ?? "";
+  const runReview = useRunReview(selected, selectedProject, revision, reviewView === "node" ? reviewNodeId : "", reviewRefresh);
+  const reviewData = runReview?.data;
   const explain = useExplanations(selected, selectedProject, easyKorean && language === "ko" && view === "runs", [
     ...specs.map((spec) => ({ kind: "title" as const, text: nodeTitle(spec) })),
     ...specs.flatMap((spec) => [
@@ -466,9 +476,30 @@ function App({ language, setLanguage }: {
   }, []);
   const inspect = useCallback((id: string) => {
     setDetail(undefined);
+    setReviewNode(id);
+    if (window.matchMedia("(max-width: 510px)").matches) {
+      setNode("");
+      setReviewView("node");
+      return;
+    }
     setTab("work");
     setNode((previous) => (previous === id ? "" : id));
   }, []);
+  function selectReviewView(next: ReviewView) {
+    closeNode();
+    setPanel(undefined);
+    setReviewView(next);
+  }
+  function inspectReviewNode(id: string) {
+    setReviewNode(id);
+    selectReviewView("node");
+  }
+  function openNodeControls(id: string) {
+    setReviewView("graph");
+    setTab("work");
+    setDetail(undefined);
+    setNode(id);
+  }
   function changeView(next: View) {
     setSessionMenu(undefined);
     setPanel(undefined);
@@ -528,6 +559,8 @@ function App({ language, setLanguage }: {
     }
     setSelection(sessionKey(entry));
     setRevision("latest");
+    setReviewView("graph");
+    setReviewNode("");
     closeNode();
     changeView("runs");
   }
@@ -545,7 +578,11 @@ function App({ language, setLanguage }: {
     setSelection(sessionKey(report));
     setRevision("latest");
     setNode(report.nodeId ?? "");
+    setReviewNode(report.nodeId ?? "");
     setTab("report");
+    setDismissedReview("");
+    setReviewView(report.priority === "result" && !report.nodeId ? "result"
+      : report.priority === "incident" && !report.nodeId && !noticeDetails?.report ? "timeline" : "graph");
     changeView("runs");
   }
   const discardId =
@@ -798,7 +835,7 @@ function App({ language, setLanguage }: {
           </button>
         </footer>
       </aside>
-      <main>
+      <main data-review-view={view === "runs" && selected ? reviewView : undefined}>
         <header className="session-header">
           <div className="eyebrow">
             {view === "runs"
@@ -808,7 +845,7 @@ function App({ language, setLanguage }: {
           <h1 title={selectedRun?.goal}>
             {view === "metrics"
               ? t("사용 내역", "Usage")
-              : (selectedRun?.goal ?? t("실행 세션", "Run sessions"))}
+              : (shortRequest(selectedRun?.goal) ?? t("실행 세션", "Run sessions"))}
           </h1>
           <div className="session-actions">
             {view === "runs" ? (
@@ -817,13 +854,13 @@ function App({ language, setLanguage }: {
                   className="decision-secondary decision-open"
                   type="button"
                   aria-expanded={!inspected && dismissedReview !== decisionKey}
-                  onClick={() => { closeNode(); setDismissedReview(""); }}
+                  onClick={() => { selectReviewView("graph"); setDismissedReview(""); }}
                 >{t("확인 요청 보기", "Show confirmation")}</button>}
                 <button
                   className="reports-button"
                   data-unread={unread.length > 0}
-                  aria-expanded={panel === "inbox"}
-                  onClick={() => togglePanel("inbox")}
+                  aria-pressed={reviewView === "reports"}
+                  onClick={() => selectReviewView(reviewView === "reports" ? "graph" : "reports")}
                 >
                   <Icon name="inbox" />
                   {t("보고", "Reports")}
@@ -883,6 +920,13 @@ function App({ language, setLanguage }: {
                   </div>
                 </>
               )}
+              {currentRun && <span className="review-header-stat" title={t("실행 시작부터 종료까지", "From run start to finish")}>
+                {t("전체 시간", "Elapsed")} <b><ReviewElapsed start={reviewData?.startedAt ?? currentRun.startedAt}
+                  end={reviewData?.endedAt ?? (["completed", "failed", "cancelled"].includes(currentRun.status) ? currentRun.updatedAt : undefined)} /></b>
+              </span>}
+              {currentRun && <span className="review-header-stat">
+                {t("모델 호출", "Model calls")} <b>{reviewData?.cost.calls ?? currentRun.sessionCost?.calls ?? currentRun.attempts}</b>
+              </span>}
             </div>
           )}
           {view === "runs" && latest && currentRun && ["running", "stopping", "paused"].includes(state) && (
@@ -899,6 +943,9 @@ function App({ language, setLanguage }: {
             <SessionCostButton cost={currentRun?.sessionCost} open={panel === "cost"} toggle={() => togglePanel("cost")} />
           )}
         </header>
+        {view === "runs" && (selected || reviewView === "reports") && <ReviewNavigation
+          key={selection} view={reviewView} select={selectReviewView} canInspect={Boolean(specs.length)}
+          request={reviewData?.request ?? selectedRun?.goal} />}
         {error && (
           <div className="alert" role="alert">
             <span>{error}</span>
@@ -921,6 +968,7 @@ function App({ language, setLanguage }: {
         )}
         <div className="run-body" hidden={view !== "runs"}>
           <div className="graph-column">
+            <div className="review-graph-wrap" hidden={reviewView !== "graph"}>
             <RunGraph
               key={`${selection}/${revision}`}
               graph={currentGraph}
@@ -979,6 +1027,40 @@ function App({ language, setLanguage }: {
                   ? t(` 다시 사용한 작업 ${currentRun.latestDirection.reused.join(", ")}.`, ` Reused tasks: ${currentRun.latestDirection.reused.join(", ")}.`)
                   : "")} />
             )}
+            {currentGraph?.nodes.length > 0 && <>
+              <GraphWaitNotice graph={currentGraph} run={currentRun} inspect={inspectReviewNode} />
+              {state === "completed" && <div className="review-graph-result">
+                <span><Icon name="check" /><strong>{t("실행 완료", "Run complete")}</strong></span>
+                <button type="button" onClick={() => selectReviewView("result")}>{t("완료 결과 보기", "View result")} <Icon name="chevron" /></button>
+              </div>}
+            </>}
+            </div>
+            {reviewView !== "graph" && <ReviewPage key={`${selection}/${revision}/${reviewView}`}
+              view={reviewView} review={reviewData} error={runReview?.error} run={currentRun} graph={currentGraph}
+              node={reviewNodeId} select={selectReviewView} inspect={inspectReviewNode} controls={openNodeControls}
+              reports={<ReportCenter reports={allReports} read={read} open={openReport}
+                markAll={() => setReadReports((previous) =>
+                  [...new Set([...previous, ...unread.map((item) => item.id)])].slice(-1000))} />} />}
+            {notify && toast && view === "runs" && (
+              <div className="report-toast">
+                <button type="button" className="report-toast-open" aria-haspopup="dialog"
+                  onClick={() => setNoticeDetails({ message: toast.text, report: toast })}>
+                  <Icon name="inbox" />
+                  <span className="report-toast-copy">
+                    <span>{t("확인이 필요한 보고", "Report needs attention")}</span>
+                    <strong className="notice-ellipsis">{toast.goal}</strong>
+                    <span className="notice-ellipsis">{explain("report", toast.text) || toast.text}</span>
+                  </span>
+                </button>
+                <button
+                  className="icon-button"
+                  aria-label={t("알림 닫기", "Dismiss notification")}
+                  onClick={() => setToast(undefined)}
+                >
+                  <Icon name="close" />
+                </button>
+              </div>
+            )}
             <footer className="run-footer">
               <div className="last-event">
                 {decision
@@ -1017,7 +1099,7 @@ function App({ language, setLanguage }: {
               )}
             </footer>
           </div>
-          {decision && latest && <DecisionPanel
+          {reviewView === "graph" && decision && latest && <DecisionPanel
             key={decisionKey} decision={decision} hidden={Boolean(inspected) || dismissedReview === decisionKey}
             dismiss={() => setDismissedReview(decisionKey)}
             submit={submitDecision} readChanges={async () => {
@@ -1026,7 +1108,7 @@ function App({ language, setLanguage }: {
                 throw new Error(t("확인 요청이 바뀌었어요. 화면을 다시 확인해 주세요.", "The confirmation changed. Review the latest request."));
               return result.diff ?? "";
             }} />}
-          {inspected && (
+          {reviewView === "graph" && inspected && (
             <Inspector
               explain={explain}
               easyKorean={easyKorean && language === "ko" && view === "runs"}
@@ -1038,6 +1120,7 @@ function App({ language, setLanguage }: {
               tab={tab}
               setTab={setTab}
               onClose={closeNode}
+              openReview={() => inspectReviewNode(inspected.nodeId)}
               sending={
                 sendingDirection ||
                 Boolean(pendingDirection && !directionResult)
@@ -1072,67 +1155,6 @@ function App({ language, setLanguage }: {
         )}
         {panel === "cost" && (
           <SessionCostPopover cost={currentRun?.sessionCost} close={() => setPanel(undefined)} />
-        )}
-        {panel === "inbox" && (
-          <section className="popover inbox" aria-label={t("보고 센터", "Reports")}>
-            <button
-              className="icon-button popover-close"
-              aria-label={t("보고 센터 닫기", "Close reports")}
-              onClick={() => setPanel(undefined)}
-            >
-              <Icon name="close" />
-            </button>
-            <h2>
-              {t("보고 센터", "Reports")}{" "}
-              {unread.length > 0 && (
-                <span className="count">{unread.length}</span>
-              )}
-            </h2>
-            <p>
-              {unread.length
-                ? t(`읽지 않은 보고 ${unread.length}개`, `${unread.length} unread reports`)
-                : t("읽지 않은 보고가 없습니다.", "No unread reports.")}
-            </p>
-            <div className="report-list">
-              {allReports.slice(0, 30).map((report) => (
-                <button
-                  className="report-entry"
-                  key={report.id}
-                  data-unread={!read.has(report.id)}
-                  onClick={() => openReport(report)}
-                >
-                  <span
-                    className="lamp"
-                    data-tone={report.urgent ? "error" : "done"}
-                  />
-                  <span>
-                    <strong>
-                      {report.goal}
-                      {report.nodeId && ` · ${report.nodeId}`}
-                    </strong>
-                    <small title={report.text}>{explain("report", report.text) || report.text}</small>
-                  </span>
-                  <time>{formatTime(report.timestamp, language)}</time>
-                </button>
-              ))}
-            </div>
-            {unread.length > 0 && (
-              <button
-                onClick={() =>
-                  setReadReports((previous) =>
-                    [
-                      ...new Set([
-                        ...previous,
-                        ...unread.map((report) => report.id),
-                      ]),
-                    ].slice(-1000),
-                  )
-                }
-              >
-                {t("모두 읽음", "Mark all as read")}
-              </button>
-            )}
-          </section>
         )}
         {panel === "commands" && (
           <section className="popover commands" aria-label={t("실행 메뉴", "Run menu")}>
@@ -1203,26 +1225,6 @@ function App({ language, setLanguage }: {
           </section>
         )}
         {deletion && view === "runs" && <SessionDeletionReceipt receipt={deletion} close={() => setDeletion(undefined)} />}
-        {notify && toast && view === "runs" && (
-          <div className="report-toast">
-            <button type="button" className="report-toast-open" aria-haspopup="dialog"
-              onClick={() => setNoticeDetails({ message: toast.text, report: toast })}>
-              <Icon name="inbox" />
-              <span className="report-toast-copy">
-                <span>{t("확인이 필요한 보고", "Report needs attention")}</span>
-                <strong className="notice-ellipsis">{toast.goal}</strong>
-                <span className="notice-ellipsis">{explain("report", toast.text) || toast.text}</span>
-              </span>
-            </button>
-            <button
-              className="icon-button"
-              aria-label={t("알림 닫기", "Dismiss notification")}
-              onClick={() => setToast(undefined)}
-            >
-              <Icon name="close" />
-            </button>
-          </div>
-        )}
       </main>
       {noticeDetails && (
         <NoticeDetails message={noticeDetails.message} goal={noticeDetails.report?.goal}
