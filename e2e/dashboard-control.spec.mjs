@@ -9,6 +9,7 @@ import { startRun, storeFor } from "../dist/runtime/supervisor.js";
 import { startDashboard } from "../dist/dashboard.js";
 import { git } from "../dist/workspace/manager.js";
 import { planRun } from "../dist/nodes/planner.js";
+import { GenericProcessAdapter } from "../dist/providers/api.js";
 import { planHash } from "../dist/interaction/approval.js";
 import { dashboardProject } from "../tests/fixtures/dashboard-project.mjs";
 
@@ -127,6 +128,68 @@ test("approves the reviewed plan once and applies an ordinary result automatical
     await expect(page.locator(".review-node-observation").getByText("부분 관측", { exact: true })).toBeVisible();
     expect(await page.locator(".review-page").evaluate((panel) => panel.scrollWidth <= panel.clientWidth)).toBe(true);
 
+  });
+});
+
+test("shows the chosen Arena design, reason, and both candidates before approval", async ({ page }) => {
+  await withDashboard(page, { riskTier: "T2" }, async ({ root, plan }) => {
+    const template = await plan("Arena fixture plan");
+    const goal = "Compare designs for the integration boundary";
+    const alternatives = {
+      a: "Add a second integration boundary",
+      b: "Preserve the current integration boundary",
+    };
+    const reason = "The current callers retain their existing interface";
+    const proposal = {
+      workers: [{
+        nodeId: "work",
+        title: "Review integration paths",
+        goal,
+        taskType: template.contract.taskType,
+        readPaths: ["**"],
+        writePaths: template.contract.include,
+        acceptanceCriteria: template.contract.acceptanceCriteria,
+        requiredCapabilities: [],
+        flow: { inputs: [], outputs: [], resources: [] },
+        verifierIds: template.contract.verifierCommands,
+        budget: { maxIterations: 1 },
+      }],
+      orderDependencies: [],
+    };
+
+    const invoke = GenericProcessAdapter.prototype.invoke;
+    let arena;
+    try {
+      GenericProcessAdapter.prototype.invoke = async function (request, signal) {
+        if (request.nodeId === "arena-judge") {
+          return { exitCode: 0, text: JSON.stringify({ choice: "b", reason }) };
+        }
+        const candidate = /^arena-([ab])$/.exec(request.nodeId)?.[1];
+        if (candidate) {
+          return { exitCode: 0, text: JSON.stringify({ design: alternatives[candidate], proposal }) };
+        }
+        return invoke.call(this, request, signal);
+      };
+      arena = await planRun(root, goal, {
+        contract: { ...template.contract, goal },
+        arena: true,
+      });
+    } finally {
+      GenericProcessAdapter.prototype.invoke = invoke;
+    }
+
+    expect(arena.arena).toMatchObject({ selected: "b", reason });
+    await page.reload();
+    await expect(page.getByRole("heading", { name: goal, exact: true })).toBeVisible();
+    const panel = page.getByRole("complementary", { name: "확인 요청" });
+    await expect(panel.getByText("선택된 안 B", { exact: true })).toBeVisible();
+    await expect(panel.getByText(reason, { exact: true })).toBeVisible();
+    for (const key of ["a", "b"]) {
+      const details = panel.locator("details").filter({ hasText: key.toUpperCase() + " · 유효" });
+      await details.locator("summary").click();
+      await expect(details.getByText(alternatives[key], { exact: true })).toBeVisible();
+    }
+    await expect(panel.getByRole("button", { name: "승인하고 시작" })).toBeEnabled();
   });
 });
 

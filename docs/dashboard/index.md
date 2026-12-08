@@ -25,6 +25,12 @@ A session that ran out of recovery options is **Failed**. **Complete** requires 
 
 The decision panel asks for approval, missing information, or permission to deliver a verified T3 result. It can present the exact plan and scope, show clarification choices or a text field, or display the final diff for review. Confirming or answering continues in the same session. Final T3 approval is required by policy. Successful lower-risk changes can apply automatically according to that policy.
 
+## Review a session in the current source checkout
+
+Expand the original request on the **Graph** tab. Open **Timeline** for the recorded decisions, invocations, fallback, and recovery in time order. **Node details** shows recorded work and verification evidence alongside predecessor and successor links. **Result** shows the delivered commit and its changed files when available. **Cost** shows prices and usage per recorded call, with separate indicators for calls that lack usage or rates. **Report center** groups notices that need input, incidents, and results.
+
+When a reviewed plan uses Arena, the approval panel shows the candidates and the reason for the selected design. Timeline details link back to the relevant nodes and evidence.
+
 ## Usage and limits
 
 ![Ralph Dashboard usage page with example model usage and provider quotas](../public/dashboard-usage.png)
@@ -42,7 +48,7 @@ Choose Korean or English, light or dark appearance, and whether to show alerts. 
 
 ![Design preview of a dashboard timeline with decisions and recorded activity](../public/dashboard-timeline-preview.png)
 
-The timeline is a design preview. The other screenshots show the running dashboard with example data.
+This Figma screenshot shows the design used to develop the session timeline. The other screenshots show the running dashboard with example data.
 
 </details>
 
@@ -64,6 +70,7 @@ The timeline is a design preview. The other screenshots show the running dashboa
 | POST /api/v2/runs/:id/decision | Approve a reviewed plan, answer a question, or apply a verified T3 result (source checkout) |
 | GET /api/v2/providers | Configured connection support status |
 | GET /api/v2/metrics | Per-connection/model usage projection |
+| GET /api/v2/runs/:id/review | Token-protected projection of activity, calls, results, and evidence (source checkout) |
 | GET /api/v2/runs/:id/cost | Estimated API cost for a session, grouped by connection and model |
 | GET /api/capacity | Quota windows and API balances when available |
 | GET /api/v2/session | Local control token |

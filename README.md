@@ -97,7 +97,7 @@ The screenshots use the running dashboard with a mock session and example usage 
 
 ![Figma design preview of the Ralph Dashboard run activity timeline](./docs/public/dashboard-timeline-preview.png)
 
-This design preview explores how to follow decisions and activity in time order.
+This Figma design guided the activity timeline in the current source checkout.
 
 </details>
 
@@ -144,6 +144,6 @@ Run `ralph catalog status` to see the active catalog version and whether the rem
 ## Releases and development
 
 - **Published package.** See what shipped in [Ralph 0.4.2](./docs/releases/0.4.2.md).
-- **Current checkout.** This source includes shorter graph labels, explicit file handoffs and shared-resource scheduling, dashboard approvals and clarifications, stronger review recovery, and the [Todo v2 benchmark](./docs/reliability/benchmarks.md).
+- **Current checkout.** Session review adds an activity timeline, delivered files, and per-call costs. The runtime adds verified file handoffs, prerequisite checks, scoped recovery, and optional Arena design comparison. [Todo v2 benchmark](./docs/reliability/benchmarks.md)
 
 [Build and test from source](./START_HERE.md) · [Documentation index](./docs/README.md)

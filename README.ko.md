@@ -97,7 +97,7 @@ ralph doctor
 
 ![세션의 판단과 활동을 시간순으로 보여주는 Ralph 대시보드 타임라인 Figma 시안](./docs/public/dashboard-timeline-preview.png)
 
-작업 중 판단과 활동을 시간순으로 확인하는 화면 시안입니다.
+현재 개발본의 활동 타임라인을 구현할 때 참고한 Figma 시안입니다.
 
 </details>
 
@@ -146,6 +146,6 @@ ralph doctor
 ## 배포판과 개발본
 
 - **npm 배포판.** [Ralph 0.4.2 릴리스 노트](./docs/releases/0.4.2.md)에서 배포된 기능을 확인할 수 있습니다.
-- **현재 개발본.** 짧은 노드 제목, 파일 전달과 공유 자원에 따른 실행 제어, 대시보드에서의 승인과 답변, 개선된 검토 복구, [Todo v2 벤치마크](./docs/reliability/benchmarks.md)가 포함되어 있습니다.
+- **현재 개발본.** 대시보드에서 실행 타임라인과 최종 반영 파일, 호출별 비용을 볼 수 있습니다. 런타임은 파일 전달과 선행 조건을 검사하고, 필요한 경우에만 검사를 다시 실행하거나 Arena로 설계안을 비교합니다. [Todo v2 벤치마크](./docs/reliability/benchmarks.md)
 
 [소스에서 빌드하고 테스트하기](./START_HERE.md) · [문서 모음](./docs/README.md)
