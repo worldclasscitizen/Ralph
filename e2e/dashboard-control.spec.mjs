@@ -349,8 +349,11 @@ test("automatic recovery delivers verified files and keeps the failed attempt vi
     await page.getByRole("button", { name: "실행 메뉴" }).click();
     await page.getByLabel("그래프 이력").selectOption("1");
     await expect(node(page, "validate")).toHaveAttribute("data-tone", "error");
-    await page.getByLabel("그래프 이력").selectOption("latest");
+    const history = page.getByLabel("그래프 이력");
+    await history.selectOption("latest");
     await expect(node(page, "validate")).toHaveAttribute("data-tone", "done");
+    await history.press("Escape");
+    await expect(page.getByRole("region", { name: "실행 메뉴" })).toHaveCount(0);
     await view(page, "타임라인").click();
     await page.getByLabel("이벤트 유형").selectOption("recovery");
     await expect(page.locator(".review-activity").first()).toContainText(/복구|재시도/);
