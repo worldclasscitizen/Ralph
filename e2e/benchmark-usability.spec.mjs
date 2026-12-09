@@ -5,13 +5,14 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { openTodoUsability } from "../dist/benchmark-usability.js";
 import { loadBenchmarkResult } from "../dist/benchmark.js";
+import { RunStore } from "../dist/storage/run-store.js";
 import { runCommand, writeJson } from "../dist/util.js";
 import { git } from "../dist/workspace/manager.js";
 
 async function fixture(parent, name, clipped = false) {
   const root = join(parent, name);
   await mkdir(join(root, "src"), { recursive: true });
-  await writeFile(join(root, "index.html"), `<!doctype html><html lang="ko"><meta charset="utf-8">
+  await writeFile(join(root, "index.html"), `<!doctype html><!-- fixture ${name} --><html lang="ko"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width"><title>오늘 할 일</title><link rel="stylesheet" href="./styles.css">
 <form id="create"><label>할 일<input placeholder="할 일 입력"></label>
 <label>마감일 <span aria-hidden="true">선택</span><input type="date"></label><button>추가</button></form>
@@ -23,8 +24,9 @@ async function fixture(parent, name, clipped = false) {
 <label><input type="radio" name="filter" value="done"><span>완료</span></label>
 </fieldset><ul></ul>
 <button id="undo" hidden>삭제 취소</button><script type="module" src="./src/app.mjs"></script>`);
-  await writeFile(join(root, "styles.css"), ".task-title{overflow-wrap:anywhere}input[type=radio]{position:absolute;opacity:0;pointer-events:none}" +
-    (clipped ? ".task-title{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}" : ""));
+  await writeFile(join(root, "styles.css"), ".task-title{overflow-wrap:anywhere}input[type=radio]{position:absolute;opacity:0}" + (clipped
+    ? "fieldset label{position:relative}fieldset input{inset:0;width:100%;height:100%;margin:0}.task-title{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}"
+    : "input[type=radio]{pointer-events:none}"));
   await writeFile(join(root, "src/store.mjs"), "export {};\n");
   await writeFile(join(root, "src/app.mjs"), `
 const input = document.querySelector('[placeholder="할 일 입력"]');
@@ -96,11 +98,12 @@ test("v3 checks keyboard operation and rejects a long title clipped without expa
     const results = await Promise.all([good, bad].map((app, index) =>
       runCommand(process.execPath, [script, app, join(root, String(index)), "--design-captures"], { timeoutMs: 15_000 })));
     expect(results[0].exitCode, results[0].stdout || results[0].stderr).toBe(0);
-    expect(JSON.parse(results[0].stdout).screenshots).toHaveLength(8);
+    expect(JSON.parse(results[0].stdout).screenshots).toHaveLength(9);
     expect(results[1].exitCode, results[1].stdout || results[1].stderr).toBe(1);
     expect(JSON.parse(results[1].stdout).checks).toContainEqual(expect.objectContaining({
       name: "Narrow viewport keeps long titles and row actions accessible", pass: false,
     }));
+    expect(JSON.parse(results[1].stdout).checks.filter(({ pass }) => !pass)).toHaveLength(1);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -121,7 +124,7 @@ test("anonymous apps have isolated tasks and save human findings before revealin
       await writeJson(join(root, ".git/ralph/benchmarks", result.id + ".json"), result);
       return result;
     }));
-    preview = await openTodoUsability(root, results, 1, root);
+    preview = await openTodoUsability(root, results, 1, { checkoutRoot: root });
     await page.goto(preview.url);
     await expect(page.getByRole("heading", { name: "Todo A/B 사용성 평가" })).toBeVisible();
     await expect(page.locator("main")).not.toContainText("bench-baseline");
@@ -142,6 +145,23 @@ test("anonymous apps have isolated tasks and save human findings before revealin
     await expect(page.getByRole("heading", { name: "평가를 저장했어요" })).toBeVisible();
     await expect(page.getByText(/기준판 · bench-baseline/)).toBeVisible();
     await expect(page.getByText(/개선판 · bench-candidate/)).toBeVisible();
+    const [baseline, delivered] = results.map(({ observations }) => observations[0].projectRoot);
+    const session = new RunStore(join(delivered, ".git/ralph"), "run-fixture");
+    await session.journal.append({ type: "node.status", payload: {
+      nodeId: "integrate", generation: 0, status: "completed", result: {
+        nodeId: "integrate", generation: 0, inputDigest: "fixture", outcome: "completed", artifactIds: [], evidenceIds: [],
+        workspace: baseline, outputHead: await git(baseline, ["rev-parse", "HEAD"]), summary: "First app",
+      },
+    } }, 1);
+    results[1].observations[0].sessionId = session.runId;
+    const repaired = await openTodoUsability(root, [results[1]], 1, { beforeRepair: true, checkoutRoot: root });
+    try {
+      await page.goto(repaired.url);
+      await expect(page.getByRole("link", { name: /^앱 [AB] 열기$/ })).toHaveCount(2);
+      await expect(page.locator("main")).not.toContainText("자동 복구 전");
+    } finally {
+      repaired.close();
+    }
     await rm(join(root, "baseline"), { recursive: true });
     await rm(join(root, "candidate"), { recursive: true });
     const reports = join(root, ".ralph/benchmark-history/usability");

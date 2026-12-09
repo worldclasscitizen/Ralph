@@ -1216,13 +1216,14 @@ async function commandBenchmark(args: string[]): Promise<void> {
     return;
   }
   if (sub === "usability") {
+    const beforeRepair = takeFlag(args, "--before-repair");
     const repetition = Number(takeOption(args, "--repetition") ?? 1);
     const [first, second, extra] = args;
     if (!first || extra)
       throw new RalphError("benchmark usability <실행 ID> [비교 실행 ID] [--repetition N] 형식입니다.", "invalid_argument", 2);
     const result = await loadBenchmarkResult(root, first);
     const other = second ? await loadBenchmarkResult(root, second) : undefined;
-    const preview = await openTodoUsability(root, [result, other], repetition);
+    const preview = await openTodoUsability(root, [result, other], repetition, { beforeRepair });
     process.once("SIGINT", preview.close);
     process.once("SIGTERM", preview.close);
     try {

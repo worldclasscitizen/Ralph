@@ -38,7 +38,7 @@ Use `--suite todo-v1` or `--suite todo-v2` to replay earlier workloads. Compare 
 
 Todo v3 gives the planner the user goals and asks it to choose the visual concept, layout, typography, color, mobile behavior, and action feedback. Those decisions are saved in the approved plan and in `design-plan.json`. The browser operates visible controls, enters an invalid title and recovers, navigates by keyboard, and checks that a long title is readable on a 320 CSS px screen. A title can wrap or open in a control that reveals the complete text.
 
-An enabled Codex subscription with GPT-6.1 Terra can review the captured screens and the browser's observed actions. The eight Todo v3 images include editing, input errors, recovery, and long titles. The model cites a captured screen for each criterion. Graph success, deterministic checks, visual review, and human observations each have their own results. The API cost estimate covers graph work, including planning and retries, and the visual review has its own usage record.
+An enabled Codex subscription with GPT-6.1 Terra can review the captured screens and the browser's observed actions. The nine Todo v3 images include editing, completion, input errors, recovery, and long titles. The model cites a captured screen for each criterion. Graph success, deterministic checks, visual review, and human observations each have their own results. The API cost estimate covers graph work, including planning and retries, and the visual review has its own usage record.
 
 To compare the same repetition side by side, add `--visual` to the compare command. The standalone HTML labels the screenshots A and B. The CLI returns the run IDs mapped to those labels.
 
@@ -51,6 +51,8 @@ To use the real apps, open an anonymous local review with two delivered Todo run
 ```bash
 node dist/cli.js benchmark usability <baseline-id> <candidate-id> --repetition 1
 ```
+
+With a retained run that completed after Ralph repaired an integrated app, use `benchmark usability <run-id> --before-repair` to try its first integrated app and the delivered result. This compares the two versions within that run for human feedback.
 
 The benchmark isolates the store and UI, uses its own functional oracle, and checks whether the generated tests fail when independent mutations break adding, completing, or undoing tasks. The integrated UI is verified in Chromium before delivery. Run the benchmark from the Ralph source checkout with its development dependencies and `npx playwright install chromium`.
 

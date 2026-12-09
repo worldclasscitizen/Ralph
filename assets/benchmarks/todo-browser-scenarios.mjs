@@ -97,9 +97,13 @@ try {
     const choice = { name, exact: true };
     const radio = group.getByRole("radio", choice);
     if (await radio.count()) {
-      const text = group.getByText(name, { exact: true });
-      if (await text.count() === 1 && await text.isVisible()) await text.click();
-      else await radio.click();
+      let target = radio;
+      try {
+        await radio.click({ trial: true, timeout: 500 });
+      } catch {
+        target = group.getByText(name, { exact: true });
+      }
+      await target.click();
       await expect(radio).toBeChecked();
       return;
     }
@@ -146,6 +150,7 @@ try {
     const row = rowFor(page, "발표 초안 검토");
     await press(page, button(row, "완료"));
     await expect(button(row, "다시 열기")).toBeVisible();
+    await snap("completed", "Marked the edited task complete before deletion");
     await press(page, button(row, "삭제"));
     await expect(row).toHaveCount(0);
     const undo = button(page, "삭제 취소");

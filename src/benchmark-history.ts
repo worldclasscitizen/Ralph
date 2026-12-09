@@ -98,8 +98,8 @@ export async function writeBenchmarkUsabilityHistory(review: TodoUsabilityReview
   const path = join(root, "usability", review.id + ".md");
   const outcomes = { completed: "완료", blocked: "막힘", skipped: "미시도" };
   const lines = [`# Todo 사용성 평가`, "", `- 기록 시각 ${review.recordedAt} (UTC)`, `- ${review.repetition}회차`];
-  for (const [label, { id, suite, finding }] of Object.entries(review.runs)) {
-    lines.push("", `## 앱 ${label} · ${id} (${suite})`, "",
+  for (const [label, { id, suite, head, finding }] of Object.entries(review.runs)) {
+    lines.push("", `## 앱 ${label} · ${id} (${suite})${head ? ` · ${head.slice(0, 8)}` : ""}`, "",
       `- 추가 ${outcomes[finding.tasks.add]}`,
       `- 오늘 할 일 완료 ${outcomes[finding.tasks.complete]}`,
       `- 삭제 복구 ${outcomes[finding.tasks.undo]}`,

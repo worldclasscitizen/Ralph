@@ -6,6 +6,7 @@ import { startTodoPreview } from "../assets/benchmarks/todo-preview.mjs";
 import { writeBenchmarkUsabilityHistory } from "./benchmark-history.js";
 import type { BenchmarkResult } from "./benchmark.js";
 import { ensureState } from "./state.js";
+import { RunStore } from "./storage/run-store.js";
 import { now, redact, writeJson } from "./util.js";
 import { git } from "./workspace/manager.js";
 
@@ -24,7 +25,7 @@ export interface TodoUsabilityReview {
   id: string;
   recordedAt: string;
   repetition: number;
-  runs: Partial<Record<Variant, { id: string; suite: string; finding: Finding }>>;
+  runs: Partial<Record<Variant, { id: string; suite: string; head?: string; finding: Finding }>>;
 }
 
 async function inputs(request: IncomingMessage) {
@@ -89,32 +90,43 @@ export async function openTodoUsability(
   projectRoot: string,
   results: [BenchmarkResult, BenchmarkResult?],
   repetition: number,
-  checkoutRoot?: string,
+  options: { checkoutRoot?: string; beforeRepair?: boolean } = {},
 ) {
   if (!Number.isInteger(repetition) || repetition < 1) throw new Error("회차는 1 이상의 정수여야 합니다.");
   const entries = results.filter((result): result is BenchmarkResult => result !== undefined);
+  if (options.beforeRepair && entries.length !== 1) throw new Error("복구 전후 비교에는 실행 ID 하나가 필요합니다.");
   if (entries.length === 2 && entries[0]!.id === entries[1]!.id) throw new Error("비교할 다른 실행을 지정해 주세요.");
-  const previewInputs = await Promise.all(entries.map(async (result) => {
+  const previewInputs = await Promise.all(entries.map(async (result, index) => {
     if (!/^bench-[a-z0-9-]+$/.test(result.id) || !/^ralph-todo-app-v[23]$/.test(result.suite))
       throw new Error("Todo v2 또는 v3의 실행이 필요합니다.");
     const observation = result.observations.find((item) => item.caseId === "todo-app" && item.repetition === repetition);
     const root = observation?.projectRoot;
     if (observation?.ralphStatus !== "pass" || !root)
       throw new Error("선택한 회차에 제공된 Todo 앱이 없습니다.");
-    const head = (await git(root, ["rev-parse", "HEAD"])).trim();
-    if ((observation.deliveredHead && head !== observation.deliveredHead) ||
-        (await git(root, ["status", "--porcelain", "--", "index.html", "styles.css", "src"])).trim()) {
-      throw new Error("앱 파일이 측정 당시와 달라졌습니다.");
-    }
-    return { root, result };
+    const head = await checkSnapshot(root, observation.deliveredHead);
+    const edition = entries.length === 1 ? "" : index === 0 ? "기준판" : "개선판";
+    return { root, result, head, edition, sessionId: observation.sessionId };
   }));
+  if (options.beforeRepair) {
+    const delivered = previewInputs[0]!;
+    if (!delivered.sessionId) throw new Error("복구 전 앱의 기록이 없습니다.");
+    const store = new RunStore((await ensureState(delivered.root)).root, delivered.sessionId);
+    const previous = (await store.readAfter()).find((event) => event.type === "node.status" &&
+      event.payload.nodeId === "integrate" && event.payload.status === "completed" &&
+      event.payload.result?.outputHead && event.payload.result.outputHead !== delivered.head);
+    const snapshot = previous?.type === "node.status" ? previous.payload.result : undefined;
+    if (!snapshot?.workspace || !snapshot.outputHead) throw new Error("복구 전 통합본이 없습니다.");
+    const head = await checkSnapshot(snapshot.workspace, snapshot.outputHead);
+    previewInputs.unshift({ ...delivered, root: snapshot.workspace, head, edition: "자동 복구 전" });
+    delivered.edition = "최종 반영본";
+  }
   if (previewInputs.length === 2 && randomInt(2) === 1) previewInputs.reverse();
 
-  const variants: Array<{ label: Variant; result: BenchmarkResult; preview: Awaited<ReturnType<typeof startTodoPreview>> }> = [];
+  const variants: Array<(typeof previewInputs)[number] & { label: Variant; preview: Awaited<ReturnType<typeof startTodoPreview>> }> = [];
   try {
-    for (const { root, result } of previewInputs) {
-      const preview = await startTodoPreview(root);
-      variants.push({ label: variants.length ? "B" : "A", result, preview });
+    for (const snapshot of previewInputs) {
+      const preview = await startTodoPreview(snapshot.root);
+      variants.push({ ...snapshot, label: variants.length ? "B" : "A", preview });
     }
     const paths = await ensureState(projectRoot);
     const token = randomUUID();
@@ -149,14 +161,14 @@ export async function openTodoUsability(
         const data = await inputs(request);
         const review: TodoUsabilityReview = {
           id: token, recordedAt: now(), repetition,
-          runs: Object.fromEntries(variants.map(({ label, result }) =>
-            [label, { id: result.id, suite: result.suite, finding: finding(data, label) }])),
+          runs: Object.fromEntries(variants.map(({ label, result, head }) =>
+            [label, { id: result.id, suite: result.suite, head, finding: finding(data, label) }])),
         };
-        const report = await writeBenchmarkUsabilityHistory(review, checkoutRoot);
+        const report = await writeBenchmarkUsabilityHistory(review, options.checkoutRoot);
         await writeJson(join(paths.root, "benchmarks", "usability", token + ".json"), review);
-        const reveal = variants.map(({ label, result }) => {
-          const version = entries.length === 2 ? result.id === entries[0]!.id ? "기준판 · " : "개선판 · " : "";
-          return `<li>앱 ${label} · ${version}${result.id} (${result.suite})</li>`;
+        const reveal = variants.map(({ label, result, edition, head }) => {
+          const version = edition ? edition + " · " : "";
+          return `<li>앱 ${label} · ${version}${result.id} (${result.suite}) · ${head.slice(0, 8)}</li>`;
         }).join("");
         response.writeHead(200, base).end(page(`<h1>평가를 저장했어요</h1><ul>${reveal}</ul>
           <p>${report ? "다운로드 폴더 밖 Ralph 실행 기록에 평가 메모가 남았어요." : "프로젝트의 Git 내부 실행 기록에 평가가 남았어요."}</p>`));
@@ -184,4 +196,13 @@ export async function openTodoUsability(
     for (const { preview } of variants) preview.close();
     throw error;
   }
+}
+
+async function checkSnapshot(root: string, expected?: string) {
+  const head = (await git(root, ["rev-parse", "HEAD"])).trim();
+  if ((expected && head !== expected) ||
+      (await git(root, ["status", "--porcelain", "--", "index.html", "styles.css", "src"])).trim()) {
+    throw new Error("앱 파일이 측정 당시와 달라졌습니다.");
+  }
+  return head;
 }

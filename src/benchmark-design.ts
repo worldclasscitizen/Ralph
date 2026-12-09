@@ -43,6 +43,7 @@ const v3Screenshots = [
   { file: "desktop-empty.png", label: "데스크톱 · 입력 전" },
   { file: "desktop-populated.png", label: "데스크톱 · 키보드로 추가한 뒤" },
   { file: "desktop-edit.png", label: "데스크톱 · 편집을 연 상태" },
+  { file: "desktop-completed.png", label: "데스크톱 · 할 일을 완료한 직후" },
   { file: "desktop-undo.png", label: "데스크톱 · 삭제 직후" },
   { file: "mobile-invalid.png", label: "모바일 · 잘못된 입력 직후" },
   { file: "mobile-corrected.png", label: "모바일 · 입력을 고쳐 추가한 뒤" },
@@ -65,7 +66,7 @@ const v3Schema = Type.Object(
   { additionalProperties: false },
 );
 const v3Validator = new Ajv.default().compile(v3Schema);
-export const TODO_V3_RUBRIC = "todo-v3-ui-1";
+const TODO_V3_RUBRIC = "todo-v3-ui-2";
 
 export interface TodoDesignResult {
   status: "rated" | "unavailable" | "capture_failed" | "review_failed" | "not_delivered";
@@ -175,7 +176,9 @@ export async function writeTodoDesignComparison(
   if (baseline.design.rubricVersion !== candidate.design.rubricVersion)
     throw new Error("같은 화면 촬영 기준으로 저장한 실행끼리 비교할 수 있습니다.");
   const [a, b] = randomInt(2) === 0 ? [baseline, candidate] : [candidate, baseline];
-  const frames = baseline.design.rubricVersion === TODO_V3_RUBRIC ? v3Screenshots : screenshots;
+  const comparisonVersion = baseline.design.rubricVersion;
+  const frames = comparisonVersion === TODO_V3_RUBRIC ? v3Screenshots : comparisonVersion === "todo-v3-ui-1"
+    ? v3Screenshots.filter(({ file }) => file !== "desktop-completed.png") : screenshots;
   const sections = await Promise.all(frames.map(async ({ file, label }) => {
     const pair = await Promise.all([a, b].map(async ({ design }, index) =>
       '<figure><figcaption>화면 ' + (index ? "B" : "A") + '</figcaption><img alt="' + label +
