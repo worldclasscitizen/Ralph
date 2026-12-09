@@ -37,7 +37,8 @@ All graph commands resolve the project through `--project <absolute-git-root>` o
 | config route set key --candidate connection=model@effort | Pin an approved candidate |
 | catalog status \| diff \| update | Inspect or refresh the signed model catalog |
 | config refresh | Rebuild project routes from the latest local catalog |
-| benchmark run --suite todo-v2 --case todo-app | Run the Todo v2 workload from the current source checkout |
+| benchmark run --suite todo-v3 --case todo-app | Run the Todo v3 workload from the current source checkout |
+| benchmark usability baseline-id candidate-id | Open two delivered Todo apps for an anonymous local usability review |
 | migrate --to 0.3 --dry-run | Classify legacy state without writing |
 | migrate --to 0.3 | Preserve legacy state and write migration manifest |
 

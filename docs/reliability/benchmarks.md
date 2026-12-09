@@ -25,25 +25,31 @@ For an opt-in Arena comparison, use the same custom suite with and without `--ar
 
 ## Todo app
 
-The 0.4.2 package includes Todo v1. The current source checkout also includes Todo v2 and makes it the default for the `todo` alias. Build the checkout and run this command with its CLI to retain the project, dashboard session, and design evidence.
+The 0.4.2 package includes Todo v1. The current source checkout defaults the `todo` alias to Todo v3. Build the checkout and run its CLI to retain the app, dashboard session, and design evidence.
 
 ```bash
 output=$(mktemp -d "$HOME/Downloads/Ralph Todo Benchmark-XXXXXX")
-ralph benchmark run --suite todo-v2 --case todo-app --repetitions 1 --keep "$output" > "$output/benchmark.json"
+node dist/cli.js benchmark run --suite todo-v3 --case todo-app --repetitions 1 --keep "$output" > "$output/benchmark.json"
 ```
 
-The source checkout automatically records each benchmark run with results, including failed runs, in `.ralph/benchmark-history/<run-id>.md`. The Markdown records contain the suite version, timestamps, outcomes, available scores, elapsed time, and available model call and API cost figures. The directory is ignored by Git. These records remain available after the corresponding Downloads folders are removed. Keep screenshots, recordings, and generated project files in the Downloads folder for that run.
+The source checkout records benchmarks in `.ralph/benchmark-history/<run-id>.md`. Todo v3 writes its first record before checking the browser, updates the last phase during execution, and records the cause when a phase fails. A forced process exit leaves the last saved phase. Records include the suite version, outcomes, elapsed time, actual model calls, available scores and estimated API costs. Git ignores the directory. Screenshots, recordings, and generated apps stay in the run's Downloads folder.
 
-Use `--suite todo-v1` to replay the original design brief and checks. The 24-case quality suite remains at v1. Compare results within the same benchmark version. Get the maintainer's approval before changing conditions that affect comparability and keep the recorded version on historical results.
+Use `--suite todo-v1` or `--suite todo-v2` to replay earlier workloads. Compare results within the same benchmark version. For Todo v3 comparisons, use five runs per revision with matching browser, routing, budgets and workloads. Compare success rate, median and longest durations, and estimated cost when the data covers all calls. Get the maintainer's approval before changing comparison conditions and keep the recorded version on historical results.
 
-Todo v2 gives the planner the user goals and asks it to choose the visual concept, layout, typography, color, mobile behavior, and action feedback. Those decisions are saved in the approved plan and in `design-plan.json`. Browser checks exercise real visible controls and permit accessible button groups, tabs, radio groups, or selects for the status filter.
+Todo v3 gives the planner the user goals and asks it to choose the visual concept, layout, typography, color, mobile behavior, and action feedback. Those decisions are saved in the approved plan and in `design-plan.json`. The browser operates visible controls, enters an invalid title and recovers, navigates by keyboard, and checks that a long title is readable on a 320 CSS px screen. A title can wrap or open in a control that reveals the complete text.
 
-The functional oracle and visual score are reported separately. Each delivered v2 app is captured from the top of the full page at fixed desktop and mobile viewport sizes with empty, populated, and undo states. An enabled Codex subscription with GPT-6.1 Terra can review the six anonymized screenshots against the fixed visual rubric. The report retains the reviewer, criterion scores, and evidence. Captures remain available when the visual reviewer is unavailable. Graph runtime and model calls report the execution workload, while the visual review has its own usage record.
+An enabled Codex subscription with GPT-6.1 Terra can review the captured screens and the browser's observed actions. The eight Todo v3 images include editing, input errors, recovery, and long titles. The model cites a captured screen for each criterion. Graph success, deterministic checks, visual review, and human observations each have their own results. The API cost estimate covers graph work, including planning and retries, and the visual review has its own usage record.
 
 To compare the same repetition side by side, add `--visual` to the compare command. The standalone HTML labels the screenshots A and B. The CLI returns the run IDs mapped to those labels.
 
 ```bash
-ralph benchmark compare <baseline-id> <candidate-id> --repetition 1 --visual "$HOME/Downloads/todo-comparison.html"
+node dist/cli.js benchmark compare <baseline-id> <candidate-id> --repetition 1 --visual "$HOME/Downloads/todo-comparison.html"
+```
+
+To use the real apps, open an anonymous local review with two delivered Todo runs. The first ID is the baseline. Each app starts with its own browser storage. Enter how each task went and any confusion or mistaken clicks before revealing which app is which. Run the command with one ID to inspect a single app. Keep the app artifacts until the review is complete. The human findings remain in `.ralph/benchmark-history/usability/` after you remove the Downloads folders.
+
+```bash
+node dist/cli.js benchmark usability <baseline-id> <candidate-id> --repetition 1
 ```
 
 The benchmark isolates the store and UI, uses its own functional oracle, and checks whether the generated tests fail when independent mutations break adding, completing, or undoing tasks. The integrated UI is verified in Chromium before delivery. Run the benchmark from the Ralph source checkout with its development dependencies and `npx playwright install chromium`.
@@ -52,8 +58,8 @@ The graph records elapsed time without a session deadline. The Todo suite keeps 
 
 The approved benchmark routes use registered subscription models in order (GPT‑6.2 Sol, Opus 5.5, Gemini 4 Neon), followed by configured GLM and DeepSeek APIs. Review tries eligible providers after the provider that implemented the work, then tries an implementing provider in a fresh review call. Worker evidence identifies the actual reviewer and whether it used the same provider. When comparing runs, check whether both used independent review.
 
-After delivery, run the independent desktop and mobile browser checks from the Ralph source checkout. They write screenshots and a report to the provided directory.
+After delivery, run the additional independent v3 browser scenarios from the Ralph source checkout. They write screenshots and a report to the provided directory.
 
 ```bash
-node assets/benchmarks/todo-browser-check.mjs /absolute/output/directory/ralph-bench-todo-app-ID /absolute/report/directory --v2
+node assets/benchmarks/todo-browser-scenarios.mjs /absolute/output/directory/ralph-bench-todo-app-ID /absolute/report/directory --design-captures
 ```

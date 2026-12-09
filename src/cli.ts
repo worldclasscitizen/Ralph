@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { graphCli } from "./cli-graph.js";
 import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { openSync, closeSync } from "node:fs";
 import { readFile, rm } from "node:fs/promises";
 import { isAbsolute, join, resolve } from "node:path";
@@ -23,6 +24,7 @@ import {
   setBenchmarkBaseline,
 } from "./benchmark.js";
 import { writeTodoDesignComparison } from "./benchmark-design.js";
+import { openTodoUsability } from "./benchmark-usability.js";
 import { capacityForProject } from "./capacity.js";
 import { providerAllowsModel } from "./providers/models.js";
 import {
@@ -1157,7 +1159,7 @@ async function commandBenchmark(args: string[]): Promise<void> {
     const keep = takeOption(args, "--keep");
     const caseId = takeOption(args, "--case");
     const repetitions = Number(takeOption(args, "--repetitions") ??
-      (suite && ["todo", "todo-v1", "todo-v2"].includes(suite) ? 1 : 5));
+      (suite && ["todo", "todo-v1", "todo-v2", "todo-v3"].includes(suite) ? 1 : 5));
     if (!Number.isInteger(repetitions) || repetitions < 1 || repetitions > 20)
       throw new RalphError(
         "--repetitions는 1~20 정수여야 합니다.",
@@ -1196,7 +1198,7 @@ async function commandBenchmark(args: string[]): Promise<void> {
         result.observations.find((item) => item.caseId === "todo-app" && item.repetition === repetition)?.design);
       const [a, b] = observations;
       if (!a || !b || [a, b].some((entry) => ["capture_failed", "not_delivered"].includes(entry.status)))
-        throw new RalphError("두 Todo v2 실행에 해당 회차의 화면 캡처가 필요합니다.", "invalid_argument", 2);
+        throw new RalphError("두 Todo 실행에 해당 회차의 화면 캡처가 필요합니다.", "invalid_argument", 2);
       print({ ...comparison, visual: await writeTodoDesignComparison(resolve(visual),
         { id: before.id, design: a }, { id: after.id, design: b }) }, true);
     } else print(comparison, true);
@@ -1211,6 +1213,26 @@ async function commandBenchmark(args: string[]): Promise<void> {
         2,
       );
     print(await loadBenchmarkResult(root, id), true);
+    return;
+  }
+  if (sub === "usability") {
+    const repetition = Number(takeOption(args, "--repetition") ?? 1);
+    const [first, second, extra] = args;
+    if (!first || extra)
+      throw new RalphError("benchmark usability <실행 ID> [비교 실행 ID] [--repetition N] 형식입니다.", "invalid_argument", 2);
+    const result = await loadBenchmarkResult(root, first);
+    const other = second ? await loadBenchmarkResult(root, second) : undefined;
+    const preview = await openTodoUsability(root, [result, other], repetition);
+    process.once("SIGINT", preview.close);
+    process.once("SIGTERM", preview.close);
+    try {
+      print(preview.url);
+      await once(preview.server, "close");
+    } finally {
+      process.off("SIGINT", preview.close);
+      process.off("SIGTERM", preview.close);
+      preview.close();
+    }
     return;
   }
   if (sub === "baseline" && args.shift() === "set") {

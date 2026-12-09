@@ -184,6 +184,7 @@ export async function planRun(
     host?: { summary: string };
     runId?: string;
     config?: ProjectConfig;
+    signal?: AbortSignal;
     budget?: import("../graph/schema.js").RunBudget;
     originRunId?: string;
     arena?: boolean;
@@ -222,7 +223,7 @@ export async function planRun(
       undefined,
       providerHistoryWriter(store.directory),
     );
-    const signal = new AbortController().signal;
+    const signal = options.signal ?? new AbortController().signal;
     const drafted =
       options.contract || options.mode === "answer"
         ? undefined
@@ -349,7 +350,7 @@ export async function planRun(
       await store.recordEvidence("work", 1, "범위가 작은 변경이라 기존 단일 작업자 계획을 사용합니다.", { scope: contract.include, risk });
     } else if (!options.graph && mode !== "single") {
       let feedback = "";
-      const design = config.todoBenchmarkVersion === 2;
+      const design = config.todoBenchmarkVersion !== undefined;
       for (let i = 0; i < 3; i++) {
         try {
           const r = routesFor(config, contract, "contractPlanner");

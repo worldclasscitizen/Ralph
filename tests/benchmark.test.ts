@@ -1,9 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   compareBenchmarkResults,
+  loadBenchmarkResult,
   loadBenchmarkSuite,
   resolveSuitePath,
   runBenchmark,
@@ -12,7 +13,10 @@ import {
 } from "../src/benchmark.js";
 import type { BenchmarkResult } from "../src/benchmark.js";
 import { writeBenchmarkHistory } from "../src/benchmark-history.js";
+import * as history from "../src/benchmark-history.js";
+import * as quality from "../src/runtime/quality.js";
 import { scoreTodoDesign, writeTodoDesignComparison } from "../src/benchmark-design.js";
+import { git } from "../src/workspace/manager.js";
 
 describe("quality benchmark", () => {
   it("ships 24 real task cases across all six task types", async () => {
@@ -173,11 +177,14 @@ it("retains one private versioned text record per benchmark after deleting its a
   }
 });
 
-it("keeps the original Todo brief and selects the open design brief for v2", async () => {
+it("keeps the original Todo briefs and selects v3 with the todo alias", async () => {
   const original = await loadBenchmarkSuite(resolveSuitePath("todo-v1"));
-  const current = await loadBenchmarkSuite(resolveSuitePath("todo"));
+  const current = await loadBenchmarkSuite(resolveSuitePath("todo-v2"));
+  const v3 = await loadBenchmarkSuite(resolveSuitePath("todo"));
   expect(current.name).toBe("ralph-todo-app-v2");
-  expect(resolveSuitePath("todo")).toBe(resolveSuitePath("todo-v2"));
+  expect(resolveSuitePath("todo")).toBe(resolveSuitePath("todo-v3"));
+  expect(v3.name).toBe("ralph-todo-app-v3");
+  expect(v3.cases[0]?.acceptanceCriteria.join(" ")).toMatch(/320 CSS px.*전체 제목 보기/);
   expect(original.cases[0]?.request).toContain("인디고 포인트");
   expect(current.cases[0]?.request).toContain("설계 단계에서 직접 결정");
   expect(current.cases[0]?.request).not.toContain("인디고");
@@ -187,6 +194,58 @@ it("keeps the original Todo brief and selects the open design brief for v2", asy
   expect(() => compareBenchmarkResults(
     { suite: original.name } as BenchmarkResult, { suite: current.name } as BenchmarkResult,
   )).toThrow("서로 다른 벤치마크 버전");
+});
+
+it("records a failed Todo v3 preflight before it has any Downloads artifacts", async () => {
+  const root = await mkdtemp(join(tmpdir(), "ralph-todo-v3-preflight-"));
+  const writeHistory = writeBenchmarkHistory;
+  const historySpy = vi.spyOn(history, "writeBenchmarkHistory").mockImplementation((result) => writeHistory(result, root));
+  const preflight = vi.spyOn(quality, "preflightTodoBrowser").mockRejectedValue(new Error("Chromium unavailable"));
+  try {
+    await git(root, ["init"]);
+    await writeFile(join(root, ".gitignore"), "/.ralph/benchmark-history/\n");
+    const result = await runBenchmark(root, { suitePath: resolveSuitePath("todo-v3"), repetitions: 1 });
+    expect(historySpy).toHaveBeenCalledTimes(2);
+    expect(result.observations[0]?.failure).toEqual({ stage: "preflight", reason: "Chromium unavailable" });
+    expect(result.outputDirectory).toBeUndefined();
+    expect(result.progress).toBeUndefined();
+    expect(await loadBenchmarkResult(root, result.id)).toMatchObject({ usabilityStatus: "not_delivered" });
+    expect(await readFile(join(root, ".ralph/benchmark-history", result.id + ".md"), "utf8"))
+      .toContain("실행 환경 확인 · Chromium unavailable");
+  } finally {
+    historySpy.mockRestore();
+    preflight.mockRestore();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it("requires a captured v3 screen for each visual finding", () => {
+  const rating = { level: 3, evidence: "복구 동작이 표시됩니다.", screen: "desktop-undo.png" };
+  const record = { hierarchy: rating, legibility: rating, information: rating, feedback: rating, responsive: rating };
+  expect(scoreTodoDesign(JSON.stringify(record), 3)).toMatchObject({ score: 75, ratings: { feedback: rating } });
+  expect(() => scoreTodoDesign(JSON.stringify({ ...record, feedback: { ...rating, screen: "invented.png" } }), 3))
+    .toThrow(/화면 근거/);
+});
+
+it("uses five matching Todo v3 runs for a speed and cost recommendation", () => {
+  const run = (id: string, count: number, durationMs: number, estimatedCostUsd: number): BenchmarkResult => {
+    const observations = Array.from({ length: count }, (_, index) => ({
+      caseId: "todo-app", repetition: index + 1, qualifiedSuccess: true, ralphStatus: "pass", hiddenVerifierPassed: true,
+      durationMs, estimatedCostUsd, iterations: 1, totalTokens: estimatedCostUsd * 100,
+      modelCalls: 3, pricedCalls: 3, costBasis: "reference" as const,
+    }));
+    return {
+      schemaVersion: 1, id, suite: "ralph-todo-app-v3", startedAt: "", endedAt: "", repetitions: count,
+      conditions: { workloadHash: "v3", settingsHash: "same", lowDifficultyCases: [] },
+      observations, summary: summarizeBenchmark(observations),
+    };
+  };
+  expect(compareBenchmarkResults(run("bench-a", 1, 200, 2), run("bench-b", 1, 100, 1))).toMatchObject({
+    recommendation: "human_review_tradeoff", costComparison: { outcome: "insufficient_repetitions" },
+  });
+  expect(compareBenchmarkResults(run("bench-a", 5, 200, 2), run("bench-b", 5, 100, 1))).toMatchObject({
+    recommendation: "accept_pareto_improvement", costComparison: { outcome: "savings_supported", pairedRuns: 5 },
+  });
 });
 
 it("computes a separate design score and rejects missing visual evidence", () => {

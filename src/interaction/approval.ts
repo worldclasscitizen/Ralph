@@ -49,7 +49,7 @@ export function planHash(plan: ExecutionPlan): string {
 function validatePlanIntent(plan: ExecutionPlan): void {
   if (plan.contract.premiseProbe !== undefined)
     validatePremiseProbe(plan.contract.premiseProbe, plan.envelope.verifierIds);
-  if (plan.config.todoBenchmarkVersion === 2 || plan.designPlan !== undefined)
+  if (plan.config.todoBenchmarkVersion !== undefined || plan.designPlan !== undefined)
     validateTodoDesignPlan(plan.designPlan);
   if ((plan.mode === "answer" ? undefined : plan.contract.minWorkers) !== plan.envelope.minWorkers)
     throw new RalphError("Minimum worker count differs from the contract", "approval_required", 10);

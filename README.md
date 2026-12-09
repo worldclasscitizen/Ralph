@@ -144,6 +144,6 @@ Run `ralph catalog status` to see the active catalog version and whether the rem
 ## Releases and development
 
 - **Published package.** See what shipped in [Ralph 0.4.2](./docs/releases/0.4.2.md).
-- **Current checkout.** Session review adds an activity timeline, delivered files, and per-call costs. The runtime adds verified file handoffs, prerequisite checks, scoped recovery, and optional Arena design comparison. [Todo v2 benchmark](./docs/reliability/benchmarks.md)
+- **Current checkout.** Session review adds an activity timeline, delivered files, and per-call costs. The runtime adds verified file handoffs, prerequisite checks, scoped recovery, and optional Arena design comparison. [Todo v3 benchmark](./docs/reliability/benchmarks.md)
 
 [Build and test from source](./START_HERE.md) · [Documentation index](./docs/README.md)

@@ -336,7 +336,7 @@ export interface EvidencePacket {
 
 export interface ProjectConfig {
   benchmarkRouting?: "todo";
-  todoBenchmarkVersion?: 2;
+  todoBenchmarkVersion?: 2 | 3;
   operationalMeasurements?: import("./gateway/measurements.js").OperationalMeasurement[];
   schemaVersion: 1;
   projectRoot: string;

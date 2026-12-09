@@ -13,18 +13,23 @@ import { hashProjectFile } from "./prerequisites.js";
 
 type CommandResult = VerifierResult["commands"][number];
 const TODO_BROWSER = fileURLToPath(new URL("../../assets/benchmarks/todo-browser-check.mjs", import.meta.url));
+export const TODO_BROWSER_V3 = fileURLToPath(new URL("../../assets/benchmarks/todo-browser-scenarios.mjs", import.meta.url));
 
-export async function preflightTodoBrowser() {
-  const result = await runCommand(process.execPath, [TODO_BROWSER, "--preflight"], { timeoutMs: 15_000 });
+export async function preflightTodoBrowser(version?: 3) {
+  const script = version === 3 ? TODO_BROWSER_V3 : TODO_BROWSER;
+  const result = await runCommand(process.execPath, [script, "--preflight"], { timeoutMs: 15_000 });
   if (result.exitCode !== 0) throw new RalphError(
     "The Todo benchmark needs Playwright and Chromium available to Ralph. Use the Ralph source checkout with its development dependencies and run npx playwright install chromium.",
     "benchmark_browser_unavailable", 4,
   );
+  return result.stdout.trim() || undefined;
 }
 
-export async function verifyTodoBrowser(store: RunStore, root: string, head: string, signal: AbortSignal, version?: 2) {
+export async function verifyTodoBrowser(store: RunStore, root: string, head: string, signal: AbortSignal, version?: 2 | 3) {
   const output = await mkdtemp(join(store.directory, "browser-evidence-"));
-  const result = await runCommand(process.execPath, [TODO_BROWSER, root, output, ...(version === 2 ? ["--v2"] : [])], { cwd: root, signal, timeoutMs: 45_000 });
+  const script = version === 3 ? TODO_BROWSER_V3 : TODO_BROWSER;
+  const result = await runCommand(process.execPath, [script, root, output, ...(version === 2 ? ["--v2"] : [])],
+    { cwd: root, signal, timeoutMs: 45_000 });
   const report = result.stdout.trim() || result.stderr.trim();
   return {
     ok: result.exitCode === 0,
