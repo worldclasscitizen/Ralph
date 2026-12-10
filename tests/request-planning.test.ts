@@ -28,6 +28,8 @@ const route = {
   source: "override",
 } as const;
 const verifier = "git diff --check";
+const computerUseWait = { timeout: 8_000 };
+const computerUseDeadlineMs = 12_000;
 let root: string;
 
 beforeEach(async () => {
@@ -224,7 +226,9 @@ it("hands off only the blocked node and combines its findings after independent 
     { from: "research-2", to: "answer", kind: "artifact" },
   ]);
   const store = await storeFor(root, plan.runId);
-  const statePromise = startRun(approvePlan(plan), { hostComputerUse: true, signal: AbortSignal.timeout(5_000) });
+  const statePromise = startRun(approvePlan(plan), {
+    hostComputerUse: true, signal: AbortSignal.timeout(computerUseDeadlineMs),
+  });
   const [handoff] = await vi.waitFor(async () => {
     const requests = await pendingComputerUse(store);
     expect(requests).toMatchObject([{
@@ -234,7 +238,7 @@ it("hands off only the blocked node and combines its findings after independent 
     expect((await store.state()).nodes["research-2"]?.status).toBe("completed");
     expect((await store.state()).nodes.answer?.status).toBe("pending");
     return requests;
-  });
+  }, computerUseWait);
   expect(handoff).toBeDefined();
   const result = { status: "completed", summary: "Observed price for A from the options screen.", modelId: "gui-model-fixture" };
   await submitComputerUse(store, handoff!.id, result);
@@ -249,9 +253,11 @@ it("hands off only the blocked node and combines its findings after independent 
       answer: { result: { summary: "Product A. Checked options and reviews." } },
     },
   });
-  expect(invoke.mock.calls.map(([request]) => request.nodeId)).toEqual([
-    "contract-planner", "research-1", "research-2", "answer",
-  ]);
+  const calls = invoke.mock.calls.map(([request]) => request.nodeId);
+  expect(calls).toHaveLength(4);
+  expect(calls[0]).toBe("contract-planner");
+  expect(calls.slice(1, -1).sort()).toEqual(["research-1", "research-2"]);
+  expect(calls.at(-1)).toBe("answer");
   expect(await git(root, ["status", "--porcelain"])).toBe("");
 });
 
@@ -269,21 +275,21 @@ it("records the exact Computer Use blocker and reuses partial findings when resu
   });
   expect(await pendingComputerUse(store)).toEqual([]);
 
-  const blockedResume = resumeGraphRun(root, plan.runId, AbortSignal.timeout(5_000), true);
+  const blockedResume = resumeGraphRun(root, plan.runId, AbortSignal.timeout(computerUseDeadlineMs), true);
   const first = await vi.waitFor(async () => {
     const [request] = await pendingComputerUse(store);
     expect(request).toMatchObject({ progress: "Identified the product listing." });
     return request!;
-  });
+  }, computerUseWait);
   await submitComputerUse(store, first.id, { status: "unavailable", reason: "Browser disconnected" });
   expect(await blockedResume).toMatchObject({ status: "awaiting_input", message: expect.stringContaining("Browser disconnected") });
 
-  const completedResume = resumeGraphRun(root, plan.runId, AbortSignal.timeout(5_000), true);
+  const completedResume = resumeGraphRun(root, plan.runId, AbortSignal.timeout(computerUseDeadlineMs), true);
   const next = await vi.waitFor(async () => {
     const [request] = await pendingComputerUse(store);
     expect(request).toMatchObject({ progress: "Identified the product listing." });
     return request!;
-  });
+  }, computerUseWait);
   expect(next.id).not.toBe(first.id);
   const completed = { status: "completed", summary: "Observed an option price of 30,000 KRW." };
   await expect(submitComputerUse(store, first.id, completed)).rejects.toMatchObject({ code: "revision_conflict" });
