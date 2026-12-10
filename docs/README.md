@@ -10,5 +10,5 @@
 | [Architecture](architecture/index.md) | Planning, graph compilation, scheduling, and Git delivery |
 | [Verification](reliability/verification.md) and [Recovery](architecture/recovery.md) | Risk tiers, independent review, retry behavior, and interrupted runs |
 | [Benchmarks](reliability/benchmarks.md) and [Test coverage](project/test-coverage.md) | Versioned workload comparisons, automated checks, and what they cover |
-| [Ralph 0.4.2](releases/0.4.2.md) | The published release and its execution evidence |
+| [Ralph 0.4.3](releases/0.4.3.md) | The published release and its execution evidence |
 | [Release workflow](RELEASING.md) and [Roadmap](project/roadmap.md) | Maintainer processes and planned work |

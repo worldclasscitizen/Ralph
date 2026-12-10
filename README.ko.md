@@ -25,7 +25,7 @@
 
 ### 1. 설치하고 버전 확인하기
 
-Node.js 22 이상에서 Ralph를 설치한 뒤 버전을 확인합니다. 이 문서에서 안내하는 배포판은 **0.4.2**입니다.
+Node.js 22 이상에서 Ralph를 설치한 뒤 버전을 확인합니다. 이 문서에서 안내하는 배포판은 **0.4.3**입니다.
 
 ```bash
 npm install -g @worldclasscitizen/ralph
@@ -105,7 +105,7 @@ ralph doctor
 
 ## 공급자와 모델 카탈로그
 
-**Ralph 0.4.2 기본 제공 · 서명된 카탈로그 v0.1 · 2026-12-01 (UTC).** 표는 이 버전에 실린 모델 중 일부입니다. 실제 호출 가능 여부는 연결 방식과 계정 권한, 활성화한 모델에 따라 달라집니다.
+**Ralph 0.4.3 기본 제공 · 서명된 카탈로그 v0.1 · 2026-12-01 (UTC).** 표는 이 버전에 실린 모델 중 일부입니다. 실제 호출 가능 여부는 연결 방식과 계정 권한, 활성화한 모델에 따라 달라집니다.
 
 | 공급자 | 연결 방식 | 카탈로그 모델 예시 |
 | --- | --- | --- |
@@ -120,7 +120,7 @@ ralph doctor
 <details>
 <summary>배포판의 연결별 실행 검증 기록</summary>
 
-0.4.2 배포 시 실제 실행을 검증한 조합은 macOS의 Codex CLI와 GPT-6.2 Sol입니다. 다른 연결은 아래 표의 지원 범위를 참고하세요.
+0.4.3 배포 시 실제 실행을 검증한 조합은 macOS의 Codex CLI와 GPT-6.2 Sol입니다. 다른 연결은 아래 표의 지원 범위를 참고하세요.
 
 <!-- provider-verification:start -->
 | Connection / model | Support | Verified environment |
@@ -134,7 +134,7 @@ ralph doctor
 
 </details>
 
-[전체 카탈로그와 연결 방법](./docs/providers/index.md) · [0.4.2 실제 실행 기록](./docs/project/evidence/live-functional.json)
+[전체 카탈로그와 연결 방법](./docs/providers/index.md) · [0.4.3 실제 실행 기록](./docs/project/evidence/live-functional.json)
 
 ## AI 앱과 터미널에서 사용하기
 
@@ -145,7 +145,7 @@ ralph doctor
 
 ## 배포판과 개발본
 
-- **npm 배포판.** [Ralph 0.4.2 릴리스 노트](./docs/releases/0.4.2.md)에서 배포된 기능을 확인할 수 있습니다.
-- **현재 개발본.** 대시보드에서 실행 타임라인과 최종 반영 파일, 호출별 비용을 볼 수 있습니다. 런타임은 파일 전달과 선행 조건을 검사하고, 필요한 경우에만 검사를 다시 실행하거나 Arena로 설계안을 비교합니다. [Todo v3 벤치마크](./docs/reliability/benchmarks.md)
+- **npm 배포판.** [Ralph 0.4.3 릴리스 노트](./docs/releases/0.4.3.md)에서 배포된 기능을 확인할 수 있습니다.
+- **Todo v3 벤치마크.** 개발 의존성을 설치한 소스 체크아웃에서 브라우저 검사와 사용성 평가를 실행할 수 있습니다. [벤치마크 안내](./docs/reliability/benchmarks.md)
 
 [소스에서 빌드하고 테스트하기](./START_HERE.md) · [문서 모음](./docs/README.md)

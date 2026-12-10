@@ -1,12 +1,10 @@
 # Roadmap
 
-## Published in 0.4.2
+## Published in 0.4.3
 
-Ralph can choose a workflow from the request, run isolated workers in parallel, collect verification evidence, and recover or redirect work in scope. The dashboard shows retained sessions and API cost estimates. [Release notes](../releases/0.4.2.md)
+Ralph can choose a workflow from the request, run isolated workers in parallel, collect verification evidence, and recover or redirect work in scope. The dashboard shows retained sessions, an activity timeline, changed files, and API cost estimates. [Release notes](../releases/0.4.3.md)
 
-## In the current source checkout
-
-Graph proposals declare file handoffs and shared resources. The dashboard handles decisions and clarifications. Review checkpoints support narrower retries, and Todo v2 measures browser behavior and design separately. [Architecture](../architecture/index.md) · [Benchmarks](../reliability/benchmarks.md)
+Graph proposals declare file handoffs and shared resources. The dashboard handles decisions and clarifications. Review checkpoints support narrower retries, and Todo v3 measures browser behavior, model UI assessment, and human usability. [Architecture](../architecture/index.md) · [Benchmarks](../reliability/benchmarks.md)
 
 ## Later work
 

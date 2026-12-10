@@ -1,0 +1,87 @@
+{
+  "schemaVersion": 1,
+  "kind": "provider",
+  "subject": {
+    "version": "0.4.2",
+    "sourceCommit": "99db8f2c6888af752058fdc9c38f975abddde8e2",
+    "sourceTree": "7cf677513043d93737f7a3ec1ce9081fc443fac0",
+    "runtimeDigest": "f003281b3bec55e451fea3529361b15d2bd8ecedece7c85e5600320a0a14791f",
+    "dependencyDigest": "48081b7f93381828674e62250eedfb0ded4eb933e2e870f7c0d440b3691c5202",
+    "testDigest": "1bcb5b422b02f1d9db75209e0a38b75e0df5c7f1e39f7d2cf5f6ac9ebbd8ee0d"
+  },
+  "checkedAt": "2026-12-03T16:04:20.708Z",
+  "runner": {
+    "platform": "darwin",
+    "node": "v26.7.0"
+  },
+  "status": "pass",
+  "checks": [
+    {
+      "name": "structured_output",
+      "passed": true
+    },
+    {
+      "name": "file_change_and_deterministic_verification",
+      "passed": true
+    },
+    {
+      "name": "fresh_request_isolation",
+      "passed": true
+    },
+    {
+      "name": "cancel_and_await_close",
+      "passed": true
+    }
+  ],
+  "details": {
+    "adapter": "codex-builtin",
+    "model": "gpt-6.2-sol",
+    "cliVersion": "codex-cli 0.172.0",
+    "observations": [
+      {
+        "name": "structured_output",
+        "status": "pass",
+        "durationMs": 7639,
+        "usage": {
+          "inputTokens": 25090,
+          "outputTokens": 16,
+          "cachedTokens": 14720,
+          "reasoningTokens": 0,
+          "totalTokens": 25106
+        }
+      },
+      {
+        "name": "file_change_and_deterministic_verification",
+        "status": "pass",
+        "durationMs": 10039,
+        "usage": {
+          "inputTokens": 51197,
+          "outputTokens": 127,
+          "cachedTokens": 33792,
+          "reasoningTokens": 0,
+          "totalTokens": 51324
+        },
+        "artifact": "conformance.txt"
+      },
+      {
+        "name": "fresh_request_isolation",
+        "status": "pass",
+        "durationMs": 5110,
+        "usage": {
+          "inputTokens": 25071,
+          "outputTokens": 12,
+          "cachedTokens": 8320,
+          "reasoningTokens": 0,
+          "totalTokens": 25083
+        }
+      },
+      {
+        "name": "cancel_and_await_close",
+        "status": "pass",
+        "durationMs": 262,
+        "confirmed": "adapter returned after subprocess close"
+      }
+    ],
+    "scope": "CLI transport in the recorded local environment; fresh sessions, no API credentials"
+  }
+}

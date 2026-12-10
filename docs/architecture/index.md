@@ -1,6 +1,6 @@
 # Graph execution architecture
 
-Ralph executes the dependency graph locally. Each worker runs its own improvement loop, and the run supervisor is the sole writer of execution state. This guide covers both the published 0.4.2 runtime and the additions marked as current source.
+Ralph executes the dependency graph locally. Each worker runs its own improvement loop, and the run supervisor is the sole writer of execution state. This guide describes the Ralph 0.4.3 runtime.
 
 ## Contracts and identities
 
@@ -26,7 +26,7 @@ Task playbooks give the planner, workers, and reviewers evidence requirements fo
 
 `compileGraph` rejects duplicate IDs, unknown references, cycles, unapproved paths, traversal, unavailable declared capabilities, unknown verification commands, and workers disconnected from final integration/validation. The compiler builds each node’s inputs before the node runs.
 
-In the current source, the planner returns a structured proposal for worker jobs. Ralph builds the integration and verification nodes and records whether each proposal passed its graph checks. Workers can declare output files, which producer supplies each input, and shared resources. The compiler validates the file paths and inserts artifact dependencies for explicit file handoffs. New proposals with overlapping writers require approved ordering through an artifact dependency. Legacy graphs retain the automatic dependency behavior. The scheduler keeps nodes that conflict over a declared shared resource from running together. A producer must provide its declared output before the consumer can use it.
+The planner returns a structured proposal for worker jobs. Ralph builds the integration and verification nodes and records whether each proposal passed its graph checks. Workers can declare output files, which producer supplies each input, and shared resources. The compiler validates the file paths and inserts artifact dependencies for explicit file handoffs. New proposals with overlapping writers require approved ordering through an artifact dependency. Legacy graphs retain the automatic dependency behavior. The scheduler keeps nodes that conflict over a declared shared resource from running together. A producer must provide its declared output before the consumer can use it.
 
 Only all-of dependencies are supported. Ready nodes are ordered by the number of downstream tasks, then their original order. Completed predecessors never wait for unrelated worker iterations. The supervisor shares a connection semaphore and a conservative verifier semaphore. Verifier commands execute serially across workers because arbitrary project tests may share ports or external resources.
 
@@ -93,7 +93,7 @@ If the process dies during the checkout portion of delivery, use the preserved i
 |---|---|
 | Context | Optional files may be missing; invalid required input is surfaced |
 | Contract planner | Up to three proposals with independent review |
-| Graph planner | Up to three proposals. The current source can fall back to a single worker when the contract allows it, and asks for input when a required split cannot be established. |
+| Graph planner | Up to three proposals. Ralph can fall back to a single worker when the contract allows it, and asks for input when a required split cannot be established. |
 | Router | Deterministic approved candidates, pins and comparable history |
 | Worker | Six logical iterations, repeated-failure and stagnation stops |
 | Integrator | Deterministic Git application; final conflicts produce bounded repair revisions |
