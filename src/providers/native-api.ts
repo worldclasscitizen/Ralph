@@ -82,7 +82,7 @@ abstract class NativeApiAdapter implements ProviderAdapter {
 }
 
 export class OpenAIResponsesAdapter extends NativeApiAdapter {
-  id = "openai-api";
+  get id() { return this.connection.adapter; }
   async deleteHistory(ids: string[]): Promise<boolean> {
     const baseUrl = this.connection.baseUrl?.replace(/\/$/, "");
     const key = await this.key();
@@ -148,7 +148,7 @@ export class OpenAIResponsesAdapter extends NativeApiAdapter {
           statusCode: 401,
         }),
       );
-    const harness = new WorkspaceTools(
+    const harness = request.evidenceOnly ? undefined : new WorkspaceTools(
       request.projectRoot,
       [],
       160,
@@ -184,6 +184,12 @@ export class OpenAIResponsesAdapter extends NativeApiAdapter {
               model: request.model.modelId,
               input,
               reasoning: { effort: request.model.reasoningEffort },
+              ...(request.outputSchema ? {
+                text: { format: {
+                  type: "json_schema", name: "ralph_result", schema: request.outputSchema,
+                  ...(this.id === "openai-api" ? { strict: true } : {}),
+                } },
+              } : {}),
               ...(previousResponseId
                 ? { previous_response_id: previousResponseId }
                 : {}),
@@ -261,14 +267,16 @@ export class OpenAIResponsesAdapter extends NativeApiAdapter {
                 .filter((item) => item.type === "output_text")
                 .map((item) => String(item.text ?? ""))
                 .join("\n");
+        const finishReason = typeof body.status === "string" ? body.status : undefined;
         if (!text.trim())
-          return { text: "", exitCode: 74, error: emptyResponseError(this.id) };
+          return { text: "", exitCode: 74, finishReason, error: emptyResponseError(this.id) };
         return {
           text,
           exitCode: 0,
           ...(previousResponseId ? { sessionId: previousResponseId } : {}),
           ...(measured ? { usage } : {}),
           rawModelId: String(body.model ?? request.model.modelId),
+          finishReason,
         };
       }
       return this.failed(

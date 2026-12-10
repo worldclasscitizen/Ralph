@@ -1,15 +1,9 @@
-# Quality-first online routing
+# How Ralph routes model calls
 
-Ralph treats every authenticated provider connection as part of a user-owned model portfolio. It does not optimize for the cheapest acceptable answer.
+Ralph builds project routes from the signed catalog, enabled connections, and the model selections for each connection. A task can have separate routes for planning, implementation, and review. Catalog entries marked unrated provide no measured quality ranking.
 
-The objective is lexicographic:
+- **Automatic routes** group candidates by quality when ratings exist. The project profile can prioritize latency or cost within a quality band. During execution, adaptive worker routing can also use comparable local verification results.
+- **Fixed routes** try candidates in the specified order. **Model pins** use the exact connection, model, and reasoning effort. An unavailable pin requires operator attention.
+- **Independent review** prefers a provider other than the one that did the work, subject to the approved routes and the workload’s review policy.
 
-1. Maximize qualified quality and hard-gate success.
-2. Among quality-equivalent choices, minimize elapsed time.
-3. Among those choices, minimize cost or quota consumption.
-
-The online Router runs only at meaningful decision boundaries. A deterministic policy filters unavailable, incapable, expired, capacity-exhausted, or unsafe choices before any model recommendation is accepted. The Router can select only from the approved candidate set.
-
-`adaptive` lets Ralph choose within the user's candidate pool. `fixed` preserves the specified fallback order. A Hard Pin always wins; if it is unavailable or incapable, Ralph stops instead of silently overriding the user.
-
-Routing decisions include the exact connection, model, effort, risk tier, verification tier, session policy, rationale, and policy hash. They are stored with run evidence.
+Ralph saves the approved routes with the run and records the connection, model, attempts, and available usage. Update your project routes with `ralph config refresh` after a catalog update. [Providers and catalog](../providers/index.md) · [Verification](../reliability/verification.md)

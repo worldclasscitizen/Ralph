@@ -27,14 +27,23 @@ describe("Todo model policy", () => {
     expect(values(cfg(inactive).routes.contractPlanner)).toEqual(["glm-5.3", "deepseek-flash"]);
   });
 
-  it("starts cross-review after the actual worker and permits same-model review only on API fallback", () => {
+  it("tries later providers before falling back to the implementing provider", () => {
     expect(values(todoCrossReviewRoutes(cfg(), [{ connectionId: connections[0]!.id }]))).toEqual([
-      "claude-opus-5-5", "gemini-4-neon-high", "glm-5.3", "deepseek-flash",
+      "claude-opus-5-5", "gemini-4-neon-high", "glm-5.3", "deepseek-flash", "gpt-6.2-sol",
     ]);
-    expect(values(todoCrossReviewRoutes(cfg(), [{ connectionId: connections[2]!.id }]))).toEqual(["glm-5.3", "deepseek-flash"]);
+    expect(values(todoCrossReviewRoutes(cfg(), [{ connectionId: connections[2]!.id }]))).toEqual([
+      "glm-5.3", "deepseek-flash", "gemini-4-neon-high",
+    ]);
     expect(values(todoCrossReviewRoutes(cfg(), [{ connectionId: connections[3]!.id }]))).toEqual(["deepseek-flash", "glm-5.3"]);
     expect(values(todoCrossReviewRoutes(cfg(), [{ connectionId: connections[4]!.id }]))).toEqual(["deepseek-flash"]);
-    expect(() => todoCrossReviewRoutes(cfg(connections.slice(0, 1)), [{ connectionId: connections[0]!.id }])).toThrow(/independent/);
+    expect(values(todoCrossReviewRoutes(cfg(), [connections[0]!, connections[2]!].map(({ id }) => ({ connectionId: id }))))).toEqual([
+      "glm-5.3", "deepseek-flash", "gpt-6.2-sol", "gemini-4-neon-high",
+    ]);
+  });
+
+  it.each(connections)("keeps $provider usable with just one connection", (connection) => {
+    expect(values(todoCrossReviewRoutes(cfg([connection]), [{ connectionId: connection.id }])))
+      .toEqual(connection.models);
   });
 });
 

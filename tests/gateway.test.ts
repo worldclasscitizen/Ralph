@@ -190,6 +190,35 @@ describe("provider gateway", () => {
       empty.gateway.invoke([route], request, new AbortController().signal),
     ).rejects.toThrow(/Empty/);
   });
+  it.each(["critic", "adjudicator"] as const)(
+    "passes only the caller's cancellation signal to a %s",
+    async (role) => {
+      const f = setup([]);
+      const controller = new AbortController();
+      const started = Promise.withResolvers<AbortSignal>();
+      const timer = vi.spyOn(AbortSignal, "timeout");
+      f.adapter.invoke = async (_request, signal) => {
+        started.resolve(signal);
+        return new Promise<AgentResult>((_resolve, reject) => {
+          signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+        });
+      };
+      const result = f.gateway.invoke([route], { ...request, role }, controller.signal);
+      const cancelled = expect(result).rejects.toThrow("Operator cancelled");
+      try {
+        expect(await started.promise).toBe(controller.signal);
+        expect(timer).not.toHaveBeenCalled();
+      } finally {
+        controller.abort(new Error("Operator cancelled"));
+        timer.mockRestore();
+        await cancelled;
+      }
+      expect(f.events.at(-1)).toMatchObject({
+        type: "invocation.finished",
+        payload: { error: "Cancelled after adapter returned control" },
+      });
+    },
+  );
   it("moves past long provider retry delays without a session deadline", async () => {
     const f = setup([
       {
@@ -216,6 +245,24 @@ describe("provider gateway", () => {
         new AbortController().signal,
       ),
     ).rejects.toThrow(/available/);
+  });
+  it("skips repeatedly malformed review output in later reviews while allowing implementation", async () => {
+    const f = setup([{ text: "incomplete", exitCode: 0 }]);
+    const other = setup([{ text: '{"ok":true}', exitCode: 0 }]);
+    const alternate = { ...route, connectionId: "fallback" };
+    f.gateway.adapters.set("fallback", other.adapter);
+    const review = { ...request, role: "critic" as const, evidenceOnly: true, outputSchema: { type: "object" } };
+    const signal = new AbortController().signal;
+    const invoke = vi.spyOn(f.adapter, "invoke");
+    await f.gateway.invoke([route, alternate], review, signal, JSON.parse);
+    await f.gateway.invoke([route, alternate], { ...review, role: "adjudicator" }, signal, JSON.parse);
+    expect(invoke).toHaveBeenCalledTimes(2);
+    expect(invoke.mock.calls[0]?.[0]).toMatchObject({
+      evidenceOnly: true, outputSchema: { type: "object" }, responseFormat: "json",
+    });
+    expect(other.calls()).toBe(2);
+    await f.gateway.invoke([route], request, signal);
+    expect(invoke).toHaveBeenCalledTimes(3);
   });
   it("normalizes the adapter without claiming live verification", async () => {
     const f = setup([{ text: "ok", exitCode: 0 }]);

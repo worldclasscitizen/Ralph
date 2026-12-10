@@ -43,7 +43,8 @@ export const defaultPlaybooks: Record<TaskType, PlaybookId> = {
   static_review: "review",
   delivery_evidence: "release",
 };
-export type PlaybookProof = { command: string; failureMarker?: string; direction?: "lower" | "higher" };
+export type PlaybookProof = { command: string; failureMarker?: string; direction?: "lower" | "higher"; inputs?: string[] };
+export type PremiseProbe = { assumption: string; command: string; confirms: string; refutes: string };
 export const BASELINE_NODE = "ralph-playbook-baseline";
 export const CONVENTION_NODE = "ralph-convention-review";
 
@@ -54,7 +55,7 @@ export function attachQualityNodes(graph: GraphRevision, contract: TaskContract,
   const nodes = [...graph.nodes];
   const edges = [...graph.edges];
   const read = (id: string, goal: string): NodeSpec => ({
-    ...validate, nodeId: id, kind: "read", goal, writePaths: [], verifierIds: [],
+    ...validate, nodeId: id, kind: "read", title: goal, goal, writePaths: [], verifierIds: [],
     budget: { maxIterations: 1 },
   });
   if (contract.playbook === "bugfix" || contract.playbook === "performance") {

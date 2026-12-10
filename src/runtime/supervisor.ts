@@ -28,14 +28,15 @@ import {
 import { ProviderGateway } from "../gateway/gateway.js";
 import { routesFor } from "../gateway/routing.js";
 import { BudgetCounter } from "./budget.js";
-import { pendingCommands } from "./commands.js";
+import { FINAL_CONFIRMATION, pendingCommands } from "./commands.js";
 import { applyDirection, directionConstraint } from "./direction.js";
 import { recoverFailedNode, recoveryCandidates, reviewerRepairAudit } from "./failure-recovery.js";
 import { executeResearch } from "./research.js";
 import { todoCrossReviewRoutes } from "../gateway/benchmark-routing.js";
 import { BASELINE_NODE, CONVENTION_NODE } from "../playbooks.js";
-import { conventionGuidance, parseConventionReview } from "../conventions.js";
-import { captureBaseline, comparePlaybookProof, verifyTodoBrowser } from "./quality.js";
+import { ConventionReviewSchema, conventionGuidance, parseConventionReview } from "../conventions.js";
+import { assertProofInputsUnchanged, captureBaseline, comparePlaybookProof, proofConditions, verifyTodoBrowser } from "./quality.js";
+import { verificationFiles } from "./prerequisites.js";
 import {
   IntegrationConflict,
   WorkspaceManager,
@@ -43,7 +44,7 @@ import {
 } from "../workspace/manager.js";
 import { deliverResult } from "../workspace/integration.js";
 import { runRalphLoop } from "../loop/runner.js";
-import { runVerifier, type VerifierResult } from "../verifier.js";
+import { runVerifier, verificationEnvironment, type VerifierResult } from "../verifier.js";
 import { gitHead, gitStatus } from "../git.js";
 import { classifyRisk } from "../policy.js";
 import { criticPrompt } from "../prompts.js";
@@ -72,7 +73,7 @@ export async function storeFor(
 }
 export async function startRun(
   approved: ExecutionPlan,
-  options: { signal?: AbortSignal; resume?: boolean; hostComputerUse?: boolean } = {},
+  options: { signal?: AbortSignal; resume?: boolean; hostComputerUse?: boolean; initialApproval?: boolean } = {},
 ): Promise<GraphRunState> {
   assertPlanApproved(approved);
   let plan = structuredClone(approved);
@@ -96,6 +97,9 @@ export async function startRun(
     await store.journal.read(true);
     let state = await store.state();
     if (["completed", "cancelled"].includes(state.status)) return state;
+    if (options.initialApproval && (!["ready", "awaiting_input"].includes(state.status) ||
+        Object.values(state.nodes).some((node) => node.status !== "pending" || node.startedAt)))
+      throw new RalphError("This plan has already started", "run_conflict", 4);
     try {
       const saved = JSON.parse(
         await readFile(join(store.directory, "plan.json"), "utf8"),
@@ -338,18 +342,19 @@ export async function startRun(
         );
         const previous = source?.type === "node.status" ? source.payload.result : undefined;
         const fix = recovery?.evidenceId
-          ? await store.artifact(recovery.evidenceId) as { paths: string[]; instruction: string }
+          ? await store.artifact(recovery.evidenceId) as { paths: string[]; instruction: string; originalEvidence?: string[] }
           : undefined;
         const outcome = await runRalphLoop({
           inputBase: recovery?.inputHead ?? previous?.outputHead,
           repairEvidence: rows.length
             ? {
                 instruction: fix?.instruction,
-                evidence: await Promise.all((previous?.evidenceIds ?? []).map((id) => store.artifact(id))),
+                evidence: await Promise.all((fix?.originalEvidence ?? previous?.evidenceIds ?? []).map((id) => store.artifact(id))),
               }
             : undefined,
           repairPaths: fix?.paths,
-          reviewRoute: fix && node.nodeId === "repair" ? reviewerRepairAudit(plan) : undefined,
+          reviewRoute: fix && node.nodeId === "repair" && source?.type === "node.status" &&
+            source.payload.failure?.stage === "review" ? reviewerRepairAudit(plan) : undefined,
           plan,
           node,
           store,
@@ -360,21 +365,33 @@ export async function startRun(
           signal,
           verificationLimits,
         });
-        return recovery?.patchBase
-          ? { ...outcome, inputHead: recovery.patchBase }
-          : outcome;
+        const result = recovery?.patchBase ? { ...outcome, inputHead: recovery.patchBase } : outcome;
+        const outputs = node.flow?.outputs ?? [];
+        if (result.outcome !== "completed" || !outputs.length) return result;
+        const entries = result.workspace && result.outputHead
+          ? await git(result.workspace, ["--literal-pathspecs", "ls-tree", "-rz", result.outputHead, "--", ...outputs])
+          : "";
+        const tracked = new Set(entries.split("\0")
+          .filter((entry) => /^100[0-7]{3} blob /.test(entry))
+          .map((entry) => entry.slice(entry.indexOf("\t") + 1)));
+        const missing = outputs.filter((path) => !tracked.has(path));
+        if (!missing.length) return { ...result, outputPaths: outputs };
+        const summary = "검증된 작업 결과에 필요한 파일이 없습니다. " + missing.join(", ");
+        const artifactId = await store.putArtifact({ missingOutputs: missing, head: result.outputHead });
+        await store.append({
+          type: "evidence.saved", payload: { nodeId: node.nodeId, artifactId, summary },
+        }, plan.graph.revision);
+        return { ...result, outcome: "failed", summary, evidenceIds: [...result.evidenceIds, artifactId] };
       }
       if (node.nodeId === BASELINE_NODE && plan.contract.playbook) {
         const workspace = await manager.prepare(node.nodeId, node.generation, []);
         const before = await captureBaseline(workspace.root, plan.contract, signal);
-        const artifactId = await store.putArtifact(before.result);
         const summary = before.expected ? "기준 동작을 기록했습니다." : "변경 전 실행에서 예상한 증상 또는 기준값을 확인하지 못했습니다.";
-        await store.append({
-          type: "evidence.saved", payload: { nodeId: node.nodeId, artifactId, summary },
-        }, plan.graph.revision);
+        const artifactId = await store.recordEvidence(node.nodeId, plan.graph.revision, summary, before.result);
         if (!before.expected) throw new RalphError(summary, "playbook_evidence_missing", 10);
         return {
           nodeId: node.nodeId, generation: node.generation, inputDigest: workspace.inputDigest,
+          inputHead: workspace.inputHead,
           outcome: "completed", artifactIds: [artifactId], evidenceIds: [artifactId], summary,
         };
       }
@@ -390,7 +407,7 @@ export async function startRun(
           : routes;
         const diff = await git(parent.workspace, ["diff", plan.baseHead, "HEAD", "--"]);
         const prompt = [
-          "Review the integrated diff for repository coding conventions. Check only material inconsistencies introduced by the diff.",
+          "Review material coding conventions introduced by the integrated diff. Report explicit source rules for naming, formatting and code organization. Functional behavior and its interpretation are assessed by final validation.",
           'Return {"findings":[{"path":"changed file","rulePath":"supplied rule or example file","detail":"specific observation with a relevant line"}]}. Use an empty list if none. Report observed issues only.',
           conventionGuidance(conventions), diff,
         ].join("\n");
@@ -399,6 +416,7 @@ export async function startRun(
           return gateway.invoke(reviews, {
             runId: plan.runId, nodeId: node.nodeId, generation: node.generation,
             role: "critic", projectRoot: parent.workspace!, writePaths: [], prompt,
+            outputSchema: ConventionReviewSchema, evidenceOnly: true,
           }, signal, (text) => parseConventionReview(text, conventions), hardPin);
         })().catch((error) => { throw new NodeExecutionError("review", error); });
         const findings = parseConventionReview(response.result.text, conventions);
@@ -534,13 +552,22 @@ export async function startRun(
       await verifyHead();
       const verificationReceipt = join(store.directory, "nodes", node.nodeId, String(node.generation), "integrated-verification.json");
       const verificationInput = digest({ node, input: parent.inputDigest, head: parent.outputHead, contract: plan.contract });
+      const conditions = plan.contract.playbookProof ? await proofConditions(workspace, plan.contract) : undefined;
+      const environment = conditions?.environment ?? verificationEnvironment();
+      const files = await verificationFiles(workspace, plan.contract.requiredArtifacts);
       let result: VerifierResult | undefined;
       try {
         const receipt = JSON.parse(await readFile(verificationReceipt, "utf8"));
-        const evidence = await store.artifact(receipt.artifactId) as { input: string; result: VerifierResult };
+        const evidence = await store.artifact(receipt.artifactId) as { input: string; result: VerifierResult; environment?: typeof environment; conditions?: typeof conditions; files?: typeof files };
         if (evidence.input !== verificationInput || (await gitStatus(workspace)).trim())
           throw new RalphError("Integrated verification input changed", "input_changed", 10);
-        result = evidence.result;
+        if (files && evidence.files && digest({ environment: evidence.environment, conditions: evidence.conditions, files: evidence.files }) ===
+            digest({ environment, conditions, files })) {
+          result = evidence.result;
+          await store.append({ type: "evidence.saved", payload: {
+            nodeId: node.nodeId, artifactId: receipt.artifactId, summary: "같은 통합 결과와 실행 환경의 자동 검사 기록을 재사용합니다.",
+          } }, plan.graph.revision);
+        }
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
       }
@@ -548,16 +575,17 @@ export async function startRun(
         result = await runVerifier(workspace, plan.config, plan.envelope.verifierIds, plan.contract.requiredArtifacts, {
           riskTier: classifyRisk(plan.contract), contract: plan.contract, signal, baseHead: plan.baseHead,
         });
-        const playbookProof = await comparePlaybookProof(store, plan.contract, result);
+        if (conditions) await assertProofInputsUnchanged(workspace, plan.contract, conditions);
+        const playbookProof = await comparePlaybookProof(store, plan.contract, result, conditions);
         if (playbookProof) result.summary += "\n" + playbookProof;
         if (result.ok && plan.config.benchmarkRouting === "todo") {
-          const browser = await verifyTodoBrowser(store, workspace, parent.outputHead!, signal);
+          const browser = await verifyTodoBrowser(store, workspace, parent.outputHead!, signal, plan.config.todoBenchmarkVersion);
           result.ok = browser.ok;
           result.summary += "\n" + browser.summary;
         }
         await verifyHead();
-        if (!(await gitStatus(workspace)).trim()) {
-          const artifactId = await store.putArtifact({ input: verificationInput, result });
+        if (files && !(await gitStatus(workspace)).trim()) {
+          const artifactId = await store.putArtifact({ input: verificationInput, environment, conditions, files, result });
           await durableWrite(verificationReceipt, JSON.stringify({ artifactId }));
         }
       }
@@ -600,6 +628,8 @@ export async function startRun(
             role: "critic",
             ...(reviewContract.playbook ? { playbook: { id: reviewContract.playbook, phase: "review" } } : {}),
             projectRoot: workspace,
+            outputSchema: readAssessment.schema,
+            evidenceOnly: true,
             prompt: (await criticPrompt(reviewContract, "post", {
               head: await gitHead(workspace),
               status: await gitStatus(workspace),
@@ -625,6 +655,7 @@ export async function startRun(
       await verifyHead();
       const artifactId = await store.putArtifact({
         scope,
+        reproduction: { input: verificationInput, head: parent.outputHead, environment, conditions, files },
         verifier: result,
         assessment,
         evaluation,
@@ -654,7 +685,7 @@ export async function startRun(
     };
     let repairs = events.filter((e) => e.type === "graph.revised" && e.payload.graph.reason === "repair").length;
     const attemptedRecovery = new Set<string>();
-    const recoveryWaits = new Map<string, string>();
+    const recoveryWaits = new Map<string, { message: string; operator?: true }>();
     const pollRecovery = async (current: GraphRunState) => {
       for (const [nodeId, finished] of recoveryJobs) {
         const result = finished.result;
@@ -679,10 +710,12 @@ export async function startRun(
             return { graph: plan.graph, refresh: true, background: true };
           } catch (error) {
             if (!(error instanceof RalphError)) throw error;
-            recoveryWaits.set(nodeId, error.message);
+            recoveryWaits.set(nodeId, { message: error.message });
+            await store.recordEvidence(nodeId, plan.graph.revision, "복구 적용을 멈췄습니다.", { reason: error.message });
           }
         } else if (recovered) {
-          recoveryWaits.set(nodeId, recovered.waiting);
+          recoveryWaits.set(nodeId, { message: recovered.waiting, operator: recovered.operator });
+          await store.recordEvidence(nodeId, plan.graph.revision, "자동 복구를 멈췄습니다.", { reason: recovered.waiting });
         }
       }
       for (const { key, target } of recoveryCandidates(plan, current)) {
@@ -786,16 +819,17 @@ export async function startRun(
         break;
       }
       if (Object.values(state.nodes).some((n) => n.status !== "completed")) {
-        const computerUseBlock = Object.values(state.nodes).find(
-          (node) => node.failure?.code === "computer_use_unavailable",
+        const operatorBlock = Object.values(state.nodes).find(
+          (node) => node.failure && ["computer_use_unavailable", "prerequisite_unavailable"].includes(node.failure.code),
         );
-        const recoveryWait = Object.keys(state.nodes).find((id) => ["blocked", "failed"].includes(state.nodes[id]!.status) && recoveryWaits.has(id));
+        const waits = [...recoveryWaits].filter(([id]) => ["blocked", "failed"].includes(state.nodes[id]?.status ?? ""));
+        const recoveryWait = waits.find(([, wait]) => wait.operator)?.[1] ?? waits[0]?.[1];
         await store.append(
           {
             type: "run.status",
             payload: {
-              status: computerUseBlock ? "awaiting_input" : "failed",
-            message: computerUseBlock?.error ?? (recoveryWait && recoveryWaits.get(recoveryWait)) ??
+              status: operatorBlock || recoveryWait?.operator ? "awaiting_input" : "failed",
+              message: operatorBlock?.error ?? recoveryWait?.message ??
                 "One or more required nodes are blocked; inspect node evidence",
             },
           },
@@ -810,7 +844,7 @@ export async function startRun(
               type: "run.status",
               payload: {
                 status: "awaiting_input",
-                message: "T3 final confirmation required",
+                message: FINAL_CONFIRMATION,
               },
             },
             plan.graph.revision,
@@ -842,6 +876,7 @@ export async function startRun(
       break;
     }
   } catch (e) {
+    if (options.initialApproval && e instanceof RalphError && e.code === "run_conflict") throw e;
     await store.append(
       {
         type: "run.status",

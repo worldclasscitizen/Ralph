@@ -477,6 +477,21 @@ async function observeDashboardEvents(page) {
   return { path, snapshot, graph, send };
 }
 
+test("node cards use a short title and keep the full goal in details", async ({ page }) => {
+  const { graph } = await observeDashboardEvents(page);
+  const worker = graph.nodes.find((node) => node.kind === "worker");
+  worker.title = "할 일 저장과 동작 테스트 구현";
+  worker.goal = "결과 파일을 지정된 형식으로 생성하고 다음 단계에서 쓰도록 준비합니다.";
+  await page.route(/\/api\/v2\/runs\/[^/]+\/graph(?:\?|$)/, (route) => route.fulfill({ json: graph }));
+  await page.goto("/");
+  const card = page.getByRole("button", { name: `Inspect ${worker.nodeId}`, exact: true });
+  await expect(card.locator("strong")).toHaveText(worker.title);
+  await expect.poll(() => card.locator("strong").evaluate((title) => title.scrollHeight - title.clientHeight)).toBeLessThanOrEqual(1);
+  await card.click();
+  await expect(page.locator(".inspector-heading h2")).toHaveText(worker.title);
+  await expect(page.locator(".inspector-heading p")).toHaveText(worker.goal);
+});
+
 test("a packet reaches the end of its edge and a resolved alert clears", async ({ page }) => {
   const { path, snapshot, send } = await observeDashboardEvents(page);
   snapshot.status = "running";

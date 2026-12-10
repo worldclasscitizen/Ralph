@@ -1,0 +1,11 @@
+{
+  "name": "ralph-todo-app-v3",
+  "request": "Todo 앱 벤치마크 · 오늘 할 일. 할 일을 빠르게 추가하고 오늘 할 일을 찾아 마무리하며, 실수로 삭제한 항목을 되돌릴 수 있는 한국어 웹 앱을 구현하세요. 기본 HTML/CSS/ES 모듈과 node:test를 쓰고 저장소의 공개 인터페이스를 유지하세요. 글꼴, 색, 화면 배치와 움직임은 사용자의 행동을 기준으로 설계 단계에서 직접 결정하세요. 길거나 비어 있는 내용, 입력 실수, 작은 화면, 키보드만 쓰는 경우에도 다음 행동이 분명해야 합니다. 화면에는 사용자가 필요한 정보만 넣고 벤치마크나 모델 이름을 표시하지 마세요. 실제 동작을 검증하는 테스트를 test/todo.test.mjs에 작성하세요.",
+  "browserContract": [
+    "Use stable accessible names: add input placeholder 할 일 입력, search 검색, due date 마감일, task controls 수정/완료/다시 열기/삭제, edit field 할 일 수정 with 저장, and 삭제 취소. Add via a labeled 추가 button or Enter in the add field.",
+    "Identify rows semantically as list items, articles or table rows. Expose 전체/오늘/예정/완료 through a button group, tablist, radio group, navigation or native select with accessible name 상태 필터.",
+    "On a 320 CSS px viewport a title of up to 120 characters including an unbroken segment must remain readable, either wrapped or through a keyboard-accessible in-row control with accessible name 전체 제목 보기 that exposes the full title. All row actions must remain operable without horizontal page scrolling.",
+    "An empty or whitespace-only new title must be rejected with visible feedback associated with the field (native constraint validation, an accessible alert, or accessible invalid state plus visible feedback). Correcting the title must allow saving without a reload.",
+    "The add field and the relevant action must be reachable by keyboard, with a visible focus indicator. The add, find, complete, delete and undo flow must work using the rendered controls."
+  ]
+}

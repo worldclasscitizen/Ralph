@@ -1,143 +1,149 @@
-# Ralph
+<h1 align="center">Ralph</h1>
 
-**A local AI coding harness for work you want to split, verify, and review.**
+<p align="center"><strong>A local AI harness that turns a request into a plan, a graph, and verified work.</strong></p>
 
-Ralph reads your Git project and turns a request into a plan you can approve. Independent steps can run in parallel, dependent steps wait for their inputs, and code changes are verified before delivery. The dashboard shows what each node did, which model it used, and what happened when a step needed another attempt.
+<p align="center">
+  <a href="https://www.npmjs.com/package/@worldclasscitizen/ralph"><img alt="npm" src="https://img.shields.io/npm/v/%40worldclasscitizen%2Fralph?label=npm"></a>
+  <a href="./LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-blue"></a>
+  <a href="./docs/getting-started.md"><img alt="Node.js 22 or later" src="https://img.shields.io/badge/Node.js-22%2B-339933"></a>
+</p>
 
-[한국어](./README.ko.md) · [Quick start](#quick-start) · [Dashboard](#ralph-dashboard) · [0.4.2 release notes](./docs/releases/0.4.2.md)
+<p align="center">
+  <a href="./README.ko.md">한국어</a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#ralph-dashboard">Dashboard</a> ·
+  <a href="./docs/README.md">Documentation</a>
+</p>
 
 ## When to use Ralph
 
-| Example | What Ralph gives you |
-| --- | --- |
-| Build a feature with frontend and backend changes | Plan the API dependency, run work with independent inputs in parallel, and verify the combined result. |
-| Fix a bug and check for regressions | Set the reproduction and tests as completion criteria, then inspect the recorded checks before accepting the result. |
-| Update several parts of a repository | Give workers separate Git worktrees and order steps with overlapping write scopes. |
-| Refine a request during a run | Steer a worker within the approved scope and reuse completed results whose inputs still apply. |
-
-Each run ties the approved plan, model assignments, Git changes, and verification evidence to the graph you see in the dashboard.
-
-## Ralph Dashboard
-
-![Ralph Dashboard in English with finished sessions, a four-node execution graph, and the selected node’s checks and report](./docs/public/graph-dashboard.png)
-
-*Screenshot of the running Ralph 0.4.0 dashboard. The example sessions use a mock provider.*
-
-```bash
-ralph dashboard --open
-ralph dashboard --all --open
-```
-
-The first command opens the current Git project's sessions. The second brings together sessions from registered projects on this machine. The dashboard ships with the npm package and listens on `127.0.0.1`.
-
-- **Find and reopen work.** Search the sidebar across running, waiting, and finished sessions. Finished sessions keep their last graph, and earlier versions of a graph are available from the run menu.
-- **Follow the graph live.** See dependencies and node states as they update. Drag to pan, scroll to zoom around the pointer, or fit the graph to the canvas.
-- **Inspect a node.** Open its task, model, completion criteria, verifier results, reports, and recorded activity. The **Reports** button collects updates and items that need attention across sessions.
-- **Manage a run.** Pause from the dashboard or a connected AI chat, then resume with completed nodes intact. Steer active work within the approved scope or cancel before delivery to discard its isolated Git changes.
-- **Delete a session.** Remove the run records and temporary work from the sidebar, and see which connected AI records were deleted or need follow-up with the provider.
-- **Review model usage.** Open **Usage & limits** to see recorded calls, tokens, and estimated costs where available. Provider connections show catalog entries and models configured for use. Remaining limits or balances depend on what each connection reports.
-- **Make it readable.** Switch between light and dark themes and Korean and English. In Korean, **Plain Korean** can use a configured lightweight Codex model to explain tasks and activity in simpler language.
-
-[Dashboard controls and event API](./docs/dashboard/index.md)
+- **Independent work can happen in parallel.** For a feature that touches several areas, Ralph can run independent changes at the same time and keep integration and tests in dependency order.
+- **You use more than one AI provider.** Connect subscriptions and API keys together. Ralph picks from the models you enable based on the work, capabilities, and available connections, so you can balance quality, speed, and cost.
+- **You want a run you can inspect and steer.** Follow the graph, change the direction of a worker, or resume from saved work after a failure.
 
 ## Quick start
 
-Use Node.js 22 or newer, a clean Git repository with an initial commit, and at least one authenticated provider connection.
+### 1. Install Ralph
+
+With Node.js 22 or later, install the CLI and check the version. The published release documented here is **0.4.3**.
 
 ```bash
-npm install -g @worldclasscitizen/ralph@0.4.2
+npm install -g @worldclasscitizen/ralph
 ralph --version
 ```
 
-In your project directory, configure the providers and models you want Ralph to use, then request a plan.
+### 2. Set up a project
+
+Open a Git repository with at least one commit and a clean working tree. Initialize Ralph, then connect a provider and choose its models. One connection is enough to get started.
 
 ```bash
 ralph init
 ralph auth setup
-ralph doctor
-ralph plan "Improve login accessibility and add tests" --json
 ```
 
-Review the files, completion criteria, checks, model candidates, and budget in the plan. Copy its `runId`, replace `RUN_ID` below, and start the approved run. Open the dashboard from another terminal to follow it live.
+### 3. Try your first request
+
+Start with a read-only question. For a first code change, try asking Ralph to add a regression test for an untested edge case. Ralph will present the scope, proposed graph, and verification checks for review before running the change.
 
 ```bash
-ralph run --plan RUN_ID --yes
+ralph run "Explain what this project does. Keep it read-only."
+```
+
+### 4. Open the dashboard
+
+See the recorded answer, then return here once a change is running to follow its nodes live.
+
+```bash
 ralph dashboard --open
 ```
 
-For a guided session, run `ralph run "your request"` to plan and approve in the terminal. [First-run guide](./docs/getting-started.md)
+### 5. Diagnose a setup issue
+
+If the first request cannot start, check what Ralph can see in the project and which provider connections it can use.
+
+```bash
+ralph doctor
+```
+
+[Setup guide](./docs/getting-started.md) · [CLI reference](./docs/reference/cli.md)
 
 ## How Ralph works
 
-1. **Plan and approve.** Ralph gathers local project context, chooses an execution mode, and saves the plan. Read-only requests can use an answer path. Small edits can use one worker. Work with independent inputs can use a graph.
-2. **Execute by dependency.** Ready nodes can run together within the run and provider limits. Workers write in separate Git worktrees, and Ralph orders overlapping write scopes. It selects models from the approved candidates based on task requirements, routing policy, and available evidence.
-3. **Verify and recover.** Worker iterations use check results and review findings to improve the output. The approved plan determines verification depth. Ralph verifies the integrated changes and can retry or add a repair step within the budget. Uncertain outcomes or changes beyond the approved scope require review.
-4. **Deliver and keep the record.** Ralph checks the original Git branch and working tree before delivery. If they changed, Ralph keeps the verified result on a local result branch for inspection. Run history, events, and evidence stay in the project’s Ralph directory, located with `git rev-parse --git-path ralph`.
+1. **Understand the request.** Ralph can answer a question, research a topic, prepare a plan, ask for missing information, or propose a change. Project context and playbooks guide the plan and the checks it needs.
+2. **Run the graph.** Ralph chooses a model for each model-driven node, runs independent workers in isolated Git worktrees, and releases dependent tasks when their prerequisites pass.
+3. **Verify and deliver.** Ralph checks and integrates the results. It can retry or repair a failed branch while preserving independent work that already passed. If you change a worker’s direction within the approved scope, Ralph can reuse unaffected results.
 
-Cancelling with discard applies to Ralph's isolated Git changes before delivery. External effects, such as writes to a remote service by a project command, require separate handling. [Architecture](./docs/architecture/index.md) · [Recovery](./docs/architecture/recovery.md)
+[Architecture](./docs/architecture/index.md) · [Verification and recovery](./docs/reliability/verification.md)
+
+## Ralph Dashboard
+
+- **Follow the work.** Switch between live and finished sessions. Open any node to see the model used, work assigned, recorded reports and activity, and verification results.
+- **Control the run.** Pause, resume, or steer a worker within the approved scope. Finished sessions keep their last graph and can be opened again.
+- **Understand usage.** See elapsed time and each session’s estimated API-equivalent cost, alongside model usage and provider quotas where available. Cost estimates use recorded tokens and supported standard API rates.
+
+![Ralph Dashboard session graph with an open node inspector](./docs/public/graph-dashboard.png)
+
+<details>
+<summary>Model usage and provider limits</summary>
+
+![Ralph Dashboard usage page showing model calls and provider quotas](./docs/public/dashboard-usage.png)
+
+</details>
+
+The screenshots use the running dashboard with a mock session and example usage and quota values.
+
+<details>
+<summary>🎨 Figma preview of the activity timeline</summary>
+
+![Figma design preview of the Ralph Dashboard run activity timeline](./docs/public/dashboard-timeline-preview.png)
+
+This Figma design guided the activity timeline in the current source checkout.
+
+</details>
+
+[Dashboard guide](./docs/dashboard/index.md)
 
 ## Providers and model catalog
 
-`ralph auth setup` guides you through CLI sign-in or API credentials according to the connection. Choose the models to use for each connection. CLI and API connections have separate credentials and usage records.
+**Bundled in Ralph 0.4.3 · Signed catalog v0.1 · 2026-12-01 (UTC).** The table shows example models in that snapshot. Connection type, account access, and the models you enable determine what Ralph can run.
 
-| Connection | Examples |
-| --- | --- |
-| CLI sign-in | Codex, Claude Code, Gemini CLI, Gemini subscription via Antigravity |
-| API key | OpenAI, Anthropic, Google Gemini, DeepSeek, GLM, compatible endpoints |
-| Custom process | A local program that implements the Ralph process protocol |
+| Provider | Connections | Example catalog models |
+| --- | --- | --- |
+| OpenAI | Codex CLI login, OpenAI API | GPT-6.2 Astra and Sol. Codex also includes GPT-6.1 Terra. |
+| Anthropic | Claude Code login, Anthropic API | Claude Opus, Sonnet, and Haiku 5.5 |
+| Google | Gemini subscription via Antigravity, Gemini CLI login, Gemini API | Gemini 4 Neon, Carbon, and Hydrogen via Antigravity. The API also lists Gemini 4 Argon. |
+| DeepSeek | API key | DeepSeek V4.1 Flash, V4 Pro |
+| Z.ai | GLM API key | GLM-5.3, GLM-5.3 Flash, GLM-5.4 (Coding Plan) |
 
-Gemini subscription routes through Antigravity support Gemini models. Ralph 0.4.2 bundles signed catalog **v0.1**, with GPT-6.2 Astra and Gemini 4 models. The catalog follows Ralph’s major version and counts its own updates. Use these commands to update the catalog and refresh the project routes.
+Run `ralph catalog status` to see the active catalog version and whether the remote check succeeded. To pick up a newer signed catalog, run `ralph catalog update` and then `ralph config refresh` to rebuild your project routes.
 
-```bash
-ralph auth status
-ralph catalog status
-ralph catalog update
-ralph config refresh
-```
-
-Catalog entries describe available candidates. Live verification applies to the connection, model, and environment recorded in the evidence.
+<details>
+<summary>Published execution verification by connection</summary>
 
 <!-- provider-verification:start -->
 | Connection / model | Support | Verified environment |
 |---|---|---|
-| codex-builtin / gpt-6.2-sol | verified | codex-cli 0.172.0 · darwin · v26.7.0 · 2026-12-03 |
+| codex-builtin / gpt-6.2-sol | verified | codex-cli 0.174.0 · darwin · v26.7.0 · 2026-12-10 |
 | Claude Code, Gemini CLI | compatible | Protocol tests; no current live verification |
 | OpenAI, Anthropic, Gemini, DeepSeek, GLM APIs | compatible | Protocol tests; no current live verification |
 | Gemini subscription (Antigravity) | compatible | Gemini models via the CLI; no packaged verification |
 | Other compatible endpoints | compatible | No live verification |
 <!-- provider-verification:end -->
 
-[Provider setup and catalog](./docs/providers/index.md) · [0.4.2 live graph trial](./docs/project/evidence/live-functional.json)
+</details>
 
-## Commands and AI integrations
+[Full catalog and connection setup](./docs/providers/index.md) · [0.4.3 live execution evidence](./docs/project/evidence/live-functional.json)
 
-| Command | Purpose |
-| --- | --- |
-| `ralph status RUN_ID --watch` | Follow a run in the terminal |
-| `ralph graph show RUN_ID --format mermaid` | Export the compiled graph |
-| `ralph explain RUN_ID --node NODE_ID` | Inspect one node's result and events |
-| `ralph logs RUN_ID --follow` | Follow the durable event log |
-| `ralph stop RUN_ID` / `ralph resume RUN_ID` | Pause and continue retained work |
-| `ralph usage` | Inspect recorded usage across runs |
-| `ralph integrations install` | Install optional host Skills |
+## Using Ralph in an AI app or terminal
 
-Host Skills use the same CLI as a terminal run. A host can pass conversation context explicitly with `--host-context`. For scripted workflows, pass reviewed plan JSON to `ralph run --plan-stdin --yes --events ndjson` and read execution events as they arrive. [CLI and automation reference](./docs/reference/cli.md)
+- **AI app.** Run `ralph integrations install` to install the optional Skills, then ask your host to use Ralph. The host can pass a conversation summary with `--host-context` and hand off screen-based work when it exposes Computer Use.
+- **Terminal.** Use `ralph plan` to save a proposed graph or `ralph status RUN_ID --watch` to follow a run. For scripts, pass reviewed plan JSON to `ralph run --plan-stdin --yes --events ndjson` to consume the event stream.
 
-## Development and upgrades
+[Host integration and commands](./docs/reference/cli.md)
 
-```bash
-npm ci
-npm run build
-npm test
-npm run test:e2e
-npm run docs:check
-npm run smoke
-```
+## Releases and development
 
-The browser suite exercises the packaged dashboard with a mock provider. The smoke test installs the packed CLI in a temporary Git project. The release trial linked above records a real Codex run.
+- **Published package.** See what shipped in [Ralph 0.4.3](./docs/releases/0.4.3.md).
+- **Todo v3 benchmark.** Run the browser and usability checks from a source checkout with its development dependencies. [Benchmark guide](./docs/reliability/benchmarks.md)
 
-For v0.2 history, start with `ralph migrate --to 0.3 --dry-run` to preview the migration. [Legacy migration](./docs/migration/v0.3.md) · [Release guide](./docs/RELEASING.md)
-
-## License
-
-[MIT](./LICENSE)
+[Build and test from source](./START_HERE.md) · [Documentation index](./docs/README.md)

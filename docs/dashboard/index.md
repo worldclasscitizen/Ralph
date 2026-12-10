@@ -1,30 +1,56 @@
-# Ralph Dashboard and event API
+# Ralph Dashboard
 
-Run `ralph dashboard --open` inside a configured Git project. The npm package includes the built dashboard, which serves on `127.0.0.1`. Developers can edit `ui/src` and run `npm run build:ui`.
+Run `ralph dashboard --open` in a configured Git project. The CLI includes the dashboard and serves it on `127.0.0.1`. Use `ralph dashboard --all --open` to include previously registered local projects.
 
-![Ralph Dashboard with two finished sessions and an open node inspector](../public/graph-dashboard.png)
+## Sessions and node details
 
-*Ralph 0.4.0 running example sessions with a mock provider.*
+![Ralph Dashboard graph with two sample sessions and an open node inspector](../public/graph-dashboard.png)
 
-## Interaction
+Search or switch sessions in the sidebar. Finished sessions keep their last graph and status. Zoom around the pointer, drag the canvas to pan, or use the fit control. The run menu opens earlier graphs when a revision is available.
 
-Search and switch between running, waiting, and finished sessions in the sidebar. Finished sessions keep their last graph. Use `ralph dashboard --all --open` to include registered local Git projects. Each session's records stay in its originating repository's Git state directory.
+Open a node to inspect its assignment, selected model, verification results, playbook usage, reports, and activity the provider reported. The current source also shows short titles in the graph and keeps the full assignment in the inspector. Open **Reports** to read session updates. Click a truncated notification to read its full text.
 
-Scroll over the graph to zoom around the pointer, drag the background to pan, and use the zoom controls to fit the whole graph. Open **View earlier graphs** (**이전 그래프 보기**) in the run menu to inspect graph history.
+## Run controls
 
-Select a node to see its work, model, verification results, reports, and recorded activity. **Reports** (**보고**) collects updates and notices from sessions on the dashboard. **Usage & limits** (**사용량·한도**) shows limits or balances when the provider reports them and opens the detailed model usage and connection list.
+| Control | Effect |
+| --- | --- |
+| **Pause** and **Resume** | Pause stops dispatch and asks active work to stop. Resume continues from retained results. A host can submit the same pause with `ralph pause RUN_ID --from-chat`. |
+| **Change direction** on a worker | Applies new instructions at a checkpoint within the approved scope. Affected nodes get new generations, and verified independent work can be reused. |
+| **Cancel and discard changes** | Stops an undelivered run and removes its temporary worktrees and checkpoint refs. The run history remains. Local Git cleanup cannot reverse external effects. |
+| **Delete session** | Deletes the stopped run’s original local records and temporary workspace. The receipt lists provider histories removed using the IDs Ralph saved. Other records may require deletion in the provider or host app. |
 
-Use **Settings** (**설정**) to switch between Korean and English, choose a theme, and turn alerts for reports that need attention on or off. The dashboard bundles the Galmuri11 font.
+A session that ran out of recovery options is **Failed**. **Complete** requires the required nodes and final verification to pass.
 
-In **설정 → 쉬운 한국어**, the dashboard uses an available, enabled Codex Luna model to simplify node titles, work descriptions, checks, and activity. It sends short display text in batches and reuses unchanged explanations during the dashboard session. Model IDs, graph instructions, and activity evidence retain their original values. If the model is unavailable, the dashboard displays the original text.
+### Decisions in the current source checkout
 
-During a run, select a worker and use **방향 변경** to adjust its instructions within the approved scope and completion criteria. Ralph waits for affected work to reach a checkpoint, starts new generations for the affected nodes, and reuses independent completed results. The dashboard lists updated nodes and reused work. If a direction requires broader approval or a worker has exhausted its iteration budget, review a new plan.
+The decision panel asks for approval, missing information, or permission to deliver a verified T3 result. It can present the exact plan and scope, show clarification choices or a text field, or display the final diff for review. Confirming or answering continues in the same session. Final T3 approval is required by policy. Successful lower-risk changes can apply automatically according to that policy.
 
-In the run menu, **취소하고 변경 되돌리기** stops a run before delivery and removes its isolated worktrees and checkpoint refs while keeping the execution history. **안전하게 중지** keeps partial work for resumption. Discard applies to Ralph's local Git workspaces. External effects depend on what the project and provider executed.
+## Review a session in the current source checkout
 
-**일시 정지** stops dispatch and asks active work to stop. A connected AI host can issue `ralph pause RUN_ID --from-chat` for the same run. **이어서 실행** starts the remaining work from saved results. A run that ends unsuccessfully is marked **실패**. **완료** requires every required node and the final verification to succeed.
+Expand the original request on the **Graph** tab. Open **Timeline** for the recorded decisions, invocations, fallback, and recovery in time order. **Node details** shows recorded work and verification evidence alongside predecessor and successor links. **Result** shows the delivered commit and its changed files when available. **Cost** shows prices and usage per recorded call, with separate indicators for calls that lack usage or rates. **Report center** groups notices that need input, incidents, and results.
 
-Open a session's sidebar menu and select **세션 삭제** to remove its original records and temporary workspace. The receipt reports which connected AI histories Ralph could delete by their saved IDs. Host app conversations and provider-managed records may require a separate action in the provider's app.
+When a reviewed plan uses Arena, the approval panel shows the candidates and the reason for the selected design. Timeline details link back to the relevant nodes and evidence.
+
+## Usage and limits
+
+![Ralph Dashboard usage page with example model usage and provider quotas](../public/dashboard-usage.png)
+
+Open the session’s **API cost estimate** to see priced calls by connection and model. The estimate uses recorded tokens and supported standard API rates. Calls with missing usage or rates are identified separately. The estimate does not represent a subscription charge or invoice.
+
+Open **Usage & limits** for subscription windows and API balances where providers expose them. The model usage page shows recorded calls, tokens, estimated cost, and response time. The connection list shows catalog models, project routes, and support status. GLM links to Z.ai billing for the account balance. [Provider guide](../providers/index.md)
+
+## Settings
+
+Choose Korean or English, light or dark appearance, and whether to show alerts. The dashboard uses Galmuri11. Korean mode offers **쉬운 한국어**, which uses an available, enabled Codex Luna model to simplify recorded node descriptions and reports. It processes short display text in batches, preserves model IDs and underlying execution evidence, and falls back to the original text when the model is unavailable.
+
+<details>
+<summary>Figma concept for an activity timeline</summary>
+
+![Design preview of a dashboard timeline with decisions and recorded activity](../public/dashboard-timeline-preview.png)
+
+This Figma screenshot shows the design used to develop the session timeline. The other screenshots show the running dashboard with example data.
+
+</details>
 
 ## HTTP v2
 
@@ -40,16 +66,21 @@ Open a session's sidebar menu and select **세션 삭제** to remove its origina
 | GET /api/v2/runs/:id/artifacts/:sha256 | Integrity-checked sanitized artifact |
 | POST /api/v2/runs/:id/explanations | Display explanations for a small batch of text |
 | POST /api/v2/runs/:id/commands | Idempotent command submission |
+| GET /api/v2/runs/:id/decision | Current approval or clarification, when required (source checkout) |
+| POST /api/v2/runs/:id/decision | Approve a reviewed plan, answer a question, or apply a verified T3 result (source checkout) |
 | GET /api/v2/providers | Configured connection support status |
 | GET /api/v2/metrics | Per-connection/model usage projection |
+| GET /api/v2/runs/:id/review | Token-protected projection of activity, calls, results, and evidence (source checkout) |
+| GET /api/v2/runs/:id/cost | Estimated API cost for a session, grouped by connection and model |
+| GET /api/capacity | Quota windows and API balances when available |
 | GET /api/v2/session | Local control token |
 
 SSE uses `event: ralph` and sequence numbers as IDs. `Last-Event-ID` overrides the query cursor. The client first loads a snapshot, then opens the stream from its seq, so reconnects can recover intervening events. Slow streams close when the transport buffer fills; clients reconnect by cursor. Usage projections deduplicate attempt IDs.
 
-Commands include `commandId`, `expectedRevision`, and a type (`pause`, `stop`, `cancel`, `resume`, `approve_final`, `note`, `steer`, `discard`). The optional `source` on `pause` is `dashboard`, `cli`, or `chat`. A `steer` command also includes `nodeId` and `instruction`. Reusing an ID with a different payload returns conflict; the same payload is idempotent. A stale new command returns 409. Commands are submitted as durable files; only the owning supervisor applies execution-state changes. Initial plan approval and clarification currently use the CLI/library, not this HTTP command set.
+Commands include `commandId`, `expectedRevision`, and a type (`pause`, `stop`, `cancel`, `resume`, `approve_final`, `note`, `steer`, `discard`). The optional `source` on `pause` is `dashboard`, `cli`, or `chat`. A `steer` command also includes `nodeId` and `instruction`. Reusing an ID with a different payload returns conflict; the same payload is idempotent. A stale new command returns 409. Commands are submitted as durable files; only the owning supervisor applies execution-state changes.
 
 POST and DELETE require `X-Ralph-Token` from the same-origin session endpoint. Both legacy and v2 handlers check Origin; the server rejects non-loopback Host values. Artifacts are addressed by validated IDs, never arbitrary filesystem paths. Logs are local and may contain project-specific evidence; a control token is not multi-user authentication.
 
 ## Verification
 
-`npm run test:e2e` starts a mock-provider run in a temporary Git project, then exercises the real packaged dashboard with Chromium. `tests/graph-api.test.ts` verifies SSE cursors, protected writes, duplicate commands, artifact path rejection and metrics. Screenshots under `test-results` are generated evidence, not hand-drawn mockups.
+`npm run test:e2e` exercises the packaged dashboard in Chromium against disposable Git projects and mock providers. `tests/graph-api.test.ts` covers event cursors, protected writes, duplicate commands, artifact paths, and metrics. To work on the UI, edit `ui/src` and use `npm run build:ui`.

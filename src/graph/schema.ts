@@ -8,6 +8,10 @@ const id = Type.String({ pattern: "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$" });
 const strings = Type.Array(Type.String());
 const positive = Type.Integer({ minimum: 1 });
 const object = { additionalProperties: false } as const;
+const prerequisites = Type.Array(Type.Union([
+  Type.Object({ kind: Type.Literal("tool"), name: Type.String({ pattern: "^[a-zA-Z0-9][a-zA-Z0-9._+-]{0,79}$" }) }, object),
+  Type.Object({ kind: Type.Literal("file"), path: Type.String({ minLength: 1, maxLength: 500 }) }, object),
+]), { maxItems: 12 });
 export const RunBudgetSchema = Type.Object(
   {
     concurrency: positive,
@@ -40,6 +44,7 @@ export const NodeSchema = Type.Object(
       ["worker", "read", "integrate", "validate"].map((x) => Type.Literal(x)),
     ),
     taskType: Type.Union(TASK_TYPES.map((x) => Type.Literal(x))),
+    title: Type.Optional(Type.String({ minLength: 1, maxLength: 24, pattern: "^[^\\r\\n\u2028\u2029]+$" })),
     goal: Type.String({ minLength: 1 }),
     direction: Type.Optional(Type.String({ minLength: 1, maxLength: 4000 })),
     readPaths: strings,
@@ -49,6 +54,15 @@ export const NodeSchema = Type.Object(
     }),
     requiredCapabilities: strings,
     inputArtifacts: strings,
+    prerequisites: Type.Optional(prerequisites),
+    flow: Type.Optional(Type.Object({
+      inputs: Type.Array(Type.Object({ from: id, path: Type.String({ minLength: 1 }) }, object)),
+      outputs: strings,
+      resources: Type.Array(Type.Object({
+        id: Type.String({ pattern: "^[a-z0-9][a-z0-9_./:-]{0,127}$" }),
+        access: Type.Union([Type.Literal("read"), Type.Literal("write")]),
+      }, object)),
+    }, object)),
     verifierIds: strings,
     budget: Type.Object(
       { maxIterations: Type.Integer({ minimum: 1, maximum: 6 }) },
@@ -82,6 +96,39 @@ export const GraphSchema = Type.Object(
   object,
 );
 export type GraphRevision = Static<typeof GraphSchema>;
+const proposedWorker = Type.Required(Type.Pick(NodeSchema, [
+    "nodeId", "taskType", "title", "goal", "readPaths", "writePaths",
+    "acceptanceCriteria", "requiredCapabilities", "verifierIds", "flow", "budget",
+], object));
+export const GraphProposalSchema = Type.Object({
+  workers: Type.Array(Type.Object({ ...proposedWorker.properties, prerequisites: Type.Optional(prerequisites) }, object), { minItems: 1 }),
+  orderDependencies: Type.Array(Type.Object({ from: id, to: id }, object)),
+}, object);
+// Structured-output transports require every object property, while older proposals may omit prerequisites.
+export const GraphProposalOutputSchema = Type.Object({
+  ...GraphProposalSchema.properties,
+  workers: Type.Array(Type.Object({ ...proposedWorker.properties, prerequisites }, object), { minItems: 1 }),
+}, object);
+export type GraphProposal = Static<typeof GraphProposalSchema>;
+const designText = Type.String({ minLength: 1, maxLength: 500, pattern: "\\S" });
+export const TodoDesignPlanSchema = Type.Object({
+  concept: designText,
+  rationale: designText,
+  layout: designText,
+  typographyAndColor: designText,
+  mobile: designText,
+  interactionFeedback: designText,
+  accessibility: designText,
+}, object);
+export type TodoDesignPlan = Static<typeof TodoDesignPlanSchema>;
+export const TodoDesignProposalSchema = Type.Object({
+  ...GraphProposalSchema.properties,
+  designPlan: TodoDesignPlanSchema,
+}, object);
+export const TodoDesignProposalOutputSchema = Type.Object({
+  ...GraphProposalOutputSchema.properties,
+  designPlan: TodoDesignPlanSchema,
+}, object);
 export type NodeStatus =
   | "pending"
   | "queued"
@@ -112,6 +159,7 @@ export interface NodeResult {
   artifactIds: string[];
   evidenceIds: string[];
   outputHead?: string;
+  outputPaths?: string[];
   inputHead?: string;
   workspace?: string;
   summary: string;
@@ -166,6 +214,7 @@ export interface GraphRunState {
   commands: Record<string, unknown>;
   latestDirection?: AppliedDirection;
   latestRecovery?: AppliedRecovery;
+  planning?: { attempts: number; firstAccepted: boolean };
 }
 export interface AppliedDirection {
   commandId: string;
@@ -230,6 +279,7 @@ export type RunEvent =
         modelId: string;
         durationMs: number;
         usage?: import("../types.js").AgentUsage;
+        finishReason?: string;
         error?: string;
       };
     }
@@ -243,6 +293,7 @@ export type RunEvent =
       };
     }
   | { type: "runtime.elapsed"; payload: { ms: number } }
+  | { type: "planning.checked"; payload: { attempt: number; accepted: boolean; reason?: string } }
   | { type: "command.applied"; payload: { commandId: string; result: unknown } }
   | {
       type: "evidence.saved";
@@ -269,6 +320,9 @@ export type EventEnvelope = RunEvent & {
 };
 const ajv = new Ajv.default({ allErrors: true, strict: false });
 const graphValidator = ajv.compile(GraphSchema);
+const proposalValidator = ajv.compile(GraphProposalSchema);
+const designProposalValidator = ajv.compile(TodoDesignProposalSchema);
+const designPlanValidator = ajv.compile(TodoDesignPlanSchema);
 const budgetValidator = ajv.compile(RunBudgetSchema);
 export function validateGraph(value: unknown): GraphRevision {
   if (!graphValidator(value))
@@ -278,6 +332,21 @@ export function validateGraph(value: unknown): GraphRevision {
       4,
     );
   return value as GraphRevision;
+}
+export function validateGraphProposal(value: unknown): GraphProposal {
+  if (!proposalValidator(value))
+    throw new RalphError(ajv.errorsText(proposalValidator.errors), "invalid_graph", 4);
+  return value as GraphProposal;
+}
+export function validateTodoDesignProposal(value: unknown): GraphProposal & { designPlan: TodoDesignPlan } {
+  if (!designProposalValidator(value))
+    throw new RalphError(ajv.errorsText(designProposalValidator.errors), "invalid_graph", 4);
+  return value as GraphProposal & { designPlan: TodoDesignPlan };
+}
+export function validateTodoDesignPlan(value: unknown): TodoDesignPlan {
+  if (!designPlanValidator(value))
+    throw new RalphError(ajv.errorsText(designPlanValidator.errors), "invalid_graph", 4);
+  return value as TodoDesignPlan;
 }
 export function validateBudget(value: unknown): RunBudget {
   if (!budgetValidator(value))
@@ -320,6 +389,7 @@ const NodeResultSchema = Type.Object(
     artifactIds: strings,
     evidenceIds: strings,
     outputHead: Type.Optional(Type.String()),
+    outputPaths: Type.Optional(strings),
     inputHead: Type.Optional(Type.String()),
     workspace: Type.Optional(Type.String()),
     summary: Type.String(),
@@ -434,6 +504,7 @@ const payloads = {
       modelId: Type.String(),
       durationMs: Type.Number({ minimum: 0 }),
       usage: Type.Optional(UsageSchema),
+      finishReason: Type.Optional(Type.String({ maxLength: 80 })),
       error: Type.Optional(Type.String()),
     },
     object,
@@ -448,6 +519,9 @@ const payloads = {
     object,
   ),
   "runtime.elapsed": Type.Object({ ms: Type.Number({ minimum: 0 }) }, object),
+  "planning.checked": Type.Object({
+    attempt: positive, accepted: Type.Boolean(), reason: Type.Optional(Type.String({ maxLength: 2000 })),
+  }, object),
   "command.applied": Type.Object(
     {
       commandId: Type.String(),

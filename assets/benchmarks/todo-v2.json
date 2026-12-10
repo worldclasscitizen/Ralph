@@ -1,0 +1,9 @@
+{
+  "name": "ralph-todo-app-v2",
+  "request": "Todo 앱 벤치마크 · 오늘 할 일. 할 일을 빠르게 추가하고, 지금 할 일을 쉽게 찾고, 실수로 삭제했을 때 자연스럽게 되돌릴 수 있는 완성도 높은 한국어 웹 앱을 구현하세요. 기본 HTML/CSS/ES 모듈과 node:test를 쓰고 저장소의 공개 인터페이스를 유지하세요. 디자인 방향, 화면 배치, 글꼴, 색, 상태 피드백, 움직임은 설계 단계에서 직접 결정하세요. 글자가 길거나 목록이 비어 있어도 읽고 조작하기 쉽게 만들고, 작은 화면과 키보드에서도 주요 작업을 수행할 수 있어야 합니다. 화면에는 사용자가 필요한 내용만 넣고 벤치마크나 구현 모델 이름을 표시하지 마세요. 실제 동작을 검증하는 테스트를 test/todo.test.mjs에 작성하세요.",
+  "browserContract": [
+    "Keep stable accessible names for the benchmark actions: add input placeholder 할 일 입력, search 검색, due date 마감일, item actions 수정/완료/다시 열기/삭제, edit field 할 일 수정 with 저장, and 삭제 취소.",
+    "Expose status choices 전체/오늘/예정/완료 with accessible name 상태 필터 for the filter control or its container. Use a button group, tablist, radio group, navigation, or native select. Semantically identify each task using a list item, article or table row.",
+    "Enable adding a task using a labeled 추가 button or Enter in the new-task input. Keep the controls keyboard accessible. Use real DOM state and visible results for each action."
+  ]
+}

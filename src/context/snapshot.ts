@@ -20,6 +20,7 @@ export interface ContextSnapshot {
   }>;
   hostStatus: "provided" | "unavailable";
   requestedMode?: "answer" | "single" | "graph";
+  requestedArena?: true;
 }
 export async function collectContext(
   projectRoot: string,

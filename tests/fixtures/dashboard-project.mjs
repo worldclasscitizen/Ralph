@@ -29,9 +29,11 @@ export async function dashboardProject({
   holdRight = false,
   repair = false,
   playbookRetry = false,
+  question = false,
+  riskTier,
 } = {}) {
   const root = await mkdtemp(join(tmpdir(), "ralph-ui-fixture-"));
-  const remove = () => rm(root, { recursive: true, force: true });
+  const remove = () => rm(root, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
   try {
     await git(root, ["init"]);
     await git(root, ["config", "user.email", "test@example.invalid"]);
@@ -65,7 +67,8 @@ export async function dashboardProject({
       provider: "mock",
       enabled: true,
       mode: "process",
-      command: [process.execPath, mockAgent, ...(playbookRetry ? ["--fixture-playbook-retry", checkpoint] : [])],
+      command: [process.execPath, mockAgent, ...(playbookRetry ? ["--fixture-playbook-retry", checkpoint] : []),
+        ...(question ? ["--fixture-auto-clarify", "--fixture-plan-only"] : [])],
     };
     const connections = [connection];
     const routes = Object.fromEntries(roles.map((role) => [role, [route]]));
@@ -93,6 +96,7 @@ export async function dashboardProject({
       const contract = validateContract(
         {
           taskType: "backend_core",
+          ...(riskTier ? { riskTier } : {}),
           ...(playbookRetry ? { playbook: "feature" } : {}),
           goal,
           include: [firstFile, "right.txt"],

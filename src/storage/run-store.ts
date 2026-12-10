@@ -117,6 +117,12 @@ export function replay(runId: string, events: EventEnvelope[]): GraphRunState {
       case "runtime.elapsed":
         state.activeMs += event.payload.ms;
         break;
+      case "planning.checked":
+        state.planning = {
+          attempts: (state.planning?.attempts ?? 0) + 1,
+          firstAccepted: state.planning?.firstAccepted ?? event.payload.accepted,
+        };
+        break;
       case "command.applied":
         state.commands[event.payload.commandId] = event.payload.result;
         break;
@@ -355,6 +361,11 @@ export class RunStore {
       await this.artifact(id);
     }
     return id;
+  }
+  async recordEvidence(nodeId: string, revision: number, summary: string, value: Record<string, unknown>) {
+    const artifactId = await this.putArtifact({ ...value, nodeId, graphRevision: revision });
+    await this.append({ type: "evidence.saved", payload: { nodeId, artifactId, summary } }, revision);
+    return artifactId;
   }
   async artifact(id: string): Promise<unknown> {
     if (!/^[a-f0-9]{64}$/.test(id))

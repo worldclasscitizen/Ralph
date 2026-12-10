@@ -3,14 +3,14 @@ import { saveLoopCheckpoint, loadLoopCheckpoint, loadReviewCheckpoint, saveRevie
 import { ConnectionLimits } from "../gateway/limits.js";
 import { git } from "../workspace/manager.js";
 import { gitHead, gitStatus } from "../git.js";
-import { matches, covered } from "../graph/compiler.js";
+import { artifactAncestors, matches, covered } from "../graph/compiler.js";
 import { digest, type NodeSpec, type NodeResult } from "../graph/schema.js";
 import type { ExecutionPlan } from "../interaction/approval.js";
 import type { ProviderGateway } from "../gateway/gateway.js";
 import { routesFor } from "../gateway/routing.js";
 import type { RunStore } from "../storage/run-store.js";
 import type { WorkspaceManager } from "../workspace/manager.js";
-import { runVerifier, type VerifierResult } from "../verifier.js";
+import { runVerifier, verificationEnvironment, type VerifierResult } from "../verifier.js";
 import { NodeExecutionError } from "../graph/scheduler.js";
 import { criticPrompt, workerPrompt } from "../prompts.js";
 import { todoCrossReviewRoutes } from "../gateway/benchmark-routing.js";
@@ -21,12 +21,14 @@ import {
   needsBoundaryAdjudication,
 } from "../evaluator.js";
 import { classifyRisk } from "../policy.js";
+import { inspectPrerequisites, verificationFiles } from "../runtime/prerequisites.js";
 import { RalphError, redact } from "../util.js";
 import type { CriticAssessment, RouteEntry, TaskContract } from "../types.js";
 
 export function workerContract(parent: TaskContract, node: NodeSpec, root: string): TaskContract {
+  const { minWorkers, ...task } = parent;
   return {
-    ...parent,
+    ...task,
     projectRoot: root,
     taskType: node.taskType,
     goal: node.goal,
@@ -35,7 +37,10 @@ export function workerContract(parent: TaskContract, node: NodeSpec, root: strin
     acceptanceCriteria: node.acceptanceCriteria,
     verifierCommands: node.verifierIds,
     ...(node.direction ? { constraints: [...parent.constraints, directionConstraint(node)] } : {}),
-    requiredArtifacts: parent.requiredArtifacts.filter((p) => covered(p, node.writePaths)),
+    requiredArtifacts: [...new Set([
+      ...parent.requiredArtifacts.filter((p) => covered(p, node.writePaths)),
+      ...(node.flow?.outputs ?? []),
+    ])],
   };
 }
 
@@ -93,7 +98,25 @@ export async function runRalphLoop(context: {
     context.inputBase ? [] : context.dependencies,
     { baseHead: context.inputBase },
   );
+  if (node.prerequisites?.length) {
+    const checks = await inspectPrerequisites(input.root, node.prerequisites);
+    const missing = checks.filter((check) => !check.ready);
+    const summary = missing.length
+      ? "선행 조건 확인 필요: " + missing.map((check) => check.kind === "tool" ? check.name : check.path).join(", ")
+      : "실행에 필요한 도구와 입력 파일을 확인했습니다.";
+    await store.recordEvidence(node.nodeId, plan.graph.revision, summary, { checks, inputHead: input.inputHead });
+    if (missing.length) throw new RalphError(summary, "prerequisite_unavailable", 10);
+  }
   const contract = workerContract(plan.contract, node, input.root);
+  if (plan.arena)
+    contract.constraints = [...contract.constraints, "승인된 설계안에서 이 작업 범위에 해당하는 부분: " + plan.arena.design];
+  if (plan.designPlan && (node.taskType === "frontend_visual" || node.nodeId === "repair"))
+    contract.constraints = [...contract.constraints, "승인된 UI 설계 결정: " + JSON.stringify(plan.designPlan)];
+  const verifyFiles = () => verificationFiles(input.root, [
+    ...contract.requiredArtifacts,
+    ...(node.prerequisites ?? []).flatMap((entry) => entry.kind === "file" ? [entry.path] : []),
+    ...(plan.contract.playbookProof?.inputs ?? []).filter((path) => covered(path, node.readPaths)),
+  ]);
   const editable = context.repairPaths
     ? { ...node, writePaths: context.repairPaths }
     : node;
@@ -102,12 +125,17 @@ export async function runRalphLoop(context: {
     nodeId: node.nodeId,
     inputHead: input.inputHead,
     dependencies: context.dependencies.map(({ nodeId, outcome, evidenceIds }) => ({ nodeId, outcome, evidenceIds })),
+    laterWork: plan.graph.nodes.filter((entry) => entry.kind === "worker" &&
+      artifactAncestors(plan.graph, entry.nodeId).has(node.nodeId))
+      .map(({ nodeId, writePaths, acceptanceCriteria }) => ({ nodeId, writePaths, acceptanceCriteria })),
   };
   const old = await store.state();
   const saved = await loadLoopCheckpoint(store, node, input.inputDigest);
   if (saved?.result.outcome === "completed" && saved.result.outputHead)
     return saved.result;
+  if (saved?.needsPremiseReview) return saved.result;
   let previousFingerprint = saved?.fingerprint ?? "",
+    previousFailedGate = saved?.failedGate,
     previousScore = saved?.score ?? -1,
     stagnation = saved?.stagnation ?? 0;
   let memory =
@@ -150,15 +178,35 @@ export async function runRalphLoop(context: {
         throw new RalphError("Files changed after local verification", "input_changed", 10);
     };
     const rechecking = unfinishedReview?.iteration === iteration;
+    const environment = verificationEnvironment();
     const markVerifying = () => store.append({
       type: "node.status",
       payload: { nodeId: node.nodeId, generation: node.generation, status: "verifying", iteration },
     }, plan.graph.revision);
+    const verifyWorker = () => (
+      context.verificationLimits ?? new ConnectionLimits(1)
+    ).use("verification", signal, () =>
+      runVerifier(input.root, plan.config, node.verifierIds, contract.requiredArtifacts, {
+        riskTier: classifyRisk(contract), contract, signal, baseHead: input.inputHead,
+      }),
+    );
     let prepared: ReviewCheckpoint;
     if (rechecking) {
       prepared = unfinishedReview;
       await checkReviewTree(prepared.head, prepared.tree);
       await markVerifying();
+      const files = await verifyFiles();
+      if (files && prepared.files && prepared.environment &&
+          digest({ environment: prepared.environment, files: prepared.files }) === digest({ environment, files })) {
+        await store.append({ type: "evidence.saved", payload: {
+          nodeId: node.nodeId, artifactId: prepared.verifierId, summary: "같은 작업 결과와 실행 환경의 자동 검사 기록을 재사용합니다.",
+        } }, plan.graph.revision);
+      } else {
+        const verifier = await verifyWorker();
+        await checkReviewTree(prepared.head, prepared.tree);
+        prepared = { ...prepared, environment, files, verifierId: await store.putArtifact(verifier), assessmentId: undefined, assessmentReviewer: undefined };
+        await saveReviewCheckpoint(store, node, prepared);
+      }
     } else {
       const routing = routesFor(plan.config, contract, "worker");
       await store.append(
@@ -203,16 +251,8 @@ export async function runRalphLoop(context: {
       );
       await checkScope(input.root, input.inputHead, editable, plan.contract.exclude);
       await markVerifying();
-      const verifier = await (
-        context.verificationLimits ?? new ConnectionLimits(1)
-      ).use("verification", signal, () =>
-        runVerifier(input.root, plan.config, node.verifierIds, contract.requiredArtifacts, {
-          riskTier: classifyRisk(contract),
-          contract,
-          signal,
-          baseHead: input.inputHead,
-        }),
-      );
+      const files = await verifyFiles();
+      const verifier = await verifyWorker();
       await checkScope(input.root, input.inputHead, editable, plan.contract.exclude);
       await git(input.root, ["add", "-A", "--", "."]);
       prepared = {
@@ -229,6 +269,8 @@ export async function runRalphLoop(context: {
         },
         summary: redact(outcome.result.text),
         verifierId: await store.putArtifact(verifier),
+        environment,
+        files,
       };
       await saveReviewCheckpoint(store, node, prepared);
     }
@@ -238,8 +280,9 @@ export async function runRalphLoop(context: {
     const diff = await git(input.root, ["diff", "--binary", input.inputHead, "--"]);
     const critic = context.reviewRoute ?? routesFor(plan.config, contract, "critic");
     const benchmark = plan.config.benchmarkRouting === "todo";
-    const independent = benchmark ? todoCrossReviewRoutes(plan.config, [execution])
-      : critic.routes.filter((r) => r.provider !== execution.provider);
+    const independent = critic.routes.filter((route) => route.provider !== execution.provider);
+    const reviewRoutes = benchmark ? todoCrossReviewRoutes(plan.config, [execution])
+      : independent.length && !critic.hardPin ? independent : critic.routes;
     const readAssessment = await assessmentReader(contract.taskType, undefined, benchmark);
     const askReviewer = async (role: "critic" | "adjudicator", routes: RouteEntry[], hardPin: boolean) => {
       if (rechecking) await gateway.waitForReviewRoute(hardPin ? routes.slice(0, 1) : routes, signal);
@@ -261,29 +304,45 @@ export async function runRalphLoop(context: {
           role,
           ...(contract.playbook ? { playbook: { id: contract.playbook, phase: "review" } } : {}),
           projectRoot: input.root,
+          outputSchema: readAssessment.schema,
+          evidenceOnly: true,
           prompt: prompt + "\n" + conventions,
         }, signal, readAssessment, hardPin);
         await checkReviewTree(prepared.head, prepared.tree);
-        return readAssessment(response.result.text);
+        return {
+          assessment: readAssessment(response.result.text),
+          reviewer: {
+            connectionId: response.route.connectionId,
+            provider: response.route.provider,
+            modelId: response.result.rawModelId ?? response.route.modelId,
+          },
+        };
       } catch (error) {
         if (!signal.aborted) await checkReviewTree(prepared.head, prepared.tree);
         throw new NodeExecutionError("review", error);
       }
     };
-    let assessment = prepared.assessmentId
-      ? await store.artifact(prepared.assessmentId) as CriticAssessment
-      : await askReviewer("critic", benchmark || (independent.length && !critic.hardPin) ? independent : critic.routes, critic.hardPin);
+    let review = prepared.assessmentId
+      ? { assessment: await store.artifact(prepared.assessmentId) as CriticAssessment, reviewer: prepared.assessmentReviewer }
+      : await askReviewer("critic", reviewRoutes, critic.hardPin);
     const evaluationOptions = { workerOk: true, verifierOk: verifier.ok, deferUiEvidence: benchmark };
-    let evaluation = await evaluateAssessment(contract.taskType, assessment, evaluationOptions);
+    let evaluation = await evaluateAssessment(contract.taskType, review.assessment, evaluationOptions);
     if (needsBoundaryAdjudication(evaluation)) {
       if (!prepared.assessmentId) {
-        prepared.assessmentId = await store.putArtifact(assessment);
+        prepared.assessmentId = await store.putArtifact(review.assessment);
+        prepared.assessmentReviewer = review.reviewer;
         await saveReviewCheckpoint(store, node, prepared);
       }
       const r = routesFor(plan.config, contract, "adjudicator");
-      assessment = await askReviewer("adjudicator", benchmark ? independent : r.routes, r.hardPin);
-      evaluation = await evaluateAssessment(contract.taskType, assessment, evaluationOptions);
+      review = await askReviewer("adjudicator", benchmark ? reviewRoutes : r.routes, r.hardPin);
+      evaluation = await evaluateAssessment(contract.taskType, review.assessment, evaluationOptions);
     }
+    const { assessment, reviewer } = review;
+    const probe = plan.contract.premiseProbe;
+    const failedCommand = verifier.commands.find((command) => command.exitCode !== 0);
+    const failedPolicy = verifier.gates.find((gate) => gate.status === "fail");
+    const failedGate = failedCommand ? `command:${failedCommand.command}` : failedPolicy ? `gate:${failedPolicy.id}` : undefined;
+    const needsPremiseReview = Boolean(probe && failedGate && failedGate === previousFailedGate);
     const fingerprint = digest({
       commands: verifier.commands.map((c) => ({
         command: c.command,
@@ -299,6 +358,7 @@ export async function runRalphLoop(context: {
       iteration,
       inputDigest: input.inputDigest,
       inputHead: input.inputHead,
+      reproduction: { head: prepared.head, tree: verifiedTree, environment, files: prepared.files, requiredArtifacts: contract.requiredArtifacts },
       scope,
       execution,
       summary: prepared.summary,
@@ -306,7 +366,9 @@ export async function runRalphLoop(context: {
       assessment,
       evaluation,
       failureFingerprint: fingerprint,
-      independence: independent.length ? "different_provider" : "same_provider",
+      ...(needsPremiseReview ? { premiseReview: { assumption: probe!.assumption, failedGate } } : {}),
+      reviewer,
+      independence: reviewer ? reviewer.provider === execution.provider ? "same_provider" : "different_provider" : "unknown",
       diff,
     };
     const evidenceId = await store.putArtifact(evidence);
@@ -346,6 +408,8 @@ export async function runRalphLoop(context: {
       nodeDigest: digest(node),
       iteration,
       fingerprint,
+      failedGate,
+      needsPremiseReview,
       score: evaluation.score,
       stagnation,
       memory,
@@ -362,12 +426,14 @@ export async function runRalphLoop(context: {
     if (
       context.shouldYield?.() ||
       lastResult.outcome === "completed" ||
+      needsPremiseReview ||
       fingerprint === previousFingerprint ||
       evaluation.verdict === "needs_operator" ||
       stagnation >= 2
     )
       return lastResult;
     previousFingerprint = fingerprint;
+    previousFailedGate = failedGate;
     previousScore = evaluation.score;
   }
   return (

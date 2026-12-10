@@ -1,7 +1,8 @@
 import { collectRoutingHistory } from "../gateway/history.js";
 import { attachQualityNodes, defaultPlaybooks, isPlaybook, type PlaybookId } from "../playbooks.js";
 import { collectConventions } from "../conventions.js";
-import { roleRoutes } from "../policy.js";
+import { classifyRisk, roleRoutes } from "../policy.js";
+import { planArena, type ArenaDecision } from "./arena.js";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { collectContext, type ContextSnapshot } from "../context/snapshot.js";
@@ -10,10 +11,14 @@ import { loadConfig, statePaths } from "../state.js";
 import { ProviderGateway } from "../gateway/gateway.js";
 import { routesFor } from "../gateway/routing.js";
 import { BudgetCounter } from "../runtime/budget.js";
-import { DEFAULT_BUDGET, type GraphRevision } from "../graph/schema.js";
+import {
+  DEFAULT_BUDGET, GraphProposalOutputSchema, TodoDesignProposalOutputSchema, validateTodoDesignProposal,
+  type GraphRevision, type TodoDesignPlan,
+} from "../graph/schema.js";
 import {
   singleGraph,
   compileGraph,
+  compileGraphProposal,
   type GraphEnvelope,
 } from "../graph/compiler.js";
 import {
@@ -95,7 +100,7 @@ async function draftRequest(
         },
       };
     if (draft.intent === "clarify")
-      throw new PlanningQuestion(redact(draft.question.trim()));
+      throw new PlanningQuestion(redact(draft.question.trim()), draft.options?.map((option) => redact(option.trim())));
     if (draft.intent === "research")
       return {
         intent: draft.intent,
@@ -179,8 +184,10 @@ export async function planRun(
     host?: { summary: string };
     runId?: string;
     config?: ProjectConfig;
+    signal?: AbortSignal;
     budget?: import("../graph/schema.js").RunBudget;
     originRunId?: string;
+    arena?: boolean;
   } = {},
 ): Promise<ExecutionPlan> {
   const runId = options.runId ?? `run-${randomUUID()}`;
@@ -198,6 +205,7 @@ export async function planRun(
       );
     const context = await collectContext(projectRoot, request, options.host);
     if (options.mode) context.requestedMode = options.mode;
+    if (options.arena) context.requestedArena = true;
     await durableWrite(
       join(store.directory, "context.json"),
       JSON.stringify(context),
@@ -215,7 +223,7 @@ export async function planRun(
       undefined,
       providerHistoryWriter(store.directory),
     );
-    const signal = new AbortController().signal;
+    const signal = options.signal ?? new AbortController().signal;
     const drafted =
       options.contract || options.mode === "answer"
         ? undefined
@@ -273,9 +281,11 @@ export async function planRun(
             ? contract.verifierCommands
             : config.verifierCommands,
       budget,
+      ...(mode !== "answer" && contract.minWorkers !== undefined ? { minWorkers: contract.minWorkers } : {}),
     };
     const task = {
       taskType: contract.taskType,
+      title: "요청 변경 구현",
       goal: contract.goal,
       readPaths: ["**"],
       writePaths: contract.include,
@@ -288,10 +298,20 @@ export async function planRun(
     let graph = options.graph
       ? { ...options.graph, runId }
       : singleGraph(runId, task);
+    let designPlan: TodoDesignPlan | undefined;
+    let arena: ArenaDecision | undefined;
+    const risk = classifyRisk(contract);
+    if (options.arena && (mode !== "graph" || options.graph || config.todoBenchmarkVersion || !["T2", "T3"].includes(risk)))
+      throw new RalphError("Arena is available for a new T2 or T3 change plan", "input_required", 10);
+    const smallChange = Boolean(drafted && mode === "graph" && !options.mode && !options.graph && !options.arena &&
+      !contract.minWorkers && !config.todoBenchmarkVersion && ["T0", "T1"].includes(risk) &&
+      contract.include.length === 1 && !/[*?]/.test(contract.include[0]!) &&
+      (contract.playbook === "documentation" || ["fast", "budget"].includes(contract.executionProfile)));
     if (mode === "answer") {
       const answerNode = {
         ...task,
         nodeId: "answer",
+        title: research ? "조사 결과 정리" : "질문 답변",
         generation: 0,
         kind: "read" as const,
         writePaths: [],
@@ -301,6 +321,7 @@ export async function planRun(
         ? research.map((goal, index) => ({
             ...answerNode,
             nodeId: `research-${index + 1}`,
+            title: `조사 항목 ${index + 1} 확인`,
             goal,
             acceptanceCriteria: ["Report checked findings and supporting sources."],
           }))
@@ -320,8 +341,16 @@ export async function planRun(
           kind: "artifact",
         })),
       };
+    } else if (options.arena) {
+      const selected = await planArena({ contract, context, task, envelope,
+        independentConventions: !!conventions?.independent, config, gateway, store, signal });
+      graph = selected.graph;
+      arena = selected.decision;
+    } else if (smallChange) {
+      await store.recordEvidence("work", 1, "범위가 작은 변경이라 기존 단일 작업자 계획을 사용합니다.", { scope: contract.include, risk });
     } else if (!options.graph && mode !== "single") {
       let feedback = "";
+      const design = config.todoBenchmarkVersion !== undefined;
       for (let i = 0; i < 3; i++) {
         try {
           const r = routesFor(config, contract, "contractPlanner");
@@ -332,16 +361,25 @@ export async function planRun(
               nodeId: "graph-planner",
               role: "contractPlanner",
               projectRoot,
-              prompt: graphPlannerPrompt(contract, runId, envelope, feedback),
+              outputSchema: design ? TodoDesignProposalOutputSchema : GraphProposalOutputSchema,
+              prompt: graphPlannerPrompt(contract, runId, envelope, feedback, design),
             },
             signal,
           );
-          graph = compileGraph(
-            { ...parseJsonObject<GraphRevision>(answer.result.text), runId },
-            envelope,
-          );
+          const proposal = parseJsonObject(answer.result.text);
+          if (design) {
+            const { designPlan: proposedDesign, ...workers } = validateTodoDesignProposal(proposal);
+            graph = compileGraphProposal(workers, runId, task, envelope);
+            if (!workers.workers.some((node) => node.taskType === "frontend_visual"))
+              throw new RalphError("The design plan needs a frontend_visual worker", "invalid_graph", 4);
+            designPlan = proposedDesign;
+          } else graph = compileGraphProposal(proposal, runId, task, envelope);
+          await store.append({ type: "planning.checked", payload: { attempt: i + 1, accepted: true } }, 1);
+          feedback = "";
           break;
         } catch (e) {
+          feedback = redact(String(e)).slice(0, 2000);
+          await store.append({ type: "planning.checked", payload: { attempt: i + 1, accepted: false, reason: feedback } }, 1);
           if (
             e instanceof RalphError &&
             ["authentication", "policy_denial", "budget_exhausted"].includes(
@@ -349,12 +387,15 @@ export async function planRun(
             )
           )
             throw e;
-          feedback = String(e);
           graph = singleGraph(runId, task);
         }
       }
+      if (feedback && contract.minWorkers)
+        throw new PlanningQuestion(`요청하신 작업 분할을 안전하게 구성하지 못했습니다. ${redact(feedback)}`);
+      if (design && !designPlan)
+        throw new RalphError(`Todo UI 설계에 실패했습니다. ${feedback}`, "invalid_graph", 4);
     }
-    if (mode !== "answer" && !options.graph)
+    if (mode !== "answer" && !options.graph && !arena)
       graph = attachQualityNodes(graph, contract, !!conventions?.independent);
     graph = compileGraph(graph, envelope);
     if (Object.keys(state.nodes).length) {
@@ -374,6 +415,8 @@ export async function planRun(
       ...(preparedAnswer ? { preparedAnswer } : {}),
       ...(research ? { research: true as const } : {}),
       ...(conventions ? { conventions } : {}),
+      ...(designPlan ? { designPlan } : {}),
+      ...(arena ? { arena } : {}),
       runId,
       mode:
         mode === "answer"
@@ -433,6 +476,7 @@ export async function planRun(
               : "Specify the target files, expected behavior, and completion checks. " +
                 String(error),
           required: true,
+          ...(error instanceof PlanningQuestion && error.options ? { options: error.options } : {}),
         },
       ],
       blocksExecution: true,

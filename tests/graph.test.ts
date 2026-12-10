@@ -10,6 +10,7 @@ import {
 } from "../src/graph/schema.js";
 import {
   compileGraph,
+  compileGraphProposal,
   singleGraph,
   topological,
 } from "../src/graph/compiler.js";
@@ -48,7 +49,8 @@ describe("graph compiler", () => {
     const contract = validateContract({ taskType: "backend_core", goal: "Implement code", acceptanceCriteria: ["Checks pass"] }, "/fixture");
     const prompt = graphPlannerPrompt(contract, "test-run", envelope);
     const schema = JSON.parse(prompt.match(/Graph JSON Schema: ([^\n]+)/)![1]!);
-    expect(schema.properties.nodes.items.properties.inputArtifacts.type).toBe("array");
+    expect(schema.properties.workers.items.properties).not.toHaveProperty("inputArtifacts");
+    expect(schema.properties.workers.items.properties).not.toHaveProperty("generation");
     expect(prompt).toContain('Available capability IDs: []');
     expect(prompt).toContain('Approved verifier command strings: ["check"]');
     const valid = graph();
@@ -63,6 +65,27 @@ describe("graph compiler", () => {
       expect(() => compileGraph(invalid, envelope)).toThrow();
     }
     expect(compileGraph(valid, envelope).nodes).toHaveLength(3);
+  });
+  it("adds runtime nodes and builds a file handoff from a worker proposal", () => {
+    const { nodeId, kind, generation, inputArtifacts, ...task } = graph().nodes[0]!;
+    const source = { ...task, nodeId, title: "Build store",
+      flow: { inputs: [], outputs: ["src/a.ts"], resources: [] } };
+    const consumer = { ...source, nodeId: "test", title: "Verify store", writePaths: ["src/test.ts"],
+      flow: { inputs: [{ from: nodeId, path: "src/a.ts" }], outputs: [], resources: [] } };
+    const proposal = { workers: [source, consumer], orderDependencies: [
+      { from: nodeId, to: "test" }, { from: nodeId, to: "test" },
+    ] };
+    const compiled = compileGraphProposal(proposal, "reviewed", task, envelope);
+    expect(compiled).toMatchObject({ runId: "reviewed", revision: 1, reason: "initial" });
+    expect(compiled.nodes.map((node) => [node.kind, node.generation])).toEqual([
+      ["worker", 0], ["worker", 0], ["integrate", 0], ["validate", 0],
+    ]);
+    expect(compiled.edges.filter((edge) => edge.to === "test")).toEqual([
+      { from: nodeId, to: "test", kind: "artifact" },
+    ]);
+    expect(() => compileGraphProposal({
+      ...proposal, workers: [{ ...source, writePaths: ["README.md"] }, consumer],
+    }, "reviewed", task, envelope)).toThrow(/outside approval/);
   });
   it("rejects invalid references, cycles, duplicate IDs and unverified writes", () => {
     const g = graph();
@@ -117,6 +140,28 @@ describe("graph compiler", () => {
       topological(compiled).indexOf("second"),
     );
   });
+  it("compiles a declared file handoff and rejects unknown inputs and conflicting ownership", () => {
+    const g = graph();
+    expect(() => compileGraph(g, { ...envelope, minWorkers: 2 })).toThrow(/at least 2 workers/);
+    const source = g.nodes[0]!;
+    source.flow = { inputs: [], outputs: ["src/a.ts"], resources: [] };
+    const consumer = {
+      ...source, nodeId: "consumer", writePaths: ["src/ab.ts"],
+      flow: { inputs: [{ from: "work", path: "src/a.ts" }], outputs: [], resources: [] },
+    };
+    g.nodes.push(consumer);
+    g.edges.push({ from: "consumer", to: "integrate", kind: "artifact" });
+    expect(compileGraph(g, envelope).edges).toContainEqual({ from: "work", to: "consumer", kind: "artifact" });
+    consumer.flow.inputs[0]!.path = "src/missing.ts";
+    expect(() => compileGraph(g, envelope)).toThrow(/declared by producer/);
+    consumer.flow.inputs = [];
+    expect(compileGraph(g, envelope).edges).toHaveLength(3);
+    consumer.writePaths = ["src/a.ts"];
+    expect(() => compileGraph(g, envelope)).toThrow(/write overlapping/);
+    consumer.flow.inputs = [{ from: "work", path: "src/a.ts" }];
+    g.edges.push({ from: "consumer", to: "work", kind: "order" });
+    expect(() => compileGraph(g, envelope)).toThrow(/cycle/);
+  });
   it("topological ordering respects generated chain edges", () => {
     fc.assert(
       fc.property(fc.integer({ min: 1, max: 30 }), (count) => {
@@ -151,6 +196,39 @@ describe("graph compiler", () => {
   });
 });
 describe("durable graph state", () => {
+  it("waits for an active writer of a shared resource while unrelated work proceeds", async () => {
+    const store = new RunStore(await mkdtemp(join(tmpdir(), "ralph-resource-")), "test-run");
+    const g = graph();
+    const worker = g.nodes[0]!;
+    worker.flow = { inputs: [], outputs: [], resources: [{ id: "service:local", access: "write" }] };
+    g.nodes.splice(1, 0,
+      { ...worker, nodeId: "reader", writePaths: ["src/b.ts"],
+        flow: { inputs: [], outputs: [], resources: [{ id: "service:local", access: "read" }] } },
+      { ...worker, nodeId: "independent", writePaths: ["src/c.ts"],
+        flow: { inputs: [], outputs: [], resources: [] } },
+    );
+    g.edges.push({ from: "reader", to: "integrate", kind: "artifact" }, { from: "independent", to: "integrate", kind: "artifact" });
+    await store.acquire();
+    try {
+      await store.append({ type: "graph.revised", payload: { graph: compileGraph(g, envelope) } }, 1);
+      let finishWriter!: () => void;
+      const independentStarted = new Promise<void>((resolve) => { finishWriter = resolve; });
+      const events: string[] = [];
+      const state = await schedule(g, store, 3, async (node) => {
+        events.push(`start:${node.nodeId}`);
+        if (node.nodeId === "independent") finishWriter();
+        if (node.nodeId === "work") await independentStarted;
+        events.push(`finish:${node.nodeId}`);
+        return { nodeId: node.nodeId, generation: node.generation, outcome: "completed",
+          inputDigest: "test", artifactIds: [], evidenceIds: [], summary: "Done" };
+      }, new AbortController().signal);
+      expect(events.indexOf("start:independent")).toBeLessThan(events.indexOf("finish:work"));
+      expect(events.indexOf("start:reader")).toBeGreaterThan(events.indexOf("finish:work"));
+      expect(state.nodes.validate?.status).toBe("completed");
+    } finally {
+      await store.release();
+    }
+  });
   it("serializes concurrent appends and reconstructs without executing effects", async () => {
     const root = await mkdtemp(join(tmpdir(), "ralph-store-"));
     const store = new RunStore(root, "test-run");

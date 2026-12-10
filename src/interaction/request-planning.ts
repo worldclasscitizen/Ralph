@@ -38,6 +38,9 @@ export const RequestDraftSchema = Type.Union([
     {
       intent: Type.Literal("clarify"),
       question: Type.String({ pattern: "\\S", maxLength: 1_000 }),
+      options: Type.Optional(Type.Array(Type.String({ pattern: "\\S", maxLength: 250 }), {
+        minItems: 2, maxItems: 5, uniqueItems: true,
+      })),
     },
     strict,
   ),
@@ -86,7 +89,7 @@ export function parseContractReview(text: string) {
 }
 
 export class PlanningQuestion extends RalphError {
-  constructor(prompt: string) {
+  constructor(prompt: string, readonly options?: string[]) {
     super(prompt, "input_required", 10);
   }
 }

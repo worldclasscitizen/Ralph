@@ -2,14 +2,14 @@
   "schemaVersion": 2,
   "kind": "provider",
   "subject": {
-    "version": "0.4.2",
-    "sourceCommit": "67c80b4bf9babc3d318dca9088553523febf07b1",
-    "sourceTree": "0cfd33f25b0e3bc6221085a02d226c8bd9ab8d8d",
-    "runtimeDigest": "f003281b3bec55e451fea3529361b15d2bd8ecedece7c85e5600320a0a14791f",
-    "dependencyDigest": "48081b7f93381828674e62250eedfb0ded4eb933e2e870f7c0d440b3691c5202",
-    "testDigest": "1bcb5b422b02f1d9db75209e0a38b75e0df5c7f1e39f7d2cf5f6ac9ebbd8ee0d"
+    "version": "0.4.3",
+    "sourceCommit": "8da079d5883b4781b4ca8752f9046055a99d3726",
+    "sourceTree": "ba8dd67fe24dba0e3e86e9595912763335af4267",
+    "runtimeDigest": "f0fa9906a30298d7c158afc1946f360d1201e5c3fc9d46e1552363416b7d0168",
+    "dependencyDigest": "76b20f3b823abcf32233a343ea873ff59eebc002bc7e46217416c8f7297a2dd3",
+    "testDigest": "75dbd134a7c8397863942d423e4deab805f1c98c3d999564b19c8b59fc2e025e"
   },
-  "checkedAt": "2026-12-03T16:04:20.708Z",
+  "checkedAt": "2026-12-10T21:37:52.638Z",
   "runner": {
     "platform": "darwin",
     "node": "v26.7.0"
@@ -36,43 +36,43 @@
   "details": {
     "adapter": "codex-builtin",
     "model": "gpt-6.2-sol",
-    "cliVersion": "codex-cli 0.172.0",
+    "cliVersion": "codex-cli 0.174.0",
     "observations": [
       {
         "name": "structured_output",
         "status": "pass",
-        "durationMs": 7639,
+        "durationMs": 5733,
         "usage": {
-          "inputTokens": 25090,
+          "inputTokens": 25291,
           "outputTokens": 16,
-          "cachedTokens": 14720,
+          "cachedTokens": 14976,
           "reasoningTokens": 0,
-          "totalTokens": 25106
+          "totalTokens": 25307
         }
       },
       {
         "name": "file_change_and_deterministic_verification",
         "status": "pass",
-        "durationMs": 10039,
+        "durationMs": 10930,
         "usage": {
-          "inputTokens": 51197,
-          "outputTokens": 127,
-          "cachedTokens": 33792,
+          "inputTokens": 51634,
+          "outputTokens": 152,
+          "cachedTokens": 40704,
           "reasoningTokens": 0,
-          "totalTokens": 51324
+          "totalTokens": 51786
         },
         "artifact": "conformance.txt"
       },
       {
         "name": "fresh_request_isolation",
         "status": "pass",
-        "durationMs": 5110,
+        "durationMs": 4721,
         "usage": {
-          "inputTokens": 25071,
+          "inputTokens": 25292,
           "outputTokens": 12,
-          "cachedTokens": 8320,
+          "cachedTokens": 14976,
           "reasoningTokens": 0,
-          "totalTokens": 25083
+          "totalTokens": 25304
         }
       },
       {
@@ -88,17 +88,21 @@
     "schemaVersion": 2,
     "protocol": "codex-conformance-v2",
     "originalFile": "live-provider.json",
-    "originalSha256": "0688323b7a691caf8d60c4597d025b45b9c0bc49dae0db1711cc701c8e5f33de",
-    "originalCheckedAt": "2026-12-03T16:04:20.708Z",
-    "sourceCommit": "99db8f2c6888af752058fdc9c38f975abddde8e2",
+    "originalSha256": "ce80d947720bc5fa708d99000cf64c6e9dbdfa818fbe028c7dd28bc173e355e0",
+    "originalCheckedAt": "2026-12-10T21:37:52.638Z",
+    "sourceCommit": "c7aabaf7f04fb2b383eb399763bee8cae6c4899e",
     "sourceFiles": [
       {
         "path": "package-lock.json",
-        "sha256": "48081b7f93381828674e62250eedfb0ded4eb933e2e870f7c0d440b3691c5202"
+        "sha256": "76b20f3b823abcf32233a343ea873ff59eebc002bc7e46217416c8f7297a2dd3"
       },
       {
         "path": "scripts/provider-conformance.mjs",
         "sha256": "f393665c5de5e0c03f4408a4377b9d344715a0e6ff185f6f49b3aa00e884bb07"
+      },
+      {
+        "path": "src/gateway/capabilities.ts",
+        "sha256": "359ea9aad004ed137ff098c7c2c61e7045eeee69f0ffbf10111a31ded82082b6"
       },
       {
         "path": "src/gateway/measurements.ts",
@@ -114,15 +118,19 @@
       },
       {
         "path": "src/graph/schema.ts",
-        "sha256": "820915980ff1014c1d1ad4f642e99b2a918ac38211793ba481059415b4f71a76"
+        "sha256": "2f60d9feaac71e5c7311d688a7daa345332a1661326db86cae2cf90514202764"
       },
       {
         "path": "src/playbooks.ts",
-        "sha256": "547afef9430fc63ec1c98c9802c1bc7f897407e430073c3f3d68b3bbb4b0e17a"
+        "sha256": "b407e1747c53533f13bece6130a131cbe7e9fda5c22961fad8efc7dffd6487c7"
       },
       {
         "path": "src/providers/cli.ts",
-        "sha256": "59267b34bf392dd35e3246657e48f09912759c84b74d4ef35981e7f3732e7254"
+        "sha256": "6930e715b27be111d087953f8c17c1eb0e2df98500739a9a2b8a0e44365881f6"
+      },
+      {
+        "path": "src/providers/conformance.ts",
+        "sha256": "0d3ca161cd2df3dfa52910bf1bbbf444e01c1e367cb4a5ecb73981f2d8497240"
       },
       {
         "path": "src/providers/errors.ts",
@@ -131,6 +139,14 @@
       {
         "path": "src/providers/models.ts",
         "sha256": "523f38e061a12959bdf67f7c512e52308dbd233bed25dc60d59569b3d064bda6"
+      },
+      {
+        "path": "src/providers/verification.ts",
+        "sha256": "ab9c6e1a77a37acd08fa24961dc5875d30c8808caaef94307dd336dec044cbd5"
+      },
+      {
+        "path": "src/release/schema.ts",
+        "sha256": "b309c92f6a3e67ae2508ea216216e9598efe1abcf6b5f3afe2521796fec7fdab"
       },
       {
         "path": "src/runtime/transitions.ts",
@@ -142,15 +158,15 @@
       },
       {
         "path": "src/storage/run-store.ts",
-        "sha256": "155c07e2c4eb9c52e11b4303e5bf278c981ac8a3b689d2d3961fcd1611445e68"
+        "sha256": "c6375da82d375f18e51069b6cc723b19bf3b5ef1a2741161431ecc36b5442836"
       },
       {
         "path": "src/types.ts",
-        "sha256": "d2c226b2f9722ee958e03aca72c0df4fde8f42a7ae1c1d08397ecb7a5d607378"
+        "sha256": "14e0b2974e73d38fe34489f7abc7154fe724779421028e11a0dc2c41d9698517"
       },
       {
         "path": "src/util.ts",
-        "sha256": "cfaa52aded0446260ecaa741aa395db011af154fed529e8cc477be1dda4bfb33"
+        "sha256": "e96fc173942eb3397e569591ab47b10f2b30f685725460b8f03dfae2183f3097"
       },
       {
         "path": "src/workspace/manager.ts",
@@ -160,10 +176,10 @@
     "observed": {
       "adapter": "codex-builtin",
       "model": "gpt-6.2-sol",
-      "cliVersion": "codex-cli 0.172.0",
+      "cliVersion": "codex-cli 0.174.0",
       "platform": "darwin",
       "node": "v26.7.0"
     },
-    "verifiedAt": "2026-12-03T16:04:38.355Z"
+    "verifiedAt": "2026-12-10T21:38:12.110Z"
   }
 }

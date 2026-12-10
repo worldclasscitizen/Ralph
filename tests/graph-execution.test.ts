@@ -1,7 +1,7 @@
 import { it, expect, vi } from "vitest";
-import { mkdtemp, writeFile, readFile } from "node:fs/promises";
+import { mkdtemp, writeFile, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { delimiter, join, resolve } from "node:path";
 import {
   WorkspaceManager,
   IntegrationConflict,
@@ -100,7 +100,7 @@ it("executes the real graph loop in isolated workspaces and delivers once", asyn
   const contract = validateContract({ ...baseContract, playbook: "feature" }, root);
   const plan = await planRun(root, contract.goal, { contract, mode: "single" });
   await expect(startRun(plan)).rejects.toThrow(/approve/);
-  const state = await startRun(approvePlan(plan));
+  const state = await startRun(approvePlan(plan), { initialApproval: true });
   expect(state.message).toBeUndefined();
   expect(state.status).toBe("completed");
   const store = await storeFor(root, plan.runId);
@@ -130,9 +130,118 @@ it("executes the real graph loop in isolated workspaces and delivers once", asyn
   expect(await git(root, ["rev-parse", "HEAD"])).toBe(head);
 }, 30000);
 
-it.each([true, false])("requires a reproduced bug before implementation (expected symptom: %s)", async (matches) => {
+it("resumes the same approved run when a missing executable becomes available", async () => {
+  const { root, contract } = await fixture();
+  const graph = singleGraph("planned", {
+    taskType: contract.taskType, goal: contract.goal, readPaths: ["**"], writePaths: contract.include,
+    acceptanceCriteria: contract.acceptanceCriteria, requiredCapabilities: [], inputArtifacts: [],
+    prerequisites: [{ kind: "file", path: "README.md" }, { kind: "tool", name: "ralph-fixture-unavailable-tool" }],
+    verifierIds: contract.verifierCommands, budget: { maxIterations: 1 },
+  });
+  const plan = approvePlan(await planRun(root, contract.goal, { contract, graph }));
+  const state = await startRun(plan);
+  expect(state).toMatchObject({ status: "awaiting_input", nodes: {
+    work: { status: "blocked", failure: { code: "prerequisite_unavailable" } },
+  } });
+  expect(state.message).toContain("ralph-fixture-unavailable-tool");
+  const events = await (await storeFor(root, plan.runId)).readAfter();
+  expect(events.some((event) => event.type === "invocation.started")).toBe(false);
+  const tools = await mkdtemp(join(tmpdir(), "ralph-prerequisite-bin-"));
+  const windows = process.platform === "win32";
+  try {
+    await writeFile(join(tools, `ralph-fixture-unavailable-tool${windows ? ".cmd" : ""}`),
+      windows ? "@exit /b 0\r\n" : "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    vi.stubEnv("PATH", tools + delimiter + (process.env.PATH ?? ""));
+    const resumed = await resumeGraphRun(root, plan.runId);
+    expect(resumed).toMatchObject({ runId: plan.runId, status: "completed", revision: 1, nodes: {
+      work: { status: "completed", generation: 0, iteration: 1 },
+    } });
+    const resumedEvents = await (await storeFor(root, plan.runId)).readAfter();
+    expect(resumedEvents.filter((event) => event.type === "invocation.started" && event.payload.role === "worker")).toHaveLength(1);
+  } finally {
+    vi.unstubAllEnvs();
+    await rm(tools, { recursive: true, force: true });
+  }
+});
+
+it("reassesses a refuted premise with no repairs left and preserves the result on resume", async () => {
+  const { root, contract: base, config } = await fixture();
+  const probe = `node -e "console.log('assumption-refuted')"`;
+  const failedCheck = `node -e "process.exit(1)"`;
+  const contract = validateContract({ ...base, verifierCommands: [failedCheck, probe],
+    premiseProbe: { assumption: "The fixture is still loaded", command: probe, confirms: "assumption-confirmed", refutes: "assumption-refuted" },
+  }, root);
+  const plan = approvePlan(await planRun(root, contract.goal, { contract, config, mode: "single", budget: { ...DEFAULT_BUDGET, maxRepairs: 0 } }));
+  const state = await startRun(plan);
+  expect(state.status, state.message).toBe("awaiting_input");
+  expect(state.message).toContain("반증");
+  const store = await storeFor(root, plan.runId);
+  const events = await store.readAfter();
+  expect(events.filter((event) => event.type === "invocation.started" && event.payload.role === "worker")).toHaveLength(2);
+  const refuted = events.find((event) => event.type === "evidence.saved" && event.payload.summary.includes("반증됐습니다"));
+  expect(refuted?.type).toBe("evidence.saved");
+  if (refuted?.type === "evidence.saved") expect(await store.artifact(refuted.payload.artifactId)).toMatchObject({
+    outcome: "refuted", result: { exitCode: 0, command: probe }, sourceEvidenceId: state.nodes.work?.result?.evidenceIds[0],
+  });
+  expect(await resumeGraphRun(root, plan.runId)).toMatchObject({ status: "awaiting_input", message: state.message });
+  const replayed = await store.readAfter();
+  expect(replayed.filter((event) => event.type === "evidence.saved" && event.payload.summary.includes("반증됐습니다"))).toHaveLength(1);
+  expect(replayed.filter((event) => event.type === "invocation.started")).toHaveLength(events.filter((event) => event.type === "invocation.started").length);
+}, 30000);
+
+it.each(["tracked", "missing", "ignored"])("consumes verified file handoffs and runs unrelated work (%s output)", async (kind) => {
+  const { root, config } = await fixture();
+  const output = kind === "missing" ? "missing.txt" : "left.txt";
+  if (kind === "ignored") {
+    await writeFile(join(root, ".gitignore"), "left.txt\n");
+    await git(root, ["add", ".gitignore"]);
+    await git(root, ["commit", "-m", "Ignore local intermediate"]);
+  }
+  config.verifierCommands = ["git diff --check"];
+  const contract = validateContract({
+    taskType: "backend_core", goal: "Build and consume an intermediate file",
+    include: ["left.txt", output, "right.txt", "ralph-smoke.txt"], acceptanceCriteria: ["Checks pass"],
+    verifierCommands: config.verifierCommands,
+  }, root);
+  const graph = singleGraph("proposed", {
+    taskType: contract.taskType, title: "중간 파일 생성", goal: "Produce a verified file",
+    readPaths: ["**"], writePaths: [...new Set(["left.txt", output])], acceptanceCriteria: ["File exists"],
+    requiredCapabilities: [], inputArtifacts: [], verifierIds: config.verifierCommands,
+    flow: { inputs: [], outputs: [output], resources: [] }, budget: { maxIterations: 1 },
+  });
+  const producer = graph.nodes[0]!;
+  producer.nodeId = "left";
+  graph.edges[0]!.from = "left";
+  graph.nodes.push(
+    { ...producer, nodeId: "consume", title: "중간 파일 사용", writePaths: ["ralph-smoke.txt"],
+      flow: { inputs: [{ from: "left", path: output }], outputs: ["ralph-smoke.txt"], resources: [] } },
+    { ...producer, nodeId: "right", title: "독립 결과 생성", writePaths: ["right.txt"],
+      flow: { inputs: [], outputs: ["right.txt"], resources: [] } },
+  );
+  graph.edges.push({ from: "consume", to: "integrate", kind: "artifact" }, { from: "right", to: "integrate", kind: "artifact" });
+  const plan = approvePlan(await planRun(root, contract.goal, {
+    contract, config, graph, budget: { ...DEFAULT_BUDGET, maxRepairs: 0 },
+  }));
+  const state = await startRun(plan);
+  expect(state.nodes.right?.result?.outputPaths).toEqual(["right.txt"]);
+  if (kind !== "tracked") {
+    expect(state.status).toBe("failed");
+    expect(state.nodes.consume?.startedAt).toBeUndefined();
+    expect(await git(root, ["rev-parse", "HEAD"])).toBe(plan.baseHead);
+    if (kind === "ignored")
+      expect(state.nodes.left?.result?.summary).toContain("검증된 작업 결과에 필요한 파일이 없습니다.");
+  } else {
+    expect(state.status, state.message).toBe("completed");
+    expect(state.nodes.left?.result?.outputPaths).toEqual(["left.txt"]);
+    const workspace = state.nodes.consume!.result!.workspace!;
+    expect(await readFile(join(workspace, "left.txt"), "utf8")).toMatch(/^initial/);
+  }
+}, 30_000);
+
+it.each(["matches", "wrong symptom", "changed input"] as const)("compares the reproduced bug under the same conditions (%s)", async (scenario) => {
   const { root, config, contract: base } = await fixture();
   const command = "node reproduce.mjs";
+  const matches = scenario !== "wrong symptom";
   await writeFile(join(root, "reproduce.mjs"), [
     'import { existsSync } from "node:fs";',
     'if (!existsSync("ralph-smoke.txt")) { console.log("missing smoke result"); process.exitCode = 1; }',
@@ -142,17 +251,29 @@ it.each([true, false])("requires a reproduced bug before implementation (expecte
   config.verifierCommands = [command, "git diff --check"];
   const contract = validateContract({
     ...base, playbook: "bugfix", verifierCommands: config.verifierCommands,
-    playbookProof: { command, failureMarker: matches ? "missing smoke result" : "unrelated symptom" },
+    ...(scenario === "changed input" ? { include: [...base.include, "README.md"] } : {}),
+    playbookProof: { command, failureMarker: matches ? "missing smoke result" : "unrelated symptom", inputs: ["README.md"] },
   }, root);
   const plan = await planRun(root, contract.goal, { contract, config, mode: "single" });
-  const state = await startRun(approvePlan(plan));
+  const invoke = ProviderGateway.prototype.invoke;
+  const patchInput = scenario === "changed input" ? vi.spyOn(ProviderGateway.prototype, "invoke").mockImplementation(async function (this: ProviderGateway, ...args) {
+    const outcome = await invoke.apply(this, args);
+    if (args[1].role === "worker") await writeFile(join(args[1].projectRoot, "README.md"), "changed fixture\n");
+    return outcome;
+  }) : undefined;
+  const state = await startRun(approvePlan(plan)).finally(() => patchInput?.mockRestore());
   const store = await storeFor(root, plan.runId);
   const events = await store.readAfter();
   const baseline = events.find((event) => event.type === "evidence.saved" && event.payload.nodeId === BASELINE_NODE);
   expect(baseline?.payload).toHaveProperty("artifactId");
   const artifactId = (baseline!.payload as { artifactId: string }).artifactId;
-  expect(await store.artifact(artifactId)).toMatchObject({ command, exitCode: 1, stdout: expect.stringContaining("missing smoke result") });
-  if (matches) {
+  expect(await store.artifact(artifactId)).toMatchObject({ command, exitCode: 1, stdout: expect.stringContaining("missing smoke result"),
+    conditions: { inputs: [{ path: "README.md", sha256: expect.stringMatching(/^[a-f0-9]{64}$/) }] },
+  });
+  if (scenario === "changed input") {
+    expect(state.nodes.validate).toMatchObject({ status: "blocked", failure: { code: "playbook_evidence_missing" }, error: expect.stringContaining("재현 입력") });
+    expect(await git(root, ["rev-parse", "HEAD"])).toBe(plan.baseHead);
+  } else if (matches) {
     expect(state.status).toBe("completed");
     const validate = plan.graph.nodes.find((node) => node.kind === "validate")!;
     const id = state.nodes[validate.nodeId]!.result!.evidenceIds[0]!;
@@ -197,6 +318,90 @@ it.each([
   else expect(await readFile(join(root, "update.mjs"), "utf8")).toContain("export default");
 }, 30_000);
 
+it.each(["reported", "unreported"] as const)(
+  "resumes a convention review failure and only repairs the reported file (%s)",
+  async (repairTarget) => {
+    const { root, config, contract: base } = await fixture();
+    const rule = "CONTRIBUTING.md";
+    const file = "update.mjs";
+    const other = "other.mjs";
+    await writeFile(join(root, rule), "New modules use named exports.\n");
+    await git(root, ["add", rule]);
+    await git(root, ["commit", "-m", "Add repository rules"]);
+    config.verifierCommands = [`node --check ${file}`, `node --check ${other}`, "git diff --check"];
+    const contract = validateContract({
+      ...base, goal: "Add modules within the approved scope",
+      include: [file, other], requiredArtifacts: [file, other],
+      conventionReview: true, verifierCommands: config.verifierCommands,
+    }, root);
+    const plan = approvePlan(await planRun(root, contract.goal, { contract, config, mode: "single" }));
+    const original = ProviderGateway.prototype.invoke;
+    let allowRepair = false;
+    let implementationCalls = 0;
+    const spy = vi.spyOn(ProviderGateway.prototype, "invoke").mockImplementation(
+      async function (this: ProviderGateway, ...args) {
+        const [routes, request] = args;
+        const result = (text: string) => ({ route: routes[0]!, result: { exitCode: 0, text } });
+        if (request.role === "worker" && request.nodeId === "work") {
+          implementationCalls++;
+          await writeFile(join(request.projectRoot, file), "export default 'ok';\n");
+          await writeFile(join(request.projectRoot, other), "export const other = 'ok';\n");
+          return result("Created the two modules.");
+        }
+        if (request.nodeId === CONVENTION_NODE && request.role === "critic") {
+          const code = await readFile(join(request.projectRoot, file), "utf8");
+          return result(JSON.stringify({ findings: code.includes("export default") ? [{
+            path: file, rulePath: rule, detail: "Line 1 uses a default export.",
+          }] : [] }));
+        }
+        if (request.nodeId === CONVENTION_NODE && request.role === "contractPlanner") {
+          expect(request.writePaths).toEqual([]);
+          expect(await readFile(join(request.projectRoot, file), "utf8")).toContain("export default");
+          return result(JSON.stringify({
+            action: allowRepair ? "repair" : "pause",
+            diagnosis: "The repository requires named exports.",
+            instruction: "Use the named export without changing either module's behavior.",
+            paths: [repairTarget === "reported" ? file : other],
+          }));
+        }
+        if (request.role === "worker" && request.nodeId === "repair") {
+          expect(request.writePaths).toEqual([file]);
+          expect(await readFile(join(request.projectRoot, other), "utf8")).toContain("export const other");
+          await writeFile(join(request.projectRoot, file), "export const update = 'ok';\n");
+          return result("Switched the module to a named export.");
+        }
+        return original.apply(this, args);
+      },
+    );
+    try {
+      const failed = await startRun(plan);
+      expect(failed.nodes.integrate?.status).toBe("completed");
+      expect(failed.nodes[CONVENTION_NODE]?.status).toBe("failed");
+      expect(failed.status).toBe("failed");
+      allowRepair = true;
+      const resumed = await resumeGraphRun(root, plan.runId);
+      expect(implementationCalls).toBe(1);
+      if (repairTarget === "unreported") {
+        expect(resumed.status).toBe("failed");
+        expect(resumed.nodes.repair).toBeUndefined();
+        expect(await git(root, ["rev-parse", "HEAD"])).toBe(plan.baseHead);
+        return;
+      }
+      expect(resumed.status, resumed.message).toBe("completed");
+      expect(resumed.latestRecovery).toMatchObject({
+        nodeId: CONVENTION_NODE, workerId: "repair", reused: ["work"],
+        inputHead: failed.nodes.integrate?.result?.outputHead,
+      });
+      for (const id of ["integrate", CONVENTION_NODE, "validate"])
+        expect(resumed.nodes[id]).toMatchObject({ status: "completed", generation: 1 });
+      expect(await readFile(join(root, file), "utf8")).toContain("export const update");
+      expect(await readFile(join(root, other), "utf8")).toContain("export const other");
+    } finally {
+      spy.mockRestore();
+    }
+  }, 30_000,
+);
+
 it("projects local acceptance while preserving global requirements for final assessment and all safety constraints", async () => {
   const parent = validateContract({ taskType: "backend_core", goal: "Deliver two modules", include: ["left.mjs", "right.mjs"], exclude: ["*.test.mjs"], requirements: ["Use two workers", "Both modules pass full validation"], constraints: ["Never modify tests"], acceptanceCriteria: ["Both modules pass"], verifierCommands: ["left-check", "right-check"], requiredArtifacts: ["left.mjs", "right.mjs"] }, "/project");
   const original = structuredClone(parent);
@@ -217,6 +422,13 @@ it("projects local acceptance while preserving global requirements for final ass
   const final = await criticPrompt(parent, "post", { ...evidence, scope: { ...evidence.scope, stage: "integration" } });
   expect(final).toContain("Both modules pass full validation");
   expect(final).toContain("right-check");
+  const handoff = await criticPrompt(local, "post", {
+    ...evidence, scope: { ...evidence.scope, laterWork: [
+      { nodeId: "tests", writePaths: ["left.test.mjs"], acceptanceCriteria: ["Run store behavior tests"] },
+    ] },
+  });
+  expect(handoff).toContain('"writePaths":["left.test.mjs"]');
+  expect(handoff).toContain("아직 끝나지 않았다는 이유로 감점하지 마세요");
 });
 
 it.each(["validation", "merge"])(
@@ -459,6 +671,7 @@ it("requires final T3 confirmation after validation and applies it exactly once"
   const state = await startRun(plan);
   expect(state.status).toBe("awaiting_input");
   expect(state.message).toMatch(/T3/);
+  await expect(startRun(plan, { initialApproval: true })).rejects.toThrow(/already started/);
   expect(await git(root, ["rev-parse", "HEAD"])).toBe(plan.baseHead);
   const store = await storeFor(root, plan.runId);
   const { submitCommand } = await import("../src/runtime/commands.js");
@@ -766,7 +979,7 @@ it("retries a transient final review without running the completed nodes again",
   }
 });
 
-it("reuses the integrated verification when only the final review transport fails", async () => {
+it.each([false, true])("rechecks integrated verification after a review failure only when the environment changes (%s)", async (changeEnvironment) => {
   const { root, contract } = await fixture();
   const plan = approvePlan(await planRun(root, contract.goal, { contract, mode: "single" }));
   const verify = verifierModule.runVerifier;
@@ -778,28 +991,80 @@ it("reuses the integrated verification when only the final review transport fail
     return verify(...args);
   });
   const provider = vi.spyOn(ProviderGateway.prototype, "invoke").mockImplementation(async function (this: ProviderGateway, ...args) {
-    if (args[1].nodeId === "validate" && ++finalReviews === 1)
+    if (args[1].nodeId === "validate" && ++finalReviews === 1) {
+      if (changeEnvironment) vi.stubEnv("RALPH_FIXTURE_CHECK_MODE", "changed");
       throw new RalphError("All reviewer responses were invalid", "providers_blocked", 10);
+    }
     return invoke.apply(this, args);
   });
   try {
     const result = await startRun(plan);
     expect(result.status, result.message).toBe("completed");
-    expect([integratedChecks, finalReviews]).toEqual([1, 2]);
+    expect([integratedChecks, finalReviews]).toEqual([changeEnvironment ? 2 : 1, 2]);
     expect(result.nodes.integrate?.generation).toBe(0);
   } finally {
     provider.mockRestore();
     verifier.mockRestore();
+    vi.unstubAllEnvs();
   }
 });
 
-it.each([true, false])("requires integrated Todo browser evidence before delivery (browser passed: %s)", async (ok) => {
+it("reruns worker verification when a Git-ignored input changes during a review retry", async () => {
+  const { root, contract: base, config } = await fixture();
+  await writeFile(join(root, ".gitignore"), "fixture-data.txt\n");
+  await git(root, ["add", ".gitignore"]);
+  await git(root, ["commit", "-m", "Ignore local test input"]);
+  const verifier = `node -e "if (require('node:fs').readFileSync('fixture-data.txt','utf8') !== 'good') process.exit(1)"`;
+  const contract = validateContract({ ...base, verifierCommands: [verifier] }, root);
+  const graph = singleGraph("planned", {
+    taskType: contract.taskType, goal: contract.goal, readPaths: ["**"], writePaths: contract.include,
+    acceptanceCriteria: contract.acceptanceCriteria, requiredCapabilities: [], inputArtifacts: [],
+    prerequisites: [{ kind: "file", path: "fixture-data.txt" }], verifierIds: [verifier], budget: { maxIterations: 1 },
+  });
+  const plan = approvePlan(await planRun(root, contract.goal, { contract, config, graph, budget: { ...DEFAULT_BUDGET, maxRepairs: 0 } }));
+  const prepare = WorkspaceManager.prototype.prepare;
+  let seeded = false;
+  const workspace = vi.spyOn(WorkspaceManager.prototype, "prepare").mockImplementation(async function (...args) {
+    const input = await prepare.apply(this, args);
+    if (args[0] === "work" && !seeded) {
+      seeded = true;
+      await writeFile(join(input.root, "fixture-data.txt"), "good");
+    }
+    return input;
+  });
+  const invoke = ProviderGateway.prototype.invoke;
+  let reviews = 0;
+  const provider = vi.spyOn(ProviderGateway.prototype, "invoke").mockImplementation(async function (this: ProviderGateway, ...args) {
+    const request = args[1];
+    if (request.nodeId === "work" && request.role === "critic" && ++reviews === 1) {
+      await writeFile(join(request.projectRoot, "fixture-data.txt"), "changed");
+      throw new RalphError("Failed review transport", "providers_blocked", 10);
+    }
+    return invoke.apply(this, args);
+  });
+  try {
+    const state = await startRun(plan);
+    expect(state.nodes.work).toMatchObject({ status: "blocked", generation: 0, iteration: 1 });
+    expect(reviews).toBe(2);
+    const store = await storeFor(root, plan.runId);
+    expect(await store.artifact(state.nodes.work!.result!.evidenceIds[0]!)).toMatchObject({
+      verifier: { ok: false, commands: expect.arrayContaining([{ command: verifier, exitCode: 1, stdout: "", stderr: "" }]) },
+    });
+    expect((await store.readAfter()).filter((event) => event.type === "invocation.started" && event.payload.role === "worker")).toHaveLength(1);
+  } finally {
+    provider.mockRestore();
+    workspace.mockRestore();
+  }
+});
+
+it.each([{ ok: true, provider: "openai" }, { ok: false, provider: "deepseek" }] as const)(
+  "requires integrated Todo browser evidence with only $provider (browser passed: $ok)", async ({ ok, provider }) => {
   const { root, config, contract: base } = await fixture();
-  // Use an isolated process for the permitted same-model API fallback.
+  // Simulate a single connection through the mock process transport.
   config.benchmarkRouting = "todo";
-  config.connections[0]!.provider = "deepseek";
+  config.connections[0]!.provider = provider;
   for (const routes of Object.values(config.routes)) {
-    for (const route of routes) route.provider = "deepseek";
+    for (const route of routes) route.provider = provider;
   }
   config.verifierCommands = ["node --check update.mjs", "git diff --check"];
   const contract = validateContract({
@@ -816,9 +1081,13 @@ it.each([true, false])("requires integrated Todo browser evidence before deliver
     expect(state.status, state.message).toBe(ok ? "completed" : "failed");
     expect(state.nodes[CONVENTION_NODE]?.status).toBe("completed");
     const integrated = state.nodes.integrate!.result!;
-    expect(browser).toHaveBeenCalledWith(expect.anything(), integrated.workspace, integrated.outputHead, expect.any(AbortSignal));
+    expect(browser).toHaveBeenCalledWith(expect.anything(), integrated.workspace, integrated.outputHead, expect.any(AbortSignal), undefined);
     const final = state.nodes.validate!.result!;
     const store = await storeFor(root, plan.runId);
+    expect(await store.artifact(state.nodes.work!.result!.evidenceIds[0]!)).toMatchObject({
+      independence: "same_provider",
+      reviewer: { provider, modelId: "mock-1" },
+    });
     expect(await store.artifact(final.evidenceIds[0]!)).toMatchObject({
       verifier: { ok, summary: expect.stringContaining(summary) },
     });
@@ -922,7 +1191,7 @@ it.each(["repair", "dependency"] as const)(
     config.verifierCommands = commands;
     const contract = validateContract({
       taskType: "backend_core", goal: "Build two checked artifacts",
-      include: ["left.txt", "right.txt", "partial.txt"],
+      include: ["left.txt", "right.txt", "partial.txt", "ralph-smoke.txt"],
       acceptanceCriteria: ["Both outputs pass verification"],
       verifierCommands: commands,
       requiredArtifacts: ["left.txt", "right.txt", "partial.txt"],
@@ -935,11 +1204,18 @@ it.each(["repair", "dependency"] as const)(
     });
     const left = graph.nodes[0]!;
     left.nodeId = "left";
+    left.flow = { inputs: [], outputs: ["left.txt"], resources: [] };
     graph.edges[0]!.from = "left";
     graph.nodes.splice(1, 0, {
       ...left, nodeId: "right", goal: "Provide right output", writePaths: ["right.txt"], verifierIds: [rightCheck],
+      flow: { inputs: [], outputs: ["right.txt"], resources: [] },
+    });
+    graph.nodes.push({
+      ...left, nodeId: "consume", goal: "Use the verified left output", writePaths: ["ralph-smoke.txt"], verifierIds: [leftCheck],
+      flow: { inputs: [{ from: "left", path: "left.txt" }], outputs: ["ralph-smoke.txt"], resources: [] },
     });
     graph.edges.push({ from: "right", to: "integrate", kind: "artifact" });
+    graph.edges.push({ from: "consume", to: "integrate", kind: "artifact" });
     const plan = approvePlan(await planRun(root, contract.goal, { contract, graph, config }));
     const original = ProviderGateway.prototype.invoke;
     const spy = vi.spyOn(ProviderGateway.prototype, "invoke").mockImplementation(
@@ -978,16 +1254,22 @@ it.each(["repair", "dependency"] as const)(
     expect(result.latestRecovery).toMatchObject({ nodeId: "left", action, reused: ["right"] });
     expect(result.nodes.right?.generation).toBe(0);
     expect(result.nodes.right?.iteration).toBe(1);
+    const store = await storeFor(root, plan.runId);
+    const repaired = await store.graph();
+    const producer = result.latestRecovery?.workerId ?? "left";
+    expect(repaired.nodes.find((node) => node.nodeId === "consume")?.flow?.inputs)
+      .toEqual([{ from: producer, path: "left.txt" }]);
+    expect(result.nodes.consume?.status).toBe("completed");
     expect((await readFile(join(root, "partial.txt"), "utf8")).replaceAll("\r\n", "\n"))
       .toBe("preserved\n");
     if (action === "dependency") {
-      const store = await storeFor(root, plan.runId);
-      expect((await store.graph()).edges).toContainEqual({ from: "right", to: "left", kind: "artifact" });
+      expect(repaired.edges).toContainEqual({ from: "right", to: "left", kind: "artifact" });
       expect(result.nodes.left?.generation).toBe(1);
     } else {
       expect((await readFile(join(root, "left.txt"), "utf8")).replaceAll("\r\n", "\n"))
         .toBe("fixed\n");
       expect(result.latestRecovery?.workerId).toMatch(/^recover-/);
+      expect(repaired.nodes.find((node) => node.nodeId === producer)?.title).toBe("작업 결과 복구");
     }
   },
 );

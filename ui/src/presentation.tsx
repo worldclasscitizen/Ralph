@@ -145,7 +145,7 @@ export function TaskIcon({ task }: { task: Row }) {
         : (taskIcons[task.taskType] ?? "plan");
   return <Icon name={name} />;
 }
-export const nodeTitle = (task: Row) => task.goal || task.nodeId;
+export const nodeTitle = (task: Row) => task.title || task.goal || task.nodeId;
 export function modelLabel(task: Row, language: Language = "ko") {
   if (task.modelId) return task.modelId;
   if (task.kind === "integrate") return language === "en" ? "Local Git" : "로컬 Git";

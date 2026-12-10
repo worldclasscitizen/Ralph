@@ -5,9 +5,12 @@ import {
   digest,
   type GraphRevision,
   type RunBudget,
+  type TodoDesignPlan,
+  validateTodoDesignPlan,
 } from "../graph/schema.js";
 import { compileGraph, type GraphEnvelope } from "../graph/compiler.js";
 import { RalphError } from "../util.js";
+import { validatePremiseProbe } from "../contracts.js";
 
 export interface PreparedAnswer {
   text: string;
@@ -32,6 +35,8 @@ export interface ExecutionPlan {
   preparedAnswer?: PreparedAnswer;
   research?: true;
   conventions?: import("../conventions.js").ConventionPlan;
+  designPlan?: TodoDesignPlan;
+  arena?: import("../nodes/arena.js").ArenaDecision;
   originRunId?: string;
   approvedHash?: string;
   approvedAt?: string;
@@ -41,7 +46,13 @@ export function planHash(plan: ExecutionPlan): string {
   return digest(unsigned);
 }
 
-function validatePreparedAnswer(plan: ExecutionPlan): void {
+function validatePlanIntent(plan: ExecutionPlan): void {
+  if (plan.contract.premiseProbe !== undefined)
+    validatePremiseProbe(plan.contract.premiseProbe, plan.envelope.verifierIds);
+  if (plan.config.todoBenchmarkVersion !== undefined || plan.designPlan !== undefined)
+    validateTodoDesignPlan(plan.designPlan);
+  if ((plan.mode === "answer" ? undefined : plan.contract.minWorkers) !== plan.envelope.minWorkers)
+    throw new RalphError("Minimum worker count differs from the contract", "approval_required", 10);
   if (plan.research && (
     plan.mode !== "answer" ||
     plan.preparedAnswer !== undefined ||
@@ -66,7 +77,7 @@ function validatePreparedAnswer(plan: ExecutionPlan): void {
 export function approvePlan(plan: ExecutionPlan): ExecutionPlan {
   validateBudget(plan.budget);
   compileGraph(plan.graph, plan.envelope);
-  validatePreparedAnswer(plan);
+  validatePlanIntent(plan);
   if (plan.mode === "answer" && plan.graph.nodes.some((n) => n.kind !== "read"))
     throw new RalphError(
       "Answer mode must be read only",
@@ -106,5 +117,5 @@ export function assertPlanApproved(plan: ExecutionPlan): void {
     throw new RalphError("Budget mismatch", "approval_required", 10);
   if (digest(compileGraph(plan.graph, plan.envelope)) !== digest(plan.graph))
     throw new RalphError("Graph is not compiled", "invalid_graph", 4);
-  validatePreparedAnswer(plan);
+  validatePlanIntent(plan);
 }

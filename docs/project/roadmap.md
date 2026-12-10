@@ -1,15 +1,11 @@
 # Roadmap
 
-## v0.3 beta — current implementation
+## Published in 0.4.3
 
-Graph-native local orchestration: approved DAGs, independent worker loops, worktree isolation, journal recovery, bounded integration repair, model gateway, event-based dashboard and legacy migration. See [architecture](../architecture/index.md).
+Ralph can choose a workflow from the request, run isolated workers in parallel, collect verification evidence, and recover or redirect work in scope. The dashboard shows retained sessions, an activity timeline, changed files, and API cost estimates. [Release notes](../releases/0.4.3.md)
 
-## v0.3 stable gates
-
-Complete the [release readiness](v0.3-readiness.md) checks: critical modules at 90% lines and branches, all supported CI platforms, authenticated provider conformance, operational interruption scenarios, provenance audit and independent baseline comparison.
+Graph proposals declare file handoffs and shared resources. The dashboard handles decisions and clarifications. Review checkpoints support narrower retries, and Todo v3 measures browser behavior, model UI assessment, and human usability. [Architecture](../architecture/index.md) · [Benchmarks](../reliability/benchmarks.md)
 
 ## Later work
 
-Model-specific capability negotiation, provider-session continuation, intermediate-input conflict automation, richer context attachments and narrowly scoped mid-run clarification follow the same approval and evidence invariants. Remote execution remains an interface extension, not a dependency of local Ralph.
-
-Version numbers do not substitute for verified behavior. Broader concurrency and routing changes require repeatable quality, time and cost evidence.
+Evaluate richer evidence timelines, model-specific capability checks, and more recovery options for intermediate Git conflicts. Use repeatable quality, time, and cost measurements when comparing scheduling or routing changes. [Verification](../reliability/verification.md)

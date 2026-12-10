@@ -48,38 +48,27 @@ if (research) {
 } else if (request.nodeId === "graph-planner" && planOnly) {
   const work = {
     nodeId: "work",
-    kind: "worker",
-    generation: 0,
     taskType: contract.taskType,
+    title: "Write smoke artifact",
     goal: contract.goal,
     readPaths: ["**"],
     writePaths: contract.include,
     acceptanceCriteria: contract.acceptanceCriteria,
     requiredCapabilities: [],
-    inputArtifacts: [],
+    flow: { inputs: [], outputs: ["ralph-smoke.txt"], resources: [] },
     verifierIds: contract.verifierCommands,
     budget: { maxIterations: 1 },
   };
-  text = JSON.stringify({
-    schemaVersion: 1,
-    runId: request.runId,
-    revision: 1,
-    reason: "initial",
-    nodes: [
-      work,
-      { ...work, nodeId: "integrate", kind: "integrate", writePaths: [] },
-      { ...work, nodeId: "validate", kind: "validate", writePaths: [] },
-    ],
-    edges: [
-      { from: "work", to: "integrate", kind: "artifact" },
-      { from: "integrate", to: "validate", kind: "artifact" },
-    ],
-  });
+  text = JSON.stringify({ workers: [work], orderDependencies: [] });
 } else if (request.role === "contractPlanner") {
   const automatic = request.prompt.includes("\nRequest JSON Schema:\n");
   text = JSON.stringify(
     automatic
-      ? process.argv.includes("--fixture-auto-answer")
+      ? process.argv.includes("--fixture-auto-clarify") && !request.prompt.includes("Clarification answers:")
+        ? { intent: "clarify", question: "알림을 언제 보여줄까요?", options: [
+          "항상 표시", "중요한 알림만 표시", "설정에서 직접 선택",
+        ] }
+        : process.argv.includes("--fixture-auto-answer")
         ? {
             intent: "answer",
             answer: "영수증을 확인하고 매장에 차액 정정을 문의하세요.",

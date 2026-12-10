@@ -54,9 +54,5 @@ export function todoCrossReviewRoutes(
   if (!implementing.length) return candidates;
   const last = Math.max(...implementing.map((route) => order.findIndex((family) => family.provider === route.provider)));
   const later = candidates.filter((route) => order.findIndex((family) => family.provider === route.provider) > last);
-  const sameApi = implementing.filter((route) => route.provider === "zai" || route.provider === "deepseek");
-  const review = [...later, ...sameApi];
-  if (!review.length)
-    throw new RalphError("No independent Todo benchmark reviewer is available after the implementing model", "model_unavailable", 10);
-  return review;
+  return [...later, ...implementing];
 }

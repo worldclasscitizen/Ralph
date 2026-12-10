@@ -1,16 +1,22 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   compareBenchmarkResults,
+  loadBenchmarkResult,
   loadBenchmarkSuite,
   resolveSuitePath,
+  runBenchmark,
   summarizeBenchmark,
   wilsonInterval,
 } from "../src/benchmark.js";
 import type { BenchmarkResult } from "../src/benchmark.js";
 import { writeBenchmarkHistory } from "../src/benchmark-history.js";
+import * as history from "../src/benchmark-history.js";
+import * as quality from "../src/runtime/quality.js";
+import { scoreTodoDesign, writeTodoDesignComparison } from "../src/benchmark-design.js";
+import { git } from "../src/workspace/manager.js";
 
 describe("quality benchmark", () => {
   it("ships 24 real task cases across all six task types", async () => {
@@ -63,13 +69,69 @@ describe("quality benchmark", () => {
   });
 });
 
+it.each([undefined, "todo-v2"])("declines Arena on a built-in benchmark suite (%s)", async (suite) => {
+  await expect(runBenchmark("unused", { suitePath: resolveSuitePath(suite), arena: true })).rejects.toThrow(/사용자 지정/);
+});
+
+it("compares paired cost evidence only under the same workload and runtime settings", () => {
+  const conditions = { workloadHash: "fixture", settingsHash: "fixed", lowDifficultyCases: ["small"] };
+  const observations = Array.from({ length: 5 }, (_, index) => ({
+    caseId: "small", repetition: index + 1, qualifiedSuccess: true, ralphStatus: "pass", hiddenVerifierPassed: true,
+    iterations: 1, durationMs: 100, totalTokens: 500, modelCalls: 3, pricedCalls: 1, estimatedCostUsd: 0.1,
+  }));
+  const base: BenchmarkResult = { schemaVersion: 1, id: "base", suite: "fixture-v1", startedAt: "", endedAt: "", repetitions: 5,
+    observations, summary: summarizeBenchmark(observations), conditions };
+  const faster = observations.map((observation) => ({ ...observation, durationMs: 80, totalTokens: 400 }));
+  const candidate = { ...base, id: "after", observations: faster, summary: summarizeBenchmark(faster) };
+  expect(compareBenchmarkResults(base, candidate).costComparison).toMatchObject({
+    outcome: "savings_supported", pairedRuns: 5, completeCost: null, durationMs: { meanDelta: -20 },
+  });
+  expect(() => compareBenchmarkResults(base, { ...candidate, conditions: { ...conditions, settingsHash: "changed" } })).toThrow();
+});
+
+it("reports missing usage and rejects API deltas computed on different pricing bases", () => {
+  const conditions = { workloadHash: "fixture", settingsHash: "fixed", lowDifficultyCases: ["small"] };
+  const observations = [1, 2].map((repetition) => ({
+    caseId: "small", repetition, qualifiedSuccess: true, ralphStatus: "pass", hiddenVerifierPassed: true,
+    iterations: 1, durationMs: 100, totalTokens: 500, modelCalls: 3, pricedCalls: 3, estimatedCostUsd: 0.1,
+    costBasis: "provider" as const,
+  }));
+  const base: BenchmarkResult = { schemaVersion: 1, id: "base", suite: "fixture-v1", startedAt: "", endedAt: "", repetitions: 2,
+    observations, summary: summarizeBenchmark(observations), conditions };
+  const candidate: BenchmarkResult["observations"] = observations.map((item) => ({ ...item, durationMs: 80,
+    totalTokens: item.repetition === 1 ? 100 : undefined, estimatedCostUsd: 0.01, costBasis: "reference" }));
+  const compare = (rows: BenchmarkResult["observations"]) => compareBenchmarkResults(base, { ...base, id: "after", observations: rows, summary: summarizeBenchmark(rows) });
+  expect(compare(candidate)).toMatchObject({ tokenMeanDelta: null, recommendation: "human_review_tradeoff",
+    costComparison: { outcome: "inconclusive", completeCost: null, tokens: null, improvedMetrics: ["durationMs"] } });
+  expect(compare(candidate.map((item) => ({ ...item, costBasis: "provider" }))).costComparison).toMatchObject({
+    outcome: "savings_supported", completeCost: { meanDelta: expect.closeTo(-0.09) },
+  });
+});
+
+it("does not average away an increase in model calls for a small case", () => {
+  const conditions = { workloadHash: "fixture", settingsHash: "fixed", lowDifficultyCases: ["one", "two"] };
+  const observations = ["one", "two"].flatMap((caseId) => [1, 2].map((repetition) => ({
+    caseId, repetition, qualifiedSuccess: true, ralphStatus: "pass", hiddenVerifierPassed: true,
+    iterations: 1, durationMs: 100, totalTokens: 500, modelCalls: 3,
+  })));
+  const base: BenchmarkResult = { schemaVersion: 1, id: "base", suite: "fixture-v1", startedAt: "", endedAt: "", repetitions: 2,
+    observations, summary: summarizeBenchmark(observations), conditions };
+  const candidate = observations.map((item) => ({ ...item, totalTokens: 400, modelCalls: item.caseId === "one" ? 4 : 1 }));
+  expect(compareBenchmarkResults(base, { ...base, id: "after", observations: candidate, summary: summarizeBenchmark(candidate) })).toMatchObject({
+    recommendation: "human_review_tradeoff",
+    costComparison: { outcome: "small_task_calls_increased", smallTaskCallsByCase: [
+      { caseId: "one", calls: { meanDelta: 1 } }, { caseId: "two", calls: { meanDelta: -2 } },
+    ] },
+  });
+});
+
 it("retains one private versioned text record per benchmark after deleting its artifacts", async () => {
   const root = await mkdtemp(join(tmpdir(), "ralph-benchmark-history-"));
   const history = join(root, ".ralph/benchmark-history");
   try {
     const artifacts = join(root, "Downloads");
     await mkdir(artifacts);
-    const suite = await loadBenchmarkSuite(resolveSuitePath("todo"));
+    const suite = await loadBenchmarkSuite(resolveSuitePath("todo-v1"));
     const result: BenchmarkResult = {
       schemaVersion: 1,
       id: "bench-20261201065957-sample",
@@ -112,6 +174,117 @@ it("retains one private versioned text record per benchmark after deleting its a
     expect(record).not.toContain("private execution details");
   } finally {
     await rm(root, { recursive: true, force: true });
+  }
+});
+
+it("keeps the original Todo briefs and selects v3 with the todo alias", async () => {
+  const original = await loadBenchmarkSuite(resolveSuitePath("todo-v1"));
+  const current = await loadBenchmarkSuite(resolveSuitePath("todo-v2"));
+  const v3 = await loadBenchmarkSuite(resolveSuitePath("todo"));
+  expect(current.name).toBe("ralph-todo-app-v2");
+  expect(resolveSuitePath("todo")).toBe(resolveSuitePath("todo-v3"));
+  expect(v3.name).toBe("ralph-todo-app-v3");
+  expect(v3.cases[0]?.acceptanceCriteria.join(" ")).toMatch(/320 CSS px.*전체 제목 보기/);
+  expect(original.cases[0]?.request).toContain("인디고 포인트");
+  expect(current.cases[0]?.request).toContain("설계 단계에서 직접 결정");
+  expect(current.cases[0]?.request).not.toContain("인디고");
+  expect(current.cases[0]?.seedFiles["src/store.mjs"]).toBe(original.cases[0]?.seedFiles["src/store.mjs"]);
+  expect(current.cases[0]?.seedFiles["AGENTS.md"]).toContain("native select");
+  expect(current.cases[0]?.seedFiles["AGENTS.md"]).not.toContain("Filters are buttons");
+  expect(() => compareBenchmarkResults(
+    { suite: original.name } as BenchmarkResult, { suite: current.name } as BenchmarkResult,
+  )).toThrow("서로 다른 벤치마크 버전");
+});
+
+it("records a failed Todo v3 preflight before it has any Downloads artifacts", async () => {
+  const root = await mkdtemp(join(tmpdir(), "ralph-todo-v3-preflight-"));
+  const writeHistory = writeBenchmarkHistory;
+  const historySpy = vi.spyOn(history, "writeBenchmarkHistory").mockImplementation((result) => writeHistory(result, root));
+  const preflight = vi.spyOn(quality, "preflightTodoBrowser").mockRejectedValue(new Error("Chromium unavailable"));
+  try {
+    await git(root, ["init"]);
+    await writeFile(join(root, ".gitignore"), "/.ralph/benchmark-history/\n");
+    const result = await runBenchmark(root, { suitePath: resolveSuitePath("todo-v3"), repetitions: 1 });
+    expect(historySpy).toHaveBeenCalledTimes(2);
+    expect(result.observations[0]?.failure).toEqual({ stage: "preflight", reason: "Chromium unavailable" });
+    expect(result.outputDirectory).toBeUndefined();
+    expect(result.progress).toBeUndefined();
+    expect(await loadBenchmarkResult(root, result.id)).toMatchObject({ usabilityStatus: "not_delivered" });
+    expect(await readFile(join(root, ".ralph/benchmark-history", result.id + ".md"), "utf8"))
+      .toContain("실행 환경 확인 · Chromium unavailable");
+  } finally {
+    historySpy.mockRestore();
+    preflight.mockRestore();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it("requires a captured v3 screen for each visual finding", () => {
+  const rating = { level: 3, evidence: "복구 동작이 표시됩니다.", screen: "desktop-undo.png" };
+  const record = { hierarchy: rating, legibility: rating, information: rating, feedback: rating, responsive: rating };
+  expect(scoreTodoDesign(JSON.stringify(record), 3)).toMatchObject({ score: 75, ratings: { feedback: rating } });
+  expect(() => scoreTodoDesign(JSON.stringify({ ...record, feedback: { ...rating, screen: "invented.png" } }), 3))
+    .toThrow(/화면 근거/);
+});
+
+it("uses five matching Todo v3 runs for a speed and cost recommendation", () => {
+  const run = (id: string, count: number, durationMs: number, estimatedCostUsd: number): BenchmarkResult => {
+    const observations = Array.from({ length: count }, (_, index) => ({
+      caseId: "todo-app", repetition: index + 1, qualifiedSuccess: true, ralphStatus: "pass", hiddenVerifierPassed: true,
+      durationMs, estimatedCostUsd, iterations: 1, totalTokens: estimatedCostUsd * 100,
+      modelCalls: 3, pricedCalls: 3, costBasis: "reference" as const,
+    }));
+    return {
+      schemaVersion: 1, id, suite: "ralph-todo-app-v3", startedAt: "", endedAt: "", repetitions: count,
+      conditions: { workloadHash: "v3", settingsHash: "same", lowDifficultyCases: [] },
+      observations, summary: summarizeBenchmark(observations),
+    };
+  };
+  expect(compareBenchmarkResults(run("bench-a", 1, 200, 2), run("bench-b", 1, 100, 1))).toMatchObject({
+    recommendation: "human_review_tradeoff", costComparison: { outcome: "insufficient_repetitions" },
+  });
+  expect(compareBenchmarkResults(run("bench-a", 5, 200, 2), run("bench-b", 5, 100, 1))).toMatchObject({
+    recommendation: "accept_pareto_improvement", costComparison: { outcome: "savings_supported", pairedRuns: 5 },
+  });
+});
+
+it("computes a separate design score and rejects missing visual evidence", () => {
+  const record = {
+    hierarchy: { level: 4, evidence: "Primary task is clear" },
+    legibility: { level: 3, evidence: "Long title wraps" },
+    consistency: { level: 3, evidence: "Repeated actions align" },
+    feedback: { level: 4, evidence: "Undo stays visible" },
+    responsive: { level: 2, evidence: "Mobile requires more scrolling" },
+  };
+  expect(scoreTodoDesign(JSON.stringify(record)).score).toBe(80);
+  expect(() => scoreTodoDesign(JSON.stringify({ ...record, feedback: undefined }))).toThrow(/화면 근거/);
+  expect(() => scoreTodoDesign(JSON.stringify({ ...record, legibility: { level: 5, evidence: "x" } }))).toThrow(/화면 근거/);
+});
+
+it("embeds matched screenshots in a comparison without revealing run or model identity", async () => {
+  const output = await mkdtemp(join(tmpdir(), "ralph-todo-visual-test-"));
+  try {
+    const folders = [join(output, "secret-run-1"), join(output, "secret-run-2")];
+    for (const folder of folders) {
+      await mkdir(folder);
+      for (const device of ["desktop", "mobile"])
+        for (const state of ["empty", "populated", "undo"])
+          await writeFile(join(folder, `todo-${device}-${state}.png`), Buffer.from([137, 80, 78, 71]));
+    }
+    const path = join(output, "compare.html");
+    const result = await writeTodoDesignComparison(path,
+      { id: "secret-run-1", design: { status: "rated", directory: folders[0]!, rubricVersion: "v", modelId: "secret-model" } },
+      { id: "secret-run-2", design: { status: "unavailable", directory: folders[1]!, rubricVersion: "v" } });
+    expect(Object.values(result.reveal).sort()).toEqual(["secret-run-1", "secret-run-2"]);
+    const html = await readFile(path, "utf8");
+    expect(html.match(/data:image\/png;base64,/g)).toHaveLength(12);
+    expect(html).not.toMatch(/secret-(model|run)/);
+    await expect(writeTodoDesignComparison(join(output, "different.html"),
+      { id: "before", design: { status: "rated", directory: folders[0]!, rubricVersion: "v1" } },
+      { id: "after", design: { status: "rated", directory: folders[1]!, rubricVersion: "v2" } }))
+      .rejects.toThrow(/같은 화면 촬영 기준/);
+  } finally {
+    await rm(output, { recursive: true, force: true });
   }
 });
 

@@ -25,7 +25,9 @@ export interface TaskContract {
   playbook?: import("./playbooks.js").PlaybookId;
   playbookVersion?: 1;
   playbookProof?: import("./playbooks.js").PlaybookProof;
+  premiseProbe?: import("./playbooks.js").PremiseProbe;
   conventionReview?: true;
+  minWorkers?: number;
   id: string;
   taskType: TaskType;
   goal: string;
@@ -75,6 +77,9 @@ export interface ModelDescriptor {
 
 export interface AgentRequest {
   responseFormat?: "json";
+  outputSchema?: object;
+  evidenceOnly?: boolean;
+  imagePaths?: string[];
   benchmarkProfile?: "todo";
   compactPrompt?: string;
   generation?: number;
@@ -110,6 +115,7 @@ export interface AgentResult {
   sessionId?: string;
   usage?: AgentUsage;
   rawModelId?: string;
+  finishReason?: string;
   usageCumulative?: boolean;
   error?: ProviderError;
 }
@@ -330,6 +336,7 @@ export interface EvidencePacket {
 
 export interface ProjectConfig {
   benchmarkRouting?: "todo";
+  todoBenchmarkVersion?: 2 | 3;
   operationalMeasurements?: import("./gateway/measurements.js").OperationalMeasurement[];
   schemaVersion: 1;
   projectRoot: string;

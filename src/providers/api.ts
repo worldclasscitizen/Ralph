@@ -15,6 +15,8 @@ import {
   emptyResponseError,
 } from "./errors.js";
 import { runCommand } from "../util.js";
+import { providerCallTimeoutMs } from "./conformance.js";
+import { OpenAIResponsesAdapter } from "./native-api.js";
 
 interface ChatMessage {
   role: string;
@@ -96,6 +98,9 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
     request: AgentRequest,
     signal: AbortSignal,
   ): Promise<AgentResult> {
+    if (this.id === "deepseek-api" && request.outputSchema && request.evidenceOnly &&
+      /^https:\/\/api\.deepseek\.com(?:\/v1)?\/?$/.test(this.connection.baseUrl ?? ""))
+      return new OpenAIResponsesAdapter(this.connection, []).invoke(request, signal);
     const key = await getCredential(
       this.connection.id,
       this.connection.apiKeyEnv,
@@ -109,7 +114,7 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
           explicitKind: "authentication",
         }),
       };
-    const tools = new WorkspaceTools(
+    const tools = request.evidenceOnly ? undefined : new WorkspaceTools(
       request.projectRoot,
       [],
       160,
@@ -190,7 +195,7 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
           };
         }
         const body = JSON.parse(bodyText) as {
-          choices?: Array<{ message?: ChatMessage }>;
+          choices?: Array<{ message?: ChatMessage; finish_reason?: string }>;
           usage?: Record<string, number>;
           model?: string;
         };
@@ -238,13 +243,15 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
           continue;
         }
         const text = message.content ?? "";
+        const finishReason = body.choices?.[0]?.finish_reason;
         if (!text.trim())
-          return { text: "", exitCode: 74, error: emptyResponseError(this.id) };
+          return { text: "", exitCode: 74, finishReason, error: emptyResponseError(this.id) };
         return {
           text,
           exitCode: 0,
           ...(measured ? { usage: aggregate } : {}),
           rawModelId: body.model ?? request.model.modelId,
+          finishReason,
         };
       }
 
@@ -381,7 +388,7 @@ export class GenericProcessAdapter implements ProviderAdapter {
       cwd: request.projectRoot,
       input: `${JSON.stringify(request)}\n`,
       signal,
-      timeoutMs: 900_000,
+      timeoutMs: providerCallTimeoutMs(request.role),
     });
     const lines = result.stdout.split(/\r?\n/).filter(Boolean);
     let parsed: AgentResult | undefined;

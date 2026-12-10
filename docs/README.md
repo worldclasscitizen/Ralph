@@ -1,15 +1,14 @@
 # Documentation
 
-| 문서 | 내용 |
-|---|---|
-| `ADOPTION.md` | npm 설치, 프로젝트 등록, AI Skill과 일상 사용 |
-| `RALPH_CONTROL_CENTER.md` | 로컬 대시보드의 실행, 상태 해석, 개입, history 관리 방법 |
-| `PROVIDERS.md` | builtin·API·generic process 인증, 도구, 폴백과 사용 가능량 |
-| `ARCHITECTURE.md` | TypeScript 상태 머신, 세션, Git 상태와 서명 카탈로그 |
-| `RELEASING.md` | npm beta와 Ed25519 카탈로그 릴리스 절차 |
-| `concepts/quality-routing.md` | 품질 우선 Online Router, 후보 풀, fixed route와 Hard Pin |
-| `reliability/verification.md` | T0~T3, Independent Reviewer, mutation bite, coverage ratchet, frozen invariant |
-| `reliability/benchmarks.md` | 24개 실제 작업 suite와 품질·시간·비용 비교 |
-| `project/roadmap.md` | 커버리지와 v1 신뢰성 gate를 포함한 로드맵 |
-
-특정 제품의 기획·서비스 코드는 이 범용 패키지 저장소에 넣지 않습니다.
+| Guide | What you’ll find |
+| --- | --- |
+| [Install and first run](getting-started.md) | Install Ralph, connect a model, try a prompt, and open the dashboard |
+| [프로젝트 도입과 일상 사용](ADOPTION.md) | 한국어 프로젝트 설정, AI 앱 연동, 비대화형 실행 안내 |
+| [Ralph Dashboard](dashboard/index.md) | Session history, graphs, node details, run controls, and usage |
+| [Providers and model catalog](providers/index.md) | Connections, bundled models, updates, supported transports, and verified environments |
+| [CLI and host integration](reference/cli.md) | Commands, plan approvals, host context, and event streaming |
+| [Architecture](architecture/index.md) | Planning, graph compilation, scheduling, and Git delivery |
+| [Verification](reliability/verification.md) and [Recovery](architecture/recovery.md) | Risk tiers, independent review, retry behavior, and interrupted runs |
+| [Benchmarks](reliability/benchmarks.md) and [Test coverage](project/test-coverage.md) | Versioned workload comparisons, automated checks, and what they cover |
+| [Ralph 0.4.3](releases/0.4.3.md) | The published release and its execution evidence |
+| [Release workflow](RELEASING.md) and [Roadmap](project/roadmap.md) | Maintainer processes and planned work |

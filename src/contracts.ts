@@ -5,6 +5,9 @@ import { RalphError, sha256 } from "./util.js";
 import { Type, type Static } from "@sinclair/typebox";
 import Ajv from "ajv";
 import { isPlaybook, PLAYBOOKS } from "./playbooks.js";
+import { normalizePattern } from "./graph/compiler.js";
+
+const probeField = Type.String({ pattern: "\\S", maxLength: 400 });
 
 export const RiskAssessmentFields = {
   riskTier: Type.Union(RISK_TIERS.map((tier) => Type.Literal(tier))),
@@ -16,11 +19,14 @@ export const TaskContractDraftSchema = Type.Object(
     taskType: Type.Union(TASK_TYPES.map((value) => Type.Literal(value))),
     playbook: Type.Optional(Type.Union(Object.keys(PLAYBOOKS).map((key) => Type.Literal(key)))),
     conventionReview: Type.Optional(Type.Literal(true)),
+    minWorkers: Type.Optional(Type.Integer({ minimum: 2, maximum: 32 })),
     playbookProof: Type.Optional(Type.Object({
       command: Type.String({ minLength: 1, maxLength: 2000 }),
       failureMarker: Type.Optional(Type.String({ minLength: 1, maxLength: 400 })),
       direction: Type.Optional(Type.Union([Type.Literal("lower"), Type.Literal("higher")])),
+      inputs: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: 500 }), { maxItems: 12, uniqueItems: true })),
     }, { additionalProperties: false })),
+    premiseProbe: Type.Optional(Type.Object({ assumption: probeField, command: Type.String({ pattern: "\\S", maxLength: 2000 }), confirms: probeField, refutes: probeField }, { additionalProperties: false })),
     goal: Type.String({
       minLength: 1,
       description:
@@ -122,6 +128,9 @@ export function validateContract(
   };
   if (typeof row.goal !== "string" || !row.goal.trim())
     throw new RalphError("작업 목표가 비어 있습니다.", "schema_error");
+  const minWorkers = row.minWorkers as number | undefined;
+  if (minWorkers !== undefined && (!Number.isInteger(minWorkers) || minWorkers < 2 || minWorkers > 32))
+    throw new RalphError("최소 작업 노드 수는 2부터 32까지 지정할 수 있습니다.", "schema_error", 4);
   const riskTier = RISK_TIERS.find((tier) => tier === row.riskTier);
   if (row.riskTier !== undefined && !riskTier)
     throw new RalphError(
@@ -132,6 +141,7 @@ export function validateContract(
     ? (row.executionProfile as ExecutionProfile)
     : "balanced";
   const contract: TaskContract = {
+    ...(minWorkers !== undefined ? { minWorkers } : {}),
     ...(isPlaybook(row.playbook) ? { playbook: row.playbook, playbookVersion: 1 as const } : {}),
     ...(row.conventionReview === true ? { conventionReview: true as const } : {}),
     id: typeof row.id === "string" && row.id ? row.id : randomUUID(),
@@ -163,10 +173,26 @@ export function validateContract(
         (contract.playbook === "bugfix" ? typeof proof.failureMarker !== "string" || !proof.failureMarker.trim()
           : contract.playbook === "performance" ? !["lower", "higher"].includes(proof.direction ?? "") : true))
       throw new RalphError("Playbook proof must match an approved command and completion rule", "schema_error", 4);
-    contract.playbookProof = { command: proof.command,
+    if (proof.inputs !== undefined && (!Array.isArray(proof.inputs) || proof.inputs.length > 12 ||
+        new Set(proof.inputs).size !== proof.inputs.length || proof.inputs.some((path) => typeof path !== "string" ||
+          path.length > 500 || normalizePattern(path) !== path || /[*?]/.test(path) ||
+          path.split("/").some((part) => !part || part === "."))))
+      throw new RalphError("Proof inputs must be exact workspace files", "schema_error", 4);
+    contract.playbookProof = { command: proof.command, ...(proof.inputs?.length ? { inputs: proof.inputs } : {}),
       ...(contract.playbook === "bugfix" ? { failureMarker: proof.failureMarker } : { direction: proof.direction }) };
   }
+  const probe = row.premiseProbe as TaskContract["premiseProbe"];
+  if (probe !== undefined) contract.premiseProbe = validatePremiseProbe(probe, contract.verifierCommands);
   return contract;
+}
+
+export function validatePremiseProbe(probe: unknown, approvedCommands: string[]): NonNullable<TaskContract["premiseProbe"]> {
+  const value = probe as NonNullable<TaskContract["premiseProbe"]> | undefined;
+  if (!value || typeof value !== "object" || typeof value.command !== "string" || !approvedCommands.includes(value.command) ||
+      ![value.assumption, value.confirms, value.refutes].every((field) => typeof field === "string" && field.trim() && field.length <= 400) ||
+      value.confirms.includes(value.refutes) || value.refutes.includes(value.confirms))
+    throw new RalphError("A premise probe needs an approved command and distinct observable markers", "schema_error", 4);
+  return { assumption: value.assumption, command: value.command, confirms: value.confirms, refutes: value.refutes };
 }
 
 export function contractHash(contract: TaskContract): string {

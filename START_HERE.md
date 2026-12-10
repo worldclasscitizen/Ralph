@@ -1,13 +1,38 @@
-# Start here
+# Develop Ralph locally
 
-Read [README](README.md) or [한국어](README.ko.md) first. The [release notes](docs/releases/0.4.2.md) describe the current package and its signed model catalog.
+For the published package, start with the [README](README.md), [한국어 README](README.ko.md), or [setup guide](docs/getting-started.md). The [0.4.3 release notes](docs/releases/0.4.3.md) describe what ships today.
 
-1. Build this checkout: `npm ci`, `npm run build`, `npm link`.
-2. In a clean Git project, run `ralph init` and `ralph doctor`.
-3. Run `ralph plan "your request" --json`, review the complete plan, then `ralph run --plan <run-id> --yes`.
-4. Inspect `ralph dashboard --open`, `ralph graph show <run-id>`, and `ralph explain <run-id> --node work`.
-5. For old records, first use `ralph migrate --to 0.3 --dry-run`. See [migration](docs/migration/v0.3.md).
+## Build and try this checkout
 
-Consumer state stays under `git rev-parse --git-path ralph`. Never copy runtime files into a consumer repository. Host integrations use the same CLI and exact-plan approval.
+Use Node.js 22 or later. Build the runtime and dashboard from the Ralph checkout.
 
-Source ownership: `src/graph` compiles DAGs; `src/runtime` owns execution; `src/storage` persists evidence; `src/gateway` routes calls; `src/loop` improves nodes; `src/workspace` manages Git; `ui` builds the packaged dashboard. `legacy` remains historical Bash code.
+```bash
+npm ci
+npm run build
+```
+
+In a separate clean Git project, run the built CLI. Replace the path with your checkout.
+
+```bash
+node /path/to/Ralph/dist/cli.js init
+node /path/to/Ralph/dist/cli.js auth setup
+node /path/to/Ralph/dist/cli.js run "Explain what this project does. Keep it read-only."
+node /path/to/Ralph/dist/cli.js dashboard --open
+```
+
+Consumer state stays under the path returned by `git rev-parse --git-path ralph`. Host integrations use the same CLI and require exact-plan approval for changes.
+
+## Verify a change
+
+| Command | What it checks |
+| --- | --- |
+| `npm test` | Unit, integration, and runtime behavior, including Git worktrees and simulated providers |
+| `npm run test:e2e` | How Chromium interacts with the packaged dashboard |
+| `npm run smoke` | A tarball install and CLI execution in a temporary Git project |
+| `npm run docs:check` and `npm run docs:build` | Documentation links, README parity, and the VitePress build |
+
+[Benchmarks](docs/reliability/benchmarks.md) · [Test coverage](docs/project/test-coverage.md) · [Release workflow](docs/RELEASING.md)
+
+## Find the code
+
+`src/graph` compiles the dependency graph, `src/runtime` owns execution, and `src/storage` persists evidence. `src/gateway` routes calls, `src/loop` implements worker iterations, `src/workspace` manages Git, and `ui/src` builds the local dashboard. The archived Bash runtime lives under `legacy`.

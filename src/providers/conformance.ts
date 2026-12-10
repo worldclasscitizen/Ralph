@@ -22,14 +22,14 @@ export interface InvocationRequest {
   role: AgentRole;
   workspaceRoot: string;
   model: ModelDescriptor;
-  context: { prompt: string; sessionId?: string; responseFormat?: "json"; benchmarkProfile?: "todo" };
+  context: { prompt: string; sessionId?: string; responseFormat?: "json"; benchmarkProfile?: "todo"; evidenceOnly?: boolean };
   permissions: {
     readPaths: string[];
     writePaths: string[];
     excludePaths?: string[];
   };
   outputSchema?: object;
-  deadlineAt: string;
+  deadlineAt?: string;
   onHistoryId?: (id: string) => Promise<void>;
 }
 export interface ProviderAdapterV2 {
@@ -41,6 +41,11 @@ export interface ProviderAdapterV2 {
     signal: AbortSignal,
   ): AsyncIterable<ProviderEvent>;
 }
+
+export function providerCallTimeoutMs(role: AgentRole): number | undefined {
+  return role === "critic" || role === "adjudicator" ? undefined : 900_000;
+}
+
 /** Existing transports expose complete results; token streaming is never fabricated. */
 export function adaptProvider(
   connection: ConnectionConfig,
@@ -56,8 +61,10 @@ export function adaptProvider(
     listModels: () => adapter.listModels(),
     async *invoke(request, signal) {
       try {
-        const remaining = Date.parse(request.deadlineAt) - Date.now();
-        if (!Number.isFinite(remaining) || remaining <= 0)
+        const remaining = request.deadlineAt === undefined
+          ? undefined
+          : Date.parse(request.deadlineAt) - Date.now();
+        if (remaining !== undefined && (!Number.isFinite(remaining) || remaining <= 0))
           throw new Error("Invocation deadline exceeded");
         const input: AgentRequest = {
           runId: request.runId,
@@ -69,6 +76,8 @@ export function adaptProvider(
           projectRoot: request.workspaceRoot,
           prompt: request.context.prompt,
           responseFormat: request.context.responseFormat,
+          outputSchema: request.outputSchema,
+          evidenceOnly: request.context.evidenceOnly,
           benchmarkProfile: request.context.benchmarkProfile,
           sessionId: request.context.sessionId,
           onHistoryId: request.onHistoryId,
@@ -80,10 +89,8 @@ export function adaptProvider(
           type: "result",
           result: await adapter.invoke(
             input,
-            AbortSignal.any([
-              signal,
-              AbortSignal.timeout(Math.ceil(remaining)),
-            ]),
+            remaining === undefined ? signal
+              : AbortSignal.any([signal, AbortSignal.timeout(Math.ceil(remaining))]),
           ),
         };
       } catch (e) {
