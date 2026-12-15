@@ -110,7 +110,7 @@ it.each(["same", "different", "extra validation"] as const)("checks complete Are
     requiredCapabilities: [], flow: { inputs: [], outputs: [], resources: [] }, verifierIds: [verifier],
     budget: { maxIterations: 1 },
   }], orderDependencies: [] };
-  const proposedA = addsBaseline ? { ...proposal, workers: [proposal.workers[0],
+  const proposedA = addsBaseline ? { ...proposal, agreements: [], workers: [proposal.workers[0],
     { ...proposal.workers[0], nodeId: "adapter", writePaths: ["adapter.md"] }] } : proposal;
   const invoke = vi.spyOn(GenericProcessAdapter.prototype, "invoke").mockImplementation(async (call) => {
     expect(call.writePaths).toEqual([]);
