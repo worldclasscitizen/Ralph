@@ -119,3 +119,31 @@ describe("risk-based verifier policy", () => {
     expect(result.gates.find((gate) => gate.id === "mutation_bite")?.status).toBe("pass");
   }, 30_000);
 });
+
+it("checks new files against the input commit after staging and after integration", async () => {
+  const { git } = await import("../src/workspace/manager.js");
+  const { verifyDiffSnapshot } = await import("../src/verifier.js");
+  const { rm } = await import("node:fs/promises");
+  const root = await mkdtemp(join(tmpdir(), "ralph-check-snapshot-"));
+  try {
+    await git(root, ["init", "-b", "main"]);
+    await git(root, ["config", "user.email", "test@example.org"]);
+    await git(root, ["config", "user.name", "Test"]);
+    await git(root, ["commit", "--allow-empty", "-m", "input"]);
+    const base = await git(root, ["rev-parse", "HEAD"]);
+    await writeFile(join(root, "added.txt"), "trailing space \n");
+    await git(root, ["add", "added.txt"]);
+    for (const stage of ["staged", "integrated"]) {
+      if (stage === "integrated") await git(root, ["commit", "-m", "integrate"]);
+      const tree = await git(root, stage === "staged" ? ["write-tree"] : ["rev-parse", "HEAD"]);
+      const result = await runVerifier(root, fixtureConfig(root), ["git diff --check"]);
+      expect(result.ok).toBe(true);
+      await verifyDiffSnapshot(root, base, tree, result);
+      expect(result.ok).toBe(false);
+      expect(result.summary).toContain("added.txt");
+      expect(result.gates.at(-1)).toMatchObject({ id: "snapshot_diff_check", status: "fail" });
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

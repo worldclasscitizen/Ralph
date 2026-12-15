@@ -550,3 +550,22 @@ export async function runVerifier(
     riskTier,
   };
 }
+
+// A clean worktree can hide already staged or committed whitespace errors.
+// Check the exact tree that will be reviewed, including newly staged files.
+export async function verifyDiffSnapshot(root: string, base: string, tree: string, result: VerifierResult) {
+  if (!result.commands.some(({ command }) => command.trim() === "git diff --check")) return;
+  const args = ["diff", "--check", base, tree, "--"];
+  const checked = await runCommand("git", args, { cwd: root });
+  const gate: VerificationGate = {
+    id: "snapshot_diff_check", status: checked.exitCode === 0 ? "pass" : "fail",
+    evidence: ["git " + args.join(" ") + " (exit " + checked.exitCode + ")",
+      (checked.stdout + checked.stderr).trim().slice(0, 2000) || "No diagnostics"],
+  };
+  result.gates.push(gate);
+  result.summary += "\n[" + gate.status + "] " + gate.id + "\n" + gate.evidence.join("\n");
+  if (checked.exitCode !== 0) {
+    result.ok = false;
+    result.exitCode ||= checked.exitCode;
+  }
+}

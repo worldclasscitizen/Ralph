@@ -13,7 +13,7 @@ import type { ProviderGateway } from "../gateway/gateway.js";
 import { routesFor } from "../gateway/routing.js";
 import type { RunStore } from "../storage/run-store.js";
 import type { WorkspaceManager } from "../workspace/manager.js";
-import { runVerifier, verificationEnvironment, type VerifierResult } from "../verifier.js";
+import { runVerifier, verifyDiffSnapshot, verificationEnvironment, type VerifierResult } from "../verifier.js";
 import { NodeExecutionError } from "../graph/scheduler.js";
 import { criticPrompt, workerPrompt } from "../prompts.js";
 import { todoCrossReviewRoutes } from "../gateway/benchmark-routing.js";
@@ -200,7 +200,10 @@ export async function runRalphLoop(context: {
       await checkReviewTree(prepared.head, prepared.tree);
       await markVerifying();
       const files = await verifyFiles();
-      if (files && prepared.files && prepared.environment && (await store.artifact(prepared.verifierId) as VerifierResult).ok &&
+      const cached = await store.artifact(prepared.verifierId) as VerifierResult;
+      const hasScope = !cached.commands.some((row) => row.command.trim() === "git diff --check") ||
+        cached.gates.some((gate) => gate.id === "snapshot_diff_check" && gate.status === "pass");
+      if (files && prepared.files && prepared.environment && cached.ok && hasScope &&
           digest({ environment: prepared.environment, files: prepared.files }) === digest({ environment, files })) {
         await store.append({ type: "evidence.saved", payload: {
           nodeId: node.nodeId, artifactId: prepared.verifierId, summary: "같은 작업 결과와 실행 환경의 자동 검사 기록을 재사용합니다.",
@@ -208,6 +211,7 @@ export async function runRalphLoop(context: {
       } else {
         const verifier = await verifyWorker();
         await checkReviewTree(prepared.head, prepared.tree);
+        await verifyDiffSnapshot(input.root, input.inputHead, prepared.tree, verifier);
         prepared = { ...prepared, environment, files, verifierId: await store.putArtifact(verifier), assessmentId: undefined, assessmentReviewer: undefined };
         await saveReviewCheckpoint(store, node, prepared);
       }
@@ -265,12 +269,14 @@ export async function runRalphLoop(context: {
       const verifier = await verifyWorker();
       await checkScope(input.root, input.inputHead, editable, plan.contract.exclude);
       await git(input.root, ["add", "-A", "--", "."]);
+      const tree = await git(input.root, ["write-tree"]);
+      await verifyDiffSnapshot(input.root, input.inputHead, tree, verifier);
       prepared = {
         nodeDigest: digest(node),
         inputDigest: input.inputDigest,
         iteration,
         head: await gitHead(input.root),
-        tree: await git(input.root, ["write-tree"]),
+        tree,
         execution: {
           exitCode: outcome.result.exitCode,
           connectionId: outcome.route.connectionId,

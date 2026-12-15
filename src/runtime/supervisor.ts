@@ -47,7 +47,7 @@ import {
 } from "../workspace/manager.js";
 import { deliverResult } from "../workspace/integration.js";
 import { runRalphLoop } from "../loop/runner.js";
-import { runVerifier, verificationEnvironment } from "../verifier.js";
+import { runVerifier, verifyDiffSnapshot, verificationEnvironment } from "../verifier.js";
 import { gitHead, gitStatus } from "../git.js";
 import { classifyRisk } from "../policy.js";
 import { criticPrompt } from "../prompts.js";
@@ -578,6 +578,7 @@ export async function startRun(
         result = await runVerifier(workspace, plan.config, plan.envelope.verifierIds, plan.contract.requiredArtifacts, {
           riskTier: classifyRisk(plan.contract), contract: plan.contract, signal, baseHead: plan.baseHead,
         });
+        await verifyDiffSnapshot(workspace, plan.baseHead, parent.outputHead!, result);
         await requireRunnableChecks(store, node.nodeId, plan.graph.revision, result);
         if (conditions) await assertProofInputsUnchanged(workspace, plan.contract, conditions);
         const playbookProof = await comparePlaybookProof(store, plan.contract, result, conditions);

@@ -23,6 +23,7 @@ export async function workerReviewEvidence(store: RunStore, result: NodeResult) 
       report: record.summary?.slice(0, 1200),
       testsProvidedBeforeWork: record.testsProvidedBeforeWork, inputReceipt: record.inputReceipt,
       checks: record.verifier.commands.map(({ command, exitCode }) => ({ command, exitCode })),
+      snapshotCheck: record.verifier.gates.find(({ id }) => id === "snapshot_diff_check"),
       ok: record.verifier.ok,
     });
   }

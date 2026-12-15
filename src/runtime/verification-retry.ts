@@ -18,6 +18,8 @@ export async function frameDigest(paths: string[]) {
 
 export async function reusableEvidence(result: IntegratedResult) {
   if (!result.ok) return false;
+  if (result.commands?.some((row) => row.command.trim() === "git diff --check") &&
+      !result.gates.some((gate) => gate.id === "snapshot_diff_check" && gate.status === "pass")) return false;
   if (!result.images) return !result.imageDigest;
   if (!result.images.length) return false;
   try {
