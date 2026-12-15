@@ -14,15 +14,16 @@ export async function workerReviewEvidence(store: RunStore, result: NodeResult) 
   for (const id of result.evidenceIds) {
     const record = await store.artifact(id) as {
       nodeId?: string; generation?: number; inputHead?: string;
-      verifier?: VerifierResult; summary?: string; testsProvidedBeforeWork?: ReviewCheckpoint["testsProvidedBeforeWork"];
+      inputReceipt?: string; verifier?: VerifierResult; summary?: string; testsProvidedBeforeWork?: ReviewCheckpoint["testsProvidedBeforeWork"];
     };
     if (record?.nodeId !== result.nodeId || record.generation !== result.generation ||
         record.inputHead !== result.inputHead || !record.verifier) continue;
     reports.push({
       id,
       report: record.summary?.slice(0, 1200),
-      testsProvidedBeforeWork: record.testsProvidedBeforeWork,
+      testsProvidedBeforeWork: record.testsProvidedBeforeWork, inputReceipt: record.inputReceipt,
       checks: record.verifier.commands.map(({ command, exitCode }) => ({ command, exitCode })),
+      snapshotCheck: record.verifier.gates.find(({ id }) => id === "snapshot_diff_check"),
       ok: record.verifier.ok,
     });
   }

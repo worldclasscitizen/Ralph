@@ -2,7 +2,7 @@ import { runProofCommand, verificationEnvironment } from "../verifier.js";
 import type { VerifierResult } from "../verifier.js";
 import type { TaskContract } from "../types.js";
 import { BASELINE_NODE } from "../playbooks.js";
-import { RalphError } from "../util.js";
+import { RalphError, redact } from "../util.js";
 import type { RunStore } from "../storage/run-store.js";
 import { createHash } from "node:crypto";
 import { mkdtemp, readFile } from "node:fs/promises";
@@ -31,12 +31,28 @@ export async function verifyTodoBrowser(store: RunStore, root: string, head: str
   const output = await mkdtemp(join(store.directory, "browser-evidence-"));
   const script = version === 4 ? TODO_BROWSER_V4 : version === 3 ? TODO_BROWSER_V3 : TODO_BROWSER;
   const result = await runCommand(process.execPath, [script, root, output, ...(version === 4 ? ["--design-captures"] : version === 2 ? ["--v2"] : [])],
-    { cwd: root, signal, timeoutMs: 45_000 });
+    { cwd: root, signal, timeoutMs: 45_000 }).catch((error) => {
+      signal.throwIfAborted();
+      throw new RalphError(redact(String(error)), "browser_evidence_unavailable", 10);
+    });
   const report = result.stdout.trim() || result.stderr.trim();
-  const images = version === 4 && result.exitCode === 0
-    ? await verifiedFrames(output, report) : undefined;
+  let images: string[] | undefined;
+  let failedChecks: string[] | undefined;
+  if (version === 4) {
+    try {
+      const { checks } = JSON.parse(report) as { checks: { name: string; pass: boolean }[] };
+      if (!Array.isArray(checks) || checks.length !== 8 ||
+          checks.some((row) => typeof row.name !== "string" || typeof row.pass !== "boolean"))
+        throw new Error("Incomplete browser observations");
+      failedChecks = checks.filter((check) => !check.pass).map((check) => check.name);
+      if ((failedChecks.length === 0) !== (result.exitCode === 0)) throw new Error("Inconsistent browser exit");
+      if (result.exitCode === 0) images = await verifiedFrames(output, report);
+    } catch (error) {
+      throw new RalphError(redact(String(error)).slice(0, 400) + " · " + output, "browser_evidence_unavailable", 10);
+    }
+  }
   return {
-    ok: result.exitCode === 0, images,
+    ok: result.exitCode === 0, images, failedChecks,
     summary: `Todo integrated Chromium verification (exit ${result.exitCode}, commit ${head}):\n${report}\nEvidence directory: ${output}`,
   };
 }

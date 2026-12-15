@@ -2,14 +2,14 @@
   "schemaVersion": 1,
   "kind": "provider",
   "subject": {
-    "version": "0.4.7",
-    "sourceCommit": "2f18df63232b0feb462ab6a21305ca3175dad6c9",
-    "sourceTree": "974c1c357cddc38f32f79971d0e6cfd01dc024de",
-    "runtimeDigest": "f256cb2cb23efe0a806d57849ca3a144963586fa94c55e0999509ec6ce11d8b1",
-    "dependencyDigest": "77e1f597e4c7356412e4d31b82b963c837fb5f66cbe1a75f33d741b9cdf37048",
+    "version": "0.4.8",
+    "sourceCommit": "bd364237058c6c36f0b4ddf25109e7cb4860eeeb",
+    "sourceTree": "89c0a39cf48ab3dc8ff9045aa273aea8f84a4b25",
+    "runtimeDigest": "6ada10e4b8a0ff6771c935a3b302f6f8df09cefdc6db57fd63e087808bb87e8b",
+    "dependencyDigest": "f072dcdb005f313308060e15212d47460c05cf40f87f8b20678dab18baffa627",
     "testDigest": "7119499850b6d1621c6bc517e971018a931e0987dc65af1cbeb8f8b96cdeb921"
   },
-  "checkedAt": "2026-12-15T15:54:52.076Z",
+  "checkedAt": "2026-12-15T17:11:52.142Z",
   "runner": {
     "platform": "darwin",
     "node": "v26.7.0"
@@ -41,7 +41,7 @@
       {
         "name": "structured_output",
         "status": "pass",
-        "durationMs": 4562,
+        "durationMs": 4255,
         "usage": {
           "inputTokens": 18048,
           "outputTokens": 16,
@@ -53,20 +53,20 @@
       {
         "name": "file_change_and_deterministic_verification",
         "status": "pass",
-        "durationMs": 9314,
+        "durationMs": 8693,
         "usage": {
           "inputTokens": 37122,
-          "outputTokens": 157,
+          "outputTokens": 121,
           "cachedTokens": 31390,
           "reasoningTokens": 0,
-          "totalTokens": 37279
+          "totalTokens": 37243
         },
         "artifact": "conformance.txt"
       },
       {
         "name": "fresh_request_isolation",
         "status": "pass",
-        "durationMs": 5551,
+        "durationMs": 4820,
         "usage": {
           "inputTokens": 18049,
           "outputTokens": 12,
@@ -78,7 +78,7 @@
       {
         "name": "cancel_and_await_close",
         "status": "pass",
-        "durationMs": 265,
+        "durationMs": 260,
         "confirmed": "adapter returned after subprocess close"
       }
     ],

@@ -60,6 +60,10 @@ if (research) {
     budget: { maxIterations: 1 },
   };
   text = JSON.stringify({ workers: [work], orderDependencies: [] });
+} else if (request.role === "contractPlanner" && request.prompt.includes("Diagnose one failed graph node") &&
+           request.prompt.includes("left.txt") && request.prompt.includes("eligibleChanges")) {
+  text = JSON.stringify({ action: "repair", paths: ["left.txt"], diagnosis: "Failed left.txt check",
+    instruction: "Fix the incorrect value in left.txt." });
 } else if (request.role === "contractPlanner") {
   const automatic = request.prompt.includes("\nRequest JSON Schema:\n");
   text = JSON.stringify(
