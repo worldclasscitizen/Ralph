@@ -145,6 +145,10 @@ export async function assessmentReader(task: TaskType, playbook?: PlaybookId, de
     if (ids(assessment.criteria) !== JSON.stringify(criteria) || ids(assessment.hardGates) !== JSON.stringify(gates))
       throw new Error("Use each criterion and hard gate exactly once. Criteria: " + criteria.join(", ") +
         ". Hard gates: " + gates.join(", ") + ".");
+    if (assessment.findings.some((finding) => finding.category === "evidence_gap") &&
+        !assessment.hardGates.some((gate) => gate.status === "unknown") &&
+        !assessment.criteria.some((criterion) => criterion.level === "absent" || criterion.level === "partial"))
+      throw new Error("An evidence_gap requires a missing mandatory observation. Identify its unknown gate or absent/partial criterion. If verified but extra tests would help, use polish and reflect that limitation in the criterion level.");
     return assessment;
   };
   const literals = (values: string[]) => Type.String({ enum: values });

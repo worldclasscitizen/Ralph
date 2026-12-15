@@ -1349,6 +1349,7 @@ it.each([true, false])("rechecks missing integration evidence once without rewri
       if (resolved) return response;
     }
     const report = JSON.parse(response.result.text);
+    report.hardGates[0].status = "unknown";
     report.findings = [{ category: "evidence_gap", severity: "medium", paths: [], summary: "no logged proof", evidence: ["missing record"] }];
     response.result.text = JSON.stringify(report);
     return response;

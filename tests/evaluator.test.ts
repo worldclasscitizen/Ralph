@@ -91,3 +91,17 @@ it("rejects ambiguous findings before providers can supply a verdict", async () 
     expect(() => read(JSON.stringify({ ...assessment, findings }))).toThrow("Invalid critic assessment");
   }
 });
+
+it("requires reviewers to locate missing mandatory evidence in the rubric", async () => {
+  const read = await assessmentReader("backend_core");
+  const assessment = await fullCredit();
+  const issue = assessment.findings[0]!;
+  issue.category = "evidence_gap";
+  assessment.criteria[0]!.level = "verified";
+  expect(() => read(JSON.stringify(assessment))).toThrow("missing mandatory observation");
+  assessment.criteria[0]!.level = "partial";
+  expect((await evaluateAssessment("backend_core", read(JSON.stringify(assessment)))).verdict).toBe("needs_operator");
+  assessment.criteria[0]!.level = "complete";
+  assessment.hardGates[0]!.status = "unknown";
+  expect((await evaluateAssessment("backend_core", read(JSON.stringify(assessment)))).verdict).toBe("needs_operator");
+});
