@@ -6,10 +6,10 @@
     "cliVersion": "codex-cli 0.177.4",
     "platform": "darwin",
     "node": "v26.7.0",
-    "checkedAt": "2026-12-15T12:40:44.966Z",
-    "runtimeDigest": "fc6bcbbce1055e28330355e7be320623b78cd529d03079016a150de849167a9c",
+    "checkedAt": "2026-12-15T13:29:15.453Z",
+    "runtimeDigest": "42e1ea12690cd95165cee635e1c3d32dc23af5d435a4726fef531af767a1e886",
     "testDigest": "75dbd134a7c8397863942d423e4deab805f1c98c3d999564b19c8b59fc2e025e",
-    "reportDigest": "a8a2a11fc6b0de3854d7def9f4e98ae123b7bb83f175324e9728b6e541583a2e",
+    "reportDigest": "14a2678069c5f44bf499d256c48747d13be7fea44488cb63945f1c0d02c95286",
     "features": [
       "structured_output",
       "file_change_and_deterministic_verification",

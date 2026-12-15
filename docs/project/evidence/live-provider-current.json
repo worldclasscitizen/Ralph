@@ -2,14 +2,14 @@
   "schemaVersion": 2,
   "kind": "provider",
   "subject": {
-    "version": "0.4.4",
-    "sourceCommit": "a30d7ea1568b7af9dc224d109e110f1be54cae80",
-    "sourceTree": "12d159af03f96fcfb37be990b709805d09d341f2",
-    "runtimeDigest": "fc6bcbbce1055e28330355e7be320623b78cd529d03079016a150de849167a9c",
-    "dependencyDigest": "ae68fbd1d9ad8e487cee6b3cf9e3d66c14509014f8cddf60eaedf3e0826cb51f",
+    "version": "0.4.5",
+    "sourceCommit": "3cc7f1e1851aea8b6c6a1a24a5c5a7a3988d7137",
+    "sourceTree": "4f138c98fe89934331ad52aeff19fd2bcfb82570",
+    "runtimeDigest": "42e1ea12690cd95165cee635e1c3d32dc23af5d435a4726fef531af767a1e886",
+    "dependencyDigest": "6db1a9a1148fc8cc96ca46de52dd4688cdc9dd3c9337a4ec74dad1563bbadd15",
     "testDigest": "75dbd134a7c8397863942d423e4deab805f1c98c3d999564b19c8b59fc2e025e"
   },
-  "checkedAt": "2026-12-15T12:40:44.966Z",
+  "checkedAt": "2026-12-15T13:29:15.453Z",
   "runner": {
     "platform": "darwin",
     "node": "v26.7.0"
@@ -41,7 +41,7 @@
       {
         "name": "structured_output",
         "status": "pass",
-        "durationMs": 5266,
+        "durationMs": 4891,
         "usage": {
           "inputTokens": 18048,
           "outputTokens": 16,
@@ -53,20 +53,20 @@
       {
         "name": "file_change_and_deterministic_verification",
         "status": "pass",
-        "durationMs": 10733,
+        "durationMs": 8610,
         "usage": {
-          "inputTokens": 37103,
-          "outputTokens": 103,
+          "inputTokens": 37127,
+          "outputTokens": 125,
           "cachedTokens": 31390,
           "reasoningTokens": 0,
-          "totalTokens": 37206
+          "totalTokens": 37252
         },
         "artifact": "conformance.txt"
       },
       {
         "name": "fresh_request_isolation",
         "status": "pass",
-        "durationMs": 5318,
+        "durationMs": 5414,
         "usage": {
           "inputTokens": 18049,
           "outputTokens": 12,
@@ -88,13 +88,13 @@
     "schemaVersion": 2,
     "protocol": "codex-conformance-v2",
     "originalFile": "live-provider.json",
-    "originalSha256": "da64de9ab7b712eceb7c9da41635b5b7bc8911eaf4b9edf9781172522ea97951",
-    "originalCheckedAt": "2026-12-15T12:40:44.966Z",
-    "sourceCommit": "ce0ce907348e05007250d63924b21d11633eb495",
+    "originalSha256": "9442ef062aa22836b3c1ec921b899bdde389a4693727812807a57289de009110",
+    "originalCheckedAt": "2026-12-15T13:29:15.453Z",
+    "sourceCommit": "7b74cf50632dbf1dabd72124a777ce93e635d84a",
     "sourceFiles": [
       {
         "path": "package-lock.json",
-        "sha256": "ae68fbd1d9ad8e487cee6b3cf9e3d66c14509014f8cddf60eaedf3e0826cb51f"
+        "sha256": "6db1a9a1148fc8cc96ca46de52dd4688cdc9dd3c9337a4ec74dad1563bbadd15"
       },
       {
         "path": "scripts/provider-conformance.mjs",
@@ -130,7 +130,7 @@
       },
       {
         "path": "src/providers/conformance.ts",
-        "sha256": "0d3ca161cd2df3dfa52910bf1bbbf444e01c1e367cb4a5ecb73981f2d8497240"
+        "sha256": "127bd47758f2a9e544dd982e022fed22720745351e28a0e4c0ef85e791af0f00"
       },
       {
         "path": "src/providers/errors.ts",
@@ -162,7 +162,7 @@
       },
       {
         "path": "src/types.ts",
-        "sha256": "14e0b2974e73d38fe34489f7abc7154fe724779421028e11a0dc2c41d9698517"
+        "sha256": "2f3a89b31dab3e84992b0bbedf7f0010bb41cd78c43382d3c26fe42178803590"
       },
       {
         "path": "src/util.ts",
@@ -184,6 +184,6 @@
       "platform": "darwin",
       "node": "v26.7.0"
     },
-    "verifiedAt": "2026-12-15T12:45:45.713Z"
+    "verifiedAt": "2026-12-15T13:29:16.525Z"
   }
 }
