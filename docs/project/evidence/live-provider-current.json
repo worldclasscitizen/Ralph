@@ -3,13 +3,13 @@
   "kind": "provider",
   "subject": {
     "version": "0.4.8",
-    "sourceCommit": "342b5420429908901032b475ccecb111f9d019a7",
-    "sourceTree": "eb6640231c2290880e1e973c4bd7d03d622fe33c",
-    "runtimeDigest": "726918c5ebc48a4331b2dddb9653c507e6a0a4b6c5a754fc4dd4c01e7ed671df",
+    "sourceCommit": "59ffa1c8de25b69c2d823c805db3e8b32e7def59",
+    "sourceTree": "dce934963bddd5566db2d447420f2e958c556ebf",
+    "runtimeDigest": "6ada10e4b8a0ff6771c935a3b302f6f8df09cefdc6db57fd63e087808bb87e8b",
     "dependencyDigest": "f072dcdb005f313308060e15212d47460c05cf40f87f8b20678dab18baffa627",
     "testDigest": "7119499850b6d1621c6bc517e971018a931e0987dc65af1cbeb8f8b96cdeb921"
   },
-  "checkedAt": "2026-12-15T16:46:20.613Z",
+  "checkedAt": "2026-12-15T17:11:52.142Z",
   "runner": {
     "platform": "darwin",
     "node": "v26.7.0"
@@ -41,44 +41,44 @@
       {
         "name": "structured_output",
         "status": "pass",
-        "durationMs": 4485,
+        "durationMs": 4255,
         "usage": {
-          "inputTokens": 18052,
+          "inputTokens": 18048,
           "outputTokens": 16,
-          "cachedTokens": 16256,
+          "cachedTokens": 12928,
           "reasoningTokens": 0,
-          "totalTokens": 18068
+          "totalTokens": 18064
         }
       },
       {
         "name": "file_change_and_deterministic_verification",
         "status": "pass",
-        "durationMs": 8570,
+        "durationMs": 8693,
         "usage": {
-          "inputTokens": 37134,
-          "outputTokens": 100,
-          "cachedTokens": 31406,
+          "inputTokens": 37122,
+          "outputTokens": 121,
+          "cachedTokens": 31390,
           "reasoningTokens": 0,
-          "totalTokens": 37234
+          "totalTokens": 37243
         },
         "artifact": "conformance.txt"
       },
       {
         "name": "fresh_request_isolation",
         "status": "pass",
-        "durationMs": 4188,
+        "durationMs": 4820,
         "usage": {
-          "inputTokens": 18053,
+          "inputTokens": 18049,
           "outputTokens": 12,
           "cachedTokens": 12928,
           "reasoningTokens": 0,
-          "totalTokens": 18065
+          "totalTokens": 18061
         }
       },
       {
         "name": "cancel_and_await_close",
         "status": "pass",
-        "durationMs": 259,
+        "durationMs": 260,
         "confirmed": "adapter returned after subprocess close"
       }
     ],
@@ -88,9 +88,9 @@
     "schemaVersion": 2,
     "protocol": "codex-conformance-v2",
     "originalFile": "live-provider.json",
-    "originalSha256": "fdbd9f09c5fdbdef9670b66d7b2ef84953579931fc472d2d39fe5c54741d868b",
-    "originalCheckedAt": "2026-12-15T16:46:20.613Z",
-    "sourceCommit": "aa59d6fb28d6f9ea65d3da04e996d15d90148fb3",
+    "originalSha256": "0d99608669e2cb896d2f787d0252413f9b4288c4bc3158619299cf8d530ce94d",
+    "originalCheckedAt": "2026-12-15T17:11:52.142Z",
+    "sourceCommit": "bd364237058c6c36f0b4ddf25109e7cb4860eeeb",
     "sourceFiles": [
       {
         "path": "package-lock.json",
@@ -184,6 +184,6 @@
       "platform": "darwin",
       "node": "v26.7.0"
     },
-    "verifiedAt": "2026-12-15T16:46:21.544Z"
+    "verifiedAt": "2026-12-15T17:11:53.068Z"
   }
 }
