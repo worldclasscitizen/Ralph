@@ -1,3 +1,4 @@
+import { VERSION } from "../version.js";
 import { resolveExecutable } from "../util.js";
 import { spawn } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -242,7 +243,7 @@ export class CodexBuiltinAdapter extends CliAdapter {
       });
       child.on("error", () => finish([]));
       child.stdin.write(
-        `${JSON.stringify({ id: 1, method: "initialize", params: { clientInfo: { name: "ralph", title: "Ralph CLI", version: "0.4.3" }, capabilities: null } })}\n`,
+        `${JSON.stringify({ id: 1, method: "initialize", params: { clientInfo: { name: "ralph", title: "Ralph CLI", version: VERSION }, capabilities: null } })}\n`,
       );
       child.stdin.write(
         `${JSON.stringify({ id: 2, method: "model/list", params: { limit: 100 } })}\n`,

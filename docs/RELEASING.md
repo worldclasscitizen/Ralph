@@ -51,3 +51,9 @@ The workflow verifies that CI belongs to main and the selected commit. It reads 
 ## Recovery of a publication
 
 If npm returns an unclear response, query version and integrity before retrying. The publish step itself already rechecks the registry with a bounded backoff, so a slow read-after-write response completes on its own; the workflow only stops when that window closes or when the registry holds the same version with different bytes. An identical existing archive continues verification; a different existing archive blocks the workflow. Never overwrite or unpublish a published version to repair code. Use a subsequent patch release. After npm succeeds, a failed GitHub step resumes from the draft; already public immutable assets are not replaced. [npm publish](https://docs.npmjs.com/cli/v11/commands/npm-publish/)
+
+## One release per pull request
+
+Start a feature branch from the latest main. The required package check compares the PR with its exact base. Include the next patch version in package.json and both root lockfile fields, update the guides, and add `docs/releases/<version>.md`. For a minor or major version, obtain explicit approval before editing the version. The owner records that exact version in the repository variable `APPROVED_RALPH_VERSION` for CI and clears it after the merge. A stale value cannot authorize a later version.
+
+Keep strict up-to-date checks and PR protection enabled for administrators. Use a merge commit after all required checks pass. For an authorized release, dispatch the workflow with that merge commit and its successful main CI run ID, then verify both registries before starting the next branch.

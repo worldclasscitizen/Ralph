@@ -2,7 +2,7 @@
 
 ## 1. Install and check the version
 
-Install the CLI with Node.js 22 or later. The published version covered by this guide is [0.4.3](releases/0.4.3.md).
+Install the CLI with Node.js 22 or later. The published version covered by this guide is [0.4.4](releases/0.4.4.md).
 
 ```bash
 npm install -g @worldclasscitizen/ralph
