@@ -15,7 +15,7 @@ import { todoBenchmarkRouting } from "./gateway/benchmark-routing.js";
 import { sessionCost } from "./gateway/session-cost.js";
 import { registerProject } from "./registry.js";
 import { DEFAULT_BUDGET, digest, type EventEnvelope } from "./graph/schema.js";
-import { preflightTodoBrowser, TODO_BROWSER_V3 } from "./runtime/quality.js";
+import { preflightTodoBrowser, TODO_BROWSER_V3, TODO_BROWSER_V4 } from "./runtime/quality.js";
 import { writeBenchmarkHistory } from "./benchmark-history.js";
 import { reviewTodoDesign, type TodoDesignResult } from "./benchmark-design.js";
 import { isPlaybook } from "./playbooks.js";
@@ -26,6 +26,7 @@ const DEFAULT_SUITE = fileURLToPath(
 );
 const TODO_SUITE = fileURLToPath(new URL("../assets/benchmarks/todo-suite.json", import.meta.url));
 const TODO_V2 = fileURLToPath(new URL("../assets/benchmarks/todo-v2.json", import.meta.url));
+const TODO_V4 = fileURLToPath(new URL("../assets/benchmarks/todo-v4.json", import.meta.url));
 const TODO_V3 = fileURLToPath(new URL("../assets/benchmarks/todo-v3.json", import.meta.url));
 const TODO_ORACLE = fileURLToPath(new URL("../assets/benchmarks/todo-oracle.mjs", import.meta.url));
 
@@ -41,7 +42,7 @@ export interface BenchmarkCase {
   hiddenVerifierCommands: string[];
   frozenInvariants?: string[];
   routing?: "todo";
-  todoVersion?: 2 | 3;
+  todoVersion?: 2 | 3 | 4;
   playbook?: TaskContract["playbook"];
   playbookProof?: TaskContract["playbookProof"];
   premiseProbe?: TaskContract["premiseProbe"];
@@ -315,13 +316,13 @@ export function summarizeBenchmark(observations: BenchmarkObservation[]) {
 export async function loadBenchmarkSuite(
   path = DEFAULT_SUITE,
 ): Promise<BenchmarkSuite> {
-  if (path === TODO_V2 || path === TODO_V3) {
+  if (path === TODO_V2 || path === TODO_V3 || path === TODO_V4) {
     const base = await loadBenchmarkSuite(TODO_SUITE);
     const { name, request, browserContract } = await readJson<{
       name: string; request: string; browserContract: string[];
     }>(path);
     return { ...base, name, cases: base.cases.map((testCase) => ({
-      ...testCase, request, todoVersion: path === TODO_V3 ? 3 : 2,
+      ...testCase, request, todoVersion: path === TODO_V4 ? 4 : path === TODO_V3 ? 3 : 2,
       acceptanceCriteria: [...testCase.acceptanceCriteria, ...browserContract],
       seedFiles: {
         ...testCase.seedFiles,
@@ -355,7 +356,8 @@ export async function runBenchmark(
       !selected.some((testCase) => ["T2", "T3"].includes(testCase.riskTier))))
     throw new Error("Arena 비교에는 T2 또는 T3 과제가 있는 사용자 지정 벤치마크가 필요합니다.");
   const repetitions = options.repetitions ?? 5;
-  const v3 = selected.some((testCase) => testCase.todoVersion === 3);
+  const v4 = selected.some((testCase) => testCase.todoVersion === 4);
+  const tracked = v4 || selected.some((testCase) => testCase.todoVersion === 3);
   const usesTodo = selected.some((testCase) => testCase.routing === "todo");
   const hasDesign = selected.some((testCase) => testCase.todoVersion !== undefined);
   const result: BenchmarkResult = {
@@ -372,7 +374,7 @@ export async function runBenchmark(
   async function persist() {
     result.endedAt = now();
     result.summary = summarizeBenchmark(result.observations);
-    if (v3) result.usabilityStatus = result.observations.some((item) => item.ralphStatus === "pass")
+    if (tracked) result.usabilityStatus = result.observations.some((item) => item.ralphStatus === "pass")
       ? "pending" : "not_delivered";
     const paths = await ensureState(projectRoot);
     await writeJson(join(paths.root, "benchmarks", `${result.id}.json`), result);
@@ -389,7 +391,7 @@ export async function runBenchmark(
   let timingsMs: NonNullable<BenchmarkObservation["timingsMs"]> = {};
   async function advance(next: BenchmarkStage) {
     controller.signal.throwIfAborted();
-    if (!v3) return;
+    if (!tracked) return;
     if (next !== stage) timingsMs[stage] = Date.now() - stageStartedAt;
     stage = next;
     stageStartedAt = Date.now();
@@ -410,18 +412,18 @@ export async function runBenchmark(
     });
   }
 
-  if (v3) {
+  if (tracked) {
     process.on("SIGINT", stop);
     process.on("SIGTERM", stop);
   }
   try {
     await advance("preflight");
-    const chromium = usesTodo ? await preflightTodoBrowser(v3 ? 3 : undefined) : undefined;
+    const chromium = usesTodo ? await preflightTodoBrowser(v4 ? 4 : tracked ? 3 : undefined) : undefined;
     const { todoBenchmarkVersion: _version, ...sourceConfig } = await loadConfig(projectRoot);
     const todo = usesTodo ? todoBenchmarkRouting(sourceConfig) : undefined;
     const oracleHash = usesTodo ? digest(await readFile(TODO_ORACLE, "utf8")) : undefined;
     const browserHash = usesTodo ? digest(await readFile(new URL("../assets/benchmarks/todo-browser-check.mjs", import.meta.url), "utf8")) : undefined;
-    const v3BrowserHash = v3 ? digest(await Promise.all([TODO_BROWSER_V3, fileURLToPath(new URL("../assets/benchmarks/todo-preview.mjs", import.meta.url))]
+    const v3BrowserHash = tracked ? digest(await Promise.all([v4 ? TODO_BROWSER_V4 : TODO_BROWSER_V3, fileURLToPath(new URL("../assets/benchmarks/todo-preview.mjs", import.meta.url))]
       .map((file) => readFile(file, "utf8")))) : undefined;
     let keep = options.keep;
     if (keep) await mkdir(keep, { recursive: true });
@@ -500,7 +502,7 @@ export async function runBenchmark(
             draft.premiseProbe = playbook.premiseProbe;
           }
           const contract = approveContract(draft);
-          if (v3) evidence = { root: fixtureRoot, id: makeId("run") };
+          if (tracked) evidence = { root: fixtureRoot, id: makeId("run") };
           const arenaRunId = options.arena && ["T2", "T3"].includes(testCase.riskTier) ? makeId("run") : undefined;
           await advance("planning");
           const plan = await planRun(fixtureRoot, contract.goal, {
@@ -521,7 +523,7 @@ export async function runBenchmark(
           });
           if (!plan) continue;
           await advance("execution");
-          const graphResult = await startRun(approvePlan(plan), v3 ? { signal: controller.signal } : undefined);
+          const graphResult = await startRun(approvePlan(plan), tracked ? { signal: controller.signal } : undefined);
           await advance("checks");
           const run = {
             id: graphResult.runId,
@@ -555,7 +557,7 @@ export async function runBenchmark(
           const usage = benchmarkUsage(events, testCase.routing === "todo");
           const durationMs = Date.now() - started;
           const terminal = events.findLast((event) => event.type === "run.status" && event.payload.status === graphResult.status);
-          const failure = delivered && hiddenVerifierPassed ? undefined : {
+          let failure = delivered && hiddenVerifierPassed ? undefined : {
             stage: delivered ? "checks" as const : "execution" as const,
             reason: terminal?.type === "run.status" && terminal.payload.message
               ? redact(terminal.payload.message).slice(0, 600)
@@ -565,7 +567,11 @@ export async function runBenchmark(
           const design = keep && plan.designPlan && testCase.todoVersion
             ? await reviewTodoDesign({ root: fixtureRoot, directory: join(keep, basename(fixtureRoot) + "-design"),
               config, plan: plan.designPlan, delivered, version: testCase.todoVersion }) : undefined;
-          if (v3 && design?.durationMs !== undefined) timingsMs.design = design.durationMs;
+          if (v4 && design?.status === "capture_failed" && delivered) {
+            hiddenVerifierPassed = false;
+            failure = { stage: "checks", reason: design.reason ?? "Delivered browser checks failed" };
+          }
+          if (tracked && design?.durationMs !== undefined) timingsMs.design = design.durationMs;
           result.observations.push({
             caseId: testCase.id,
             repetition,
@@ -576,28 +582,28 @@ export async function runBenchmark(
               ? (benchmarkChecks as { score: number }).score : run.score,
             iterations: run.iteration,
             ...(graphResult.planning ? { planning: graphResult.planning } : {}),
-            durationMs: v3 ? Date.now() - started : durationMs,
+            durationMs: tracked ? Date.now() - started : durationMs,
             ...(design ? { design } : {}),
             ...usage,
             ...(retainFixture ? { sessionId: run.id, projectRoot: fixtureRoot } : {}),
             ...(benchmarkChecks ? { benchmarkChecks } : {}),
-            ...(v3 ? {
+            ...(tracked ? {
               ...(delivered ? { deliveredHead: graphResult.resultHead } : {}),
               ...(failure ? { failure } : {}),
               timingsMs, routes: benchmarkRoutes(events),
             } : {}),
           });
         } catch (error) {
-          if (!v3 || controller.signal.aborted) throw error;
+          if (!tracked || controller.signal.aborted) throw error;
           await recordFailure(error);
         } finally {
           if (!retainFixture) await rm(fixtureRoot, { recursive: true, force: true });
         }
-        if (v3) await persist();
+        if (tracked) await persist();
       }
     }
   } catch (error) {
-    if (!v3) throw error;
+    if (!tracked) throw error;
     await recordFailure(error);
   } finally {
     process.off("SIGINT", stop);
@@ -616,7 +622,7 @@ export async function loadBenchmarkResult(
   if (!/^bench-[a-z0-9-]+$/.test(id)) throw new Error("잘못된 벤치마크 ID입니다.");
   const directory = join(paths.root, "benchmarks");
   const result = await readJson<BenchmarkResult>(join(directory, `${id}.json`));
-  if (/^ralph-todo-app-v[23]$/.test(result.suite)) {
+  if (/^ralph-todo-app-v[234]$/.test(result.suite)) {
     const reviews = join(directory, "usability");
     const names = await readdir(reviews).catch((error: NodeJS.ErrnoException) => {
       if (error.code !== "ENOENT") throw error;
@@ -627,7 +633,7 @@ export async function loadBenchmarkResult(
     result.usabilityReviews = records.filter(({ runs }) => Object.values(runs).some((run) => run.id === id))
       .sort((a, b) => a.recordedAt.localeCompare(b.recordedAt));
     if (result.usabilityReviews.length) result.usabilityStatus = "recorded";
-    else if (result.suite === "ralph-todo-app-v3") result.usabilityStatus ??=
+    else if (/^ralph-todo-app-v[34]$/.test(result.suite)) result.usabilityStatus ??=
       result.observations.some((item) => item.ralphStatus === "pass") ? "pending" : "not_delivered";
   }
   return result;
@@ -643,14 +649,14 @@ export function compareBenchmarkResults(
       digest(baseline.conditions) !== digest(candidate.conditions))
     throw new Error("같은 과제, 실행 환경, 모델 설정과 한도, 반복 횟수를 사용한 결과가 필요합니다.");
   const costComparison = compareBenchmarkCosts(baseline, candidate);
-  const todoV3Sampled = baseline.suite !== "ralph-todo-app-v3" || costComparison.outcome !== "insufficient_repetitions";
+  const todoSampled = !/^ralph-todo-app-v[34]$/.test(baseline.suite) || costComparison.outcome !== "insufficient_repetitions";
   const tokensComplete = [baseline, candidate].every(({ summary, observations }) =>
     summary.measuredTokenRuns > 0 && summary.measuredTokenRuns === observations?.length);
   return {
     baseline: baseline.id,
     candidate: candidate.id,
     ...(baseline.arena || candidate.arena ? { arena: { baseline: Boolean(baseline.arena), candidate: Boolean(candidate.arena) } } : {}),
-    ...(/^ralph-todo-app-v[23]$/.test(baseline.suite) ? { designScoreDelta: compareDesignScores(baseline, candidate) } : {}),
+    ...(/^ralph-todo-app-v[234]$/.test(baseline.suite) ? { designScoreDelta: compareDesignScores(baseline, candidate) } : {}),
     qualifiedSuccessRateDelta:
       candidate.summary.qualifiedSuccessRate -
       baseline.summary.qualifiedSuccessRate,
@@ -661,10 +667,10 @@ export function compareBenchmarkResults(
         ? candidate.summary.totalTokens.mean - baseline.summary.totalTokens.mean
         : null,
     qualityRegressed:
-      todoV3Sampled && candidate.summary.qualifiedSuccessRate <
+      todoSampled && candidate.summary.qualifiedSuccessRate <
       baseline.summary.qualifiedSuccessWilson95[0],
     costComparison,
-    recommendation: !todoV3Sampled ? "human_review_tradeoff" :
+    recommendation: !todoSampled ? "human_review_tradeoff" :
       candidate.summary.qualifiedSuccessRate <
       baseline.summary.qualifiedSuccessRate
         ? "reject_quality_regression"
@@ -689,9 +695,9 @@ function compareBenchmarkCosts(baseline: BenchmarkResult, candidate: BenchmarkRe
   });
   const repeats = new Map<string, number>();
   for (const { before } of pairs) repeats.set(before.caseId, (repeats.get(before.caseId) ?? 0) + 1);
-  const todoV3 = baseline.suite === "ralph-todo-app-v3";
+  const requiresFive = /^ralph-todo-app-v[34]$/.test(baseline.suite);
   if (!pairs.length || pairs.length !== baseline.observations.length || pairs.length !== candidate.observations.length ||
-      new Set(candidate.observations.map(key)).size !== pairs.length || [...repeats.values()].some((count) => count < (todoV3 ? 5 : 2)))
+      new Set(candidate.observations.map(key)).size !== pairs.length || [...repeats.values()].some((count) => count < (requiresFive ? 5 : 2)))
     return { outcome: "insufficient_repetitions" as const, pairedRuns: pairs.length };
 
   const metric = (read: (observation: BenchmarkObservation) => number | undefined, rows = pairs) => {
@@ -722,7 +728,7 @@ function compareBenchmarkCosts(baseline: BenchmarkResult, candidate: BenchmarkRe
   const usageReduced = improvedMetrics.some((name) => name !== "durationMs");
   const outcome = qualityRegressed ? "quality_regressed"
     : smallTaskCallsByCase.some(({ calls }) => calls && calls.meanDelta > 0) ? "small_task_calls_increased"
-      : usageReduced && (smallTaskModelCalls || (todoV3 && lowDifficultyCases.length === 0)) &&
+      : usageReduced && (smallTaskModelCalls || (requiresFive && lowDifficultyCases.length === 0)) &&
         Object.values(metrics).every((value) => !value || value.meanDelta95[0] <= 0) ? "savings_supported"
         : "inconclusive";
   return { outcome, pairedRuns: pairs.length, ...metrics, improvedMetrics, smallTaskModelCalls, smallTaskCallsByCase };
@@ -782,7 +788,8 @@ export async function recordHumanCalibration(
 
 export function resolveSuitePath(value?: string): string | undefined {
   if (!value) return undefined;
-  if (value === "todo" || value === "todo-v3") return TODO_V3;
+  if (value === "todo" || value === "todo-v4") return TODO_V4;
+  if (value === "todo-v3") return TODO_V3;
   if (value === "todo-v2") return TODO_V2;
   if (value === "todo-v1") return TODO_SUITE;
   if (!isAbsolute(value))

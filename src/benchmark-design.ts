@@ -6,7 +6,7 @@ import { randomInt } from "node:crypto";
 import { Type } from "@sinclair/typebox";
 import Ajv from "ajv";
 import { CodexBuiltinAdapter } from "./providers/cli.js";
-import { TODO_BROWSER_V3 } from "./runtime/quality.js";
+import { TODO_BROWSER_V3, TODO_BROWSER_V4 } from "./runtime/quality.js";
 import type { TodoDesignPlan } from "./graph/schema.js";
 import type { AgentUsage, ProjectConfig } from "./types.js";
 import { parseJsonObject, redact, runCommand, writeJson } from "./util.js";
@@ -80,9 +80,9 @@ export interface TodoDesignResult {
   reason?: string;
 }
 
-export function scoreTodoDesign(text: string, version?: 2 | 3) {
+export function scoreTodoDesign(text: string, version?: 2 | 3 | 4) {
   const data = parseJsonObject<NonNullable<TodoDesignResult["ratings"]>>(text);
-  if (!(version === 3 ? v3Validator : validator)(data) || Object.values(data).some(({ evidence }) => !evidence.trim()))
+  if (!((version === 3 || version === 4) ? v3Validator : validator)(data) || Object.values(data).some(({ evidence }) => !evidence.trim()))
     throw new Error("디자인 평가의 모든 항목에 점수와 화면 근거가 필요합니다.");
   const ratings = Object.fromEntries(Object.entries(data).map(([key, { level, evidence, screen }]) =>
     [key, { level, evidence: redact(evidence.trim()), ...(screen ? { screen } : {}) }]));
@@ -90,15 +90,15 @@ export function scoreTodoDesign(text: string, version?: 2 | 3) {
 }
 
 export async function reviewTodoDesign(
-  input: { root: string; directory: string; config: ProjectConfig; plan: TodoDesignPlan; delivered: boolean; version?: 2 | 3 },
+  input: { root: string; directory: string; config: ProjectConfig; plan: TodoDesignPlan; delivered: boolean; version?: 2 | 3 | 4 },
 ): Promise<TodoDesignResult> {
   const { root, directory, config, plan, delivered, version } = input;
   const startedAt = Date.now();
-  const v3 = version === 3;
+  const v3 = (version === 3 || version === 4);
   const frames = v3 ? v3Screenshots : screenshots;
   await mkdir(directory, { recursive: true });
   await writeJson(join(directory, "design-plan.json"), plan);
-  const result = { directory, rubricVersion: v3 ? TODO_V3_RUBRIC : rubricVersion };
+  const result = { directory, rubricVersion: version === 4 ? "todo-v4-ui-1" : v3 ? TODO_V3_RUBRIC : rubricVersion };
   async function record(value: Omit<TodoDesignResult, "directory" | "rubricVersion">) {
     const report = { ...result, ...value, ...(v3 ? { durationMs: Date.now() - startedAt } : {}) };
     await writeJson(join(directory, "design-review.json"), report);
@@ -107,7 +107,7 @@ export async function reviewTodoDesign(
   if (!delivered) return record({ status: "not_delivered" });
   let browserEvidence = "";
   try {
-    const proof = await runCommand(process.execPath, [v3 ? TODO_BROWSER_V3 : browserCheck, root, directory,
+    const proof = await runCommand(process.execPath, [version === 4 ? TODO_BROWSER_V4 : v3 ? TODO_BROWSER_V3 : browserCheck, root, directory,
       ...(v3 ? [] : ["--v2"]), "--design-captures"],
       { cwd: root, timeoutMs: 60_000 });
     if (proof.exitCode !== 0) throw new Error(proof.stderr || proof.stdout || "브라우저 검사 실패");
@@ -177,7 +177,7 @@ export async function writeTodoDesignComparison(
     throw new Error("같은 화면 촬영 기준으로 저장한 실행끼리 비교할 수 있습니다.");
   const [a, b] = randomInt(2) === 0 ? [baseline, candidate] : [candidate, baseline];
   const comparisonVersion = baseline.design.rubricVersion;
-  const frames = comparisonVersion === TODO_V3_RUBRIC ? v3Screenshots : comparisonVersion === "todo-v3-ui-1"
+  const frames = comparisonVersion === TODO_V3_RUBRIC || comparisonVersion === "todo-v4-ui-1" ? v3Screenshots : comparisonVersion === "todo-v3-ui-1"
     ? v3Screenshots.filter(({ file }) => file !== "desktop-completed.png") : screenshots;
   const sections = await Promise.all(frames.map(async ({ file, label }) => {
     const pair = await Promise.all([a, b].map(async ({ design }, index) =>

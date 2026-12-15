@@ -25,20 +25,22 @@ For an opt-in Arena comparison, use the same custom suite with and without `--ar
 
 ## Todo app
 
-Ralph 0.4.4 includes Todo v3 and uses it for the `todo` alias. Build the source checkout with its development dependencies to run the Chromium checks and retain the app, dashboard session, and design evidence.
+Ralph 0.4.5 includes Todo v4 and uses it for the `todo` alias. Build the source checkout with its development dependencies to run the Chromium checks and retain the app, dashboard session, and design evidence.
 
 ```bash
 output=$(mktemp -d "$HOME/Downloads/Ralph Todo Benchmark-XXXXXX")
-node dist/cli.js benchmark run --suite todo-v3 --case todo-app --repetitions 1 --keep "$output" > "$output/benchmark.json"
+node dist/cli.js benchmark run --suite todo-v4 --case todo-app --repetitions 1 --keep "$output" > "$output/benchmark.json"
 ```
 
-The source checkout records benchmarks in `.ralph/benchmark-history/<run-id>.md`. Todo v3 writes its first record before checking the browser, updates the last phase during execution, and records the cause when a phase fails. A forced process exit leaves the last saved phase. Records include the suite version, outcomes, elapsed time, actual model calls, available scores and estimated API costs. Git ignores the directory. Screenshots, recordings, and generated apps stay in the run's Downloads folder.
+The source checkout records benchmarks in `.ralph/benchmark-history/<run-id>.md`. Todo v4 writes its first record before checking the browser, updates the last phase during execution, and records the cause when a phase fails. A forced process exit leaves the last saved phase. Records include the suite version, outcomes, elapsed time, actual model calls, available scores and estimated API costs. Git ignores the directory. Screenshots, recordings, and generated apps stay in the run's Downloads folder.
 
-Use `--suite todo-v1` or `--suite todo-v2` to replay earlier workloads. Compare results within the same benchmark version. For Todo v3 comparisons, use five runs per revision with matching browser, routing, budgets and workloads. Compare success rate, median and longest durations, and estimated cost when the data covers all calls. Get the maintainer's approval before changing comparison conditions and keep the recorded version on historical results.
+Use `--suite todo-v1`, `--suite todo-v2` or `--suite todo-v3` to replay earlier workloads. Compare results within the same benchmark version. For Todo v4 comparisons, use five runs per revision with matching browser, routing, budgets and workloads. Compare success rate, median and longest durations, and estimated cost when the data covers all calls. Get the maintainer's approval before changing comparison conditions and keep the recorded version on historical results.
 
-Todo v3 gives the planner the user goals and asks it to choose the visual concept, layout, typography, color, mobile behavior, and action feedback. Those decisions are saved in the approved plan and in `design-plan.json`. The browser operates visible controls, enters an invalid title and recovers, navigates by keyboard, and checks that a long title is readable on a 320 CSS px screen. A title can wrap or open in a control that reveals the complete text.
+Todo v4 keeps the original versioned runners and adds three independent Chromium scenarios. A conflicting restore must preserve a single title and allow a later retry. Rejected edits must leave the saved title intact. A simulated storage write failure must leave the input and last saved state available for retry. The date control accepts labels with leading whitespace. The integration review gets a manifest with the commit, browser actions, viewports, seed and image hashes. A Codex image-capable review receives the verified screenshots. Other transports receive the recorded browser evidence. The separate visual reviewer receives all nine captures. A failed post-delivery browser check also prevents a qualified pass, even when the store score is 100.
 
-An enabled Codex subscription with GPT-6.1 Terra can review the captured screens and the browser's observed actions. The nine Todo v3 images include editing, completion, input errors, recovery, and long titles. The model cites a captured screen for each criterion. Graph success, deterministic checks, visual review, and human observations each have their own results. The API cost estimate covers graph work, including planning and retries, and the visual review has its own usage record.
+Todo v4 gives the planner the user goals and asks it to choose the visual concept, layout, typography, color, mobile behavior, and action feedback. Those decisions are saved in the approved plan and in `design-plan.json`. The browser operates visible controls, enters an invalid title and recovers, navigates by keyboard, and checks that a long title is readable on a 320 CSS px screen. A title can wrap or open in a control that reveals the complete text.
+
+An enabled Codex subscription with GPT-6.1 Terra can review the captured screens and the browser's observed actions. The nine Todo v4 images include editing, completion, input errors, recovery, and long titles. The model cites a captured screen for each criterion. Graph success, deterministic checks, visual review, and human observations each have their own results. The API cost estimate covers graph work, including planning and retries, and the visual review has its own usage record.
 
 To compare the same repetition side by side, add `--visual` to the compare command. The standalone HTML labels the screenshots A and B. The CLI returns the run IDs mapped to those labels.
 
@@ -63,5 +65,5 @@ The approved benchmark routes use registered subscription models in order (GPTâ€
 After delivery, run the additional independent v3 browser scenarios from the Ralph source checkout. They write screenshots and a report to the provided directory.
 
 ```bash
-node assets/benchmarks/todo-browser-scenarios.mjs /absolute/output/directory/ralph-bench-todo-app-ID /absolute/report/directory --design-captures
+node assets/benchmarks/todo-browser-v4.mjs /absolute/output/directory/ralph-bench-todo-app-ID /absolute/report/directory --design-captures
 ```
