@@ -1,3 +1,4 @@
+import { protectedCheckInputs } from "./check-inputs.js";
 import type { ExecutionPlan } from "../interaction/approval.js";
 import type { CriticAssessment, EvaluationResult } from "../types.js";
 import type { VerifierResult } from "../verifier.js";
@@ -11,6 +12,14 @@ export interface ValidationEvidence {
   verifier: VerifierResult & { failedChecks?: string[] };
 }
 
+export function findingIdentity(finding: CriticAssessment["findings"][number]) {
+  return digest({
+    category: finding.category,
+    paths: [...new Set(finding.paths ?? [])].sort(),
+    summary: finding.summary.trim().replace(/\s+/g, " "),
+  });
+}
+
 export function issueSummary({ assessment, evaluation, verifier }: ValidationEvidence) {
   const problems = assessment.findings.filter((f) => evaluation.hardGateFailures.includes("finding:" + f.category) ||
     (f.severity === "critical" && f.category !== "evidence_gap"));
@@ -21,8 +30,8 @@ export function issueSummary({ assessment, evaluation, verifier }: ValidationEvi
     ...verifier.gates.filter((row) => row.status === "fail").map((row) => row.id),
     ...(verifier.failedChecks ?? []),
   ].sort();
-  // Ignore free-form reviewer wording and ordering when recognizing the same failure.
-  const signature = digest({ paths, checks, failures: [...evaluation.hardGateFailures].sort() });
+  // Keep distinct symptoms in the same file separate.
+  const signature = digest({ paths, checks, defects: problems.map(findingIdentity).sort(), failures: [...evaluation.hardGateFailures].sort() });
   return { paths, signature, checks, problems };
 }
 
@@ -36,10 +45,8 @@ export async function eligibleRepairs(root: string, plan: ExecutionPlan, head: s
     ...(plan.conventions?.sources ?? []).filter((source) => source.kind === "document").map((source) => source.path),
   ];
   const commands = [...plan.envelope.verifierIds, plan.contract.premiseProbe?.command ?? ""];
-  // A syntax check reads the product file. Other command file arguments
-  // can be executable verifiers or fixtures and are protected by default.
-  const checkInputs = commands.filter((line) => !/^node --check [\w./-]+$/.test(line))
-    .flatMap((line) => line.split(/[\s=]+/).map((arg) => arg.replace(/^["']|["']$/g, "").replace(/^\.\//, "")));
+  const checkInputs = await protectedCheckInputs(root, [plan.baseHead, head], commands);
+  if (!checkInputs) return new Set<string>();
   return new Set(changed.filter((path) => covered(path, plan.envelope.writePaths) &&
     !covered(path, plan.envelope.exclude) && !path.includes("\\") &&
     !protectedFiles.some((pattern) => matches(path, pattern)) &&

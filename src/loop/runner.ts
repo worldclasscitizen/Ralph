@@ -1,3 +1,4 @@
+import { findingIdentity } from "../runtime/repair-scope.js";
 import { requireRunnableChecks } from "../runtime/verification-retry.js";
 import { frozenTestContext } from "../runtime/review-evidence.js";
 import { agreementInstructions } from "../graph/agreements.js";
@@ -373,9 +374,7 @@ export async function runRalphLoop(context: {
       })),
       gates: verifier.gates.filter((gate) => gate.status === "fail").map((gate) => gate.id).sort(),
       failures: [...evaluation.hardGateFailures].sort(),
-      findings: assessment.findings.map((item) =>
-        item.category && item.paths?.length ? [item.category, ...item.paths.slice().sort()].join(":") : item.summary,
-      ).sort(),
+      findings: assessment.findings.map(findingIdentity).sort(),
     });
     const evidence = {
       schemaVersion: 2,

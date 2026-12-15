@@ -72,3 +72,44 @@ it("treats a failed browser scenario as a real result and rejects interrupted re
     await rm(root, { recursive: true, force: true });
   }
 });
+
+it("keeps distinct defects in one file separate without depending on path order", async () => {
+  const { findingIdentity } = await import("../src/runtime/repair-scope.js");
+  const a = { category: "behavior", paths: ["b", "a"], severity: "low", summary: "Save fails", evidence: ["test"] } as const;
+  const id = findingIdentity({ ...a, paths: [...a.paths], evidence: [...a.evidence] });
+  const next = { ...a, paths: ["a", "b"], evidence: ["test"] };
+  expect(findingIdentity({ ...next, summary: "  Save   fails  " })).toBe(id);
+  expect(findingIdentity({ ...next, summary: "Restore fails" })).not.toBe(id);
+});
+
+it("protects quoted and escaped paths, npm lifecycle scripts and nested checks from both commits", async () => {
+  const { protectedCheckInputs } = await import("../src/runtime/check-inputs.js");
+  const { git } = await import("../src/workspace/manager.js");
+  const root = await mkdtemp(join(tmpdir(), "ralph-command-"));
+  try {
+    await git(root, ["init", "-b", "main"]);
+    await git(root, ["config", "user.email", "test@example.org"]);
+    await git(root, ["config", "user.name", "Test"]);
+    const commit = async (file: string) => {
+      await writeFile(join(root, "package.json"), JSON.stringify({ scripts: {
+        test: "npm run verify", pretest: "node checks/setup.mjs", posttest: "node checks/clean.mjs",
+        verify: "node " + file + " && npm run test",
+      } }));
+      await git(root, ["add", "package.json"]);
+      await git(root, ["commit", "-m", "fixture"]);
+      return git(root, ["rev-parse", "HEAD"]);
+    };
+    const heads = [await commit("checks/base.mjs"), await commit("checks/run.mjs")];
+    for (const command of ["npm test", "npm run test"]) {
+      const files = await protectedCheckInputs(root, heads, [command, 'node "checks/verify result.mjs"',
+        "node checks/verify\\ escaped.mjs", "node 'checks/a=b.mjs'", 'node --config="./checks/eq=cfg.json"']);
+      expect(files).toEqual(expect.arrayContaining(["checks/verify result.mjs", "checks/verify escaped.mjs",
+        "checks/a=b.mjs", "checks/eq=cfg.json", "checks/clean.mjs", "checks/setup.mjs", "package.json",
+        "checks/base.mjs", "checks/run.mjs"]));
+    }
+    expect(await protectedCheckInputs(root, heads, ['node "oops'])).toBeUndefined();
+    expect(await protectedCheckInputs(root, heads, ["npm run missing"])).toBeUndefined();
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
