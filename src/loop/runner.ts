@@ -1,3 +1,4 @@
+import { frozenTestContext } from "../runtime/review-evidence.js";
 import { agreementInstructions } from "../graph/agreements.js";
 import { directionConstraint } from "../runtime/direction.js";
 import { saveLoopCheckpoint, loadLoopCheckpoint, loadReviewCheckpoint, saveReviewCheckpoint, type ReviewCheckpoint } from "./state.js";
@@ -223,6 +224,8 @@ export async function runRalphLoop(context: {
         },
         plan.graph.revision,
       );
+      const tests = await frozenTestContext(input.root, input.inputHead, plan.envelope.verifierIds,
+        node.readPaths, plan.envelope.writePaths, plan.envelope.exclude);
       const outcome = await gateway.invoke(
         routing.routes,
         {
@@ -235,12 +238,12 @@ export async function runRalphLoop(context: {
           projectRoot: input.root,
           prompt: workerPrompt(
             contract,
-            `Task-specific acceptance: ${JSON.stringify(node.acceptanceCriteria)}${context.repairPaths ? `\nAllowed repair files: ${JSON.stringify(context.repairPaths)}` : ""}\n${conventions}\nPrevious verified observations:\n${memory}`,
+            `Task-specific acceptance: ${JSON.stringify(node.acceptanceCriteria)}${context.repairPaths ? `\nAllowed repair files: ${JSON.stringify(context.repairPaths)}` : ""}\n${conventions}\nPrevious verified observations:\n${memory}${tests.prompt}`,
             await gitHead(input.root),
           ),
           compactPrompt: workerPrompt(
             contract,
-            `Preserve every contract requirement. Detailed earlier logs are omitted after context overflow. Inspect the current workspace before acting. Input digest: ${input.inputDigest}. Prior evidence IDs: ${(lastResult?.evidenceIds ?? context.dependencies.flatMap((d) => d.evidenceIds)).join(", ")}.`,
+            `Preserve every contract requirement. Detailed earlier logs are omitted after context overflow. Inspect the current workspace before acting. Input digest: ${input.inputDigest}. Prior evidence IDs: ${(lastResult?.evidenceIds ?? context.dependencies.flatMap((d) => d.evidenceIds)).join(", ")}.${tests.prompt}`,
             await gitHead(input.root),
           ),
           writePaths: editable.writePaths,
@@ -270,6 +273,7 @@ export async function runRalphLoop(context: {
           provider: outcome.route.provider,
         },
         summary: redact(outcome.result.text),
+        testsProvidedBeforeWork: tests.receipts,
         verifierId: await store.putArtifact(verifier),
         environment,
         files,
@@ -286,15 +290,20 @@ export async function runRalphLoop(context: {
     const reviewRoutes = benchmark ? todoCrossReviewRoutes(plan.config, [execution])
       : independent.length && !critic.hardPin ? independent : critic.routes;
     const readAssessment = await assessmentReader(contract.taskType, undefined, benchmark);
-    const askReviewer = async (role: "critic" | "adjudicator", routes: RouteEntry[], hardPin: boolean) => {
+    const askReviewer = async (role: "critic" | "adjudicator", routes: RouteEntry[], hardPin: boolean, prior?: CriticAssessment) => {
       if (rechecking) await gateway.waitForReviewRoute(hardPin ? routes.slice(0, 1) : routes, signal);
       const prompt = await criticPrompt(contract, role === "critic" ? "post" : "adjudication", {
         head: prepared.head,
         status: await gitStatus(input.root),
         diff,
         verifier: verifier.summary,
-        scope,
+        scope: { ...scope, testsProvidedBeforeWork: prepared.testsProvidedBeforeWork },
         execution,
+        workerReport: prepared.summary.slice(0, 1200),
+        ...(prior ? { recheck: {
+          findings: prior.findings,
+          hardGates: prior.hardGates.filter((gate) => gate.status === "unknown"),
+        } } : {}),
         todoBenchmark: benchmark,
       });
       try {
@@ -336,7 +345,7 @@ export async function runRalphLoop(context: {
         await saveReviewCheckpoint(store, node, prepared);
       }
       const r = routesFor(plan.config, contract, "adjudicator");
-      review = await askReviewer("adjudicator", benchmark ? reviewRoutes : r.routes, r.hardPin);
+      review = await askReviewer("adjudicator", benchmark ? reviewRoutes : r.routes, r.hardPin, review.assessment);
       evaluation = await evaluateAssessment(contract.taskType, review.assessment, evaluationOptions);
     }
     const { assessment, reviewer } = review;
@@ -364,6 +373,7 @@ export async function runRalphLoop(context: {
       scope,
       execution,
       summary: prepared.summary,
+      testsProvidedBeforeWork: prepared.testsProvidedBeforeWork,
       verifier,
       assessment,
       evaluation,

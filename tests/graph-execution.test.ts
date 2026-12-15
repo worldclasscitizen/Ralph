@@ -118,6 +118,15 @@ it("executes the real graph loop in isolated workspaces and delivers once", asyn
   expect(workerEvidence.execution).toMatchObject({ exitCode: 0, connectionId: "mock:process", modelId: "mock-1" });
   const finalEvidence = await store.artifact(state.nodes[validation.nodeId]!.result!.evidenceIds[0]!) as any;
   expect(finalEvidence.scope).toMatchObject({ stage: "integration", completedWorkers: [{ nodeId: worker.nodeId, outcome: "completed", evidenceIds: state.nodes[worker.nodeId]!.result!.evidenceIds }] });
+  const completed = finalEvidence.scope.completedWorkers[0];
+  expect(completed).toMatchObject({
+    inputHead: workerEvidence.inputHead, outputHead: state.nodes[worker.nodeId]!.result!.outputHead,
+    reports: [{
+      ok: true, id: completed.evidenceIds[0], report: workerEvidence.summary,
+      checks: workerEvidence.verifier.commands.map(({ command, exitCode }: any) => ({ command, exitCode })),
+    }],
+  });
+  expect(completed.reports[0].checks[0]).not.toHaveProperty("stdout");
   expect(finalEvidence.verifier.commands.map((c: any) => c.command)).toEqual(expect.arrayContaining(plan.envelope.verifierIds));
   expect(
     (await readFile(join(root, "ralph-smoke.txt"), "utf8")).replaceAll(
@@ -1273,3 +1282,73 @@ it.each(["repair", "dependency"] as const)(
     }
   },
 );
+
+it.each([true, false])("rechecks missing integration evidence once without rewriting the implementation (resolved %s)", async (resolved) => {
+  const { root, contract } = await fixture();
+  const plan = approvePlan(await planRun(root, contract.goal, { contract, mode: "single" }));
+  const invoke = ProviderGateway.prototype.invoke;
+  const roles: string[] = [];
+  const provider = vi.spyOn(ProviderGateway.prototype, "invoke").mockImplementation(async function (this: ProviderGateway, ...args) {
+    const request = args[1];
+    const response = await invoke.apply(this, args);
+    if (request.nodeId !== "validate") return response;
+    roles.push(request.role);
+    if (request.role === "adjudicator") {
+      expect(request.prompt).toContain("no logged proof");
+      if (resolved) return response;
+    }
+    const report = JSON.parse(response.result.text);
+    report.findings = [{ category: "evidence_gap", severity: "medium", paths: [], summary: "no logged proof", evidence: ["missing record"] }];
+    response.result.text = JSON.stringify(report);
+    return response;
+  });
+  try {
+    const state = await startRun(plan);
+    expect(state.status, state.message).toBe(resolved ? "completed" : "awaiting_input");
+    expect(roles).toEqual(["critic", "adjudicator"]);
+    expect(state.nodes.repair).toBeUndefined();
+    expect(state.nodes.work?.iteration).toBe(1);
+    const store = await storeFor(root, plan.runId);
+    expect(await store.artifact(state.nodes.validate!.result!.evidenceIds[0]!)).toMatchObject({
+      initialReview: { evaluation: { verdict: "needs_operator" } },
+      evaluation: { verdict: resolved ? "pass" : "needs_operator" },
+    });
+  } finally {
+    provider.mockRestore();
+  }
+});
+
+it("supplies only small approved tracked tests before edits and retains receipts without test content", async () => {
+  const { root, config, contract } = await fixture();
+  const test = "input.test.mjs";
+  const files = [test, "private.test.mjs", "large.spec.ts", "secret.test.ts", "untracked.test.mjs"];
+  await Promise.all(files.map((path, i) => writeFile(join(root, path),
+    ["// public assertion", "private", "x".repeat(10000), "token=secret-value", "untracked"][i]!)));
+  await git(root, ["add", ...files.slice(0, -1)]);
+  await git(root, ["commit", "-m", "Freeze test cases"]);
+  const { frozenTestContext } = await import("../src/runtime/review-evidence.js");
+  const head = await git(root, ["rev-parse", "HEAD"]);
+  const commands = files.map((path) => "node --test " + path);
+  const context = await frozenTestContext(root, head, commands, files.filter((_, i) => i !== 1), [], []);
+  expect(context.receipts).toEqual([{ path: test, blob: await git(root, ["rev-parse", head + ":" + test]), inputHead: head }]);
+  expect((await frozenTestContext(root, head, commands, [test], [test], [])).receipts).toEqual([]);
+  await rm(join(root, files[4]!));
+  config.verifierCommands.push(commands[0]!);
+  const updated = validateContract({ ...contract, verifierCommands: config.verifierCommands }, root);
+  const plan = approvePlan(await planRun(root, contract.goal, { contract: updated, mode: "single", config }));
+  const call = ProviderGateway.prototype.invoke;
+  const spy = vi.spyOn(ProviderGateway.prototype, "invoke").mockImplementation(async function (this: ProviderGateway, ...args) {
+    if (args[1].role === "worker") {
+      expect(args[1].prompt).toContain("public assertion");
+      expect(args[1].compactPrompt).toContain("public assertion");
+    }
+    return call.apply(this, args);
+  });
+  const state = await startRun(plan).finally(() => spy.mockRestore());
+  expect(state.status, state.message).toBe("completed");
+  const store = await storeFor(root, plan.runId);
+  const evidence = await store.artifact(state.nodes.validate!.result!.evidenceIds[0]!) as any;
+  const reports = evidence.scope.completedWorkers[0].reports;
+  expect(reports[0].testsProvidedBeforeWork).toEqual([{ ...context.receipts[0], inputHead: state.nodes.work!.result!.inputHead }]);
+  expect(JSON.stringify(reports)).not.toContain("public assertion");
+});

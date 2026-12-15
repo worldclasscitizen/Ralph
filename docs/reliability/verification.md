@@ -39,3 +39,11 @@ Ralph looks for applicable repository convention documents and patterns in exist
 The current source uses structured review responses where transports support them. Ralph validates the exact required criteria and computes the verdict locally. Critic and adjudicator calls have no Ralph-imposed invocation deadline. Cancellation and the approved attempt and revision budgets still apply. Deterministic check commands and other provider roles keep their own deadlines.
 
 Todo benchmark review prefers a different provider from the implementing worker. The current source can use the implementing provider in a fresh call if the other eligible reviewers are unavailable. The report labels that choice. A retry of review can reuse an unchanged, already verified integrated result. [Benchmark and review policy](benchmarks.md) · [Recovery](../architecture/recovery.md)
+
+## What blocks delivery
+
+Worker and integration reviews use the same finding categories. A confirmed requirement violation, broken behavior or data integrity problem blocks delivery at any score and severity. A missing required observation calls for more evidence. Optional polish affects the rubric score. Critical findings and failed deterministic checks still block delivery. The normal pass threshold is 85.
+
+Reviewers must identify what was expected and observed, cite evidence, and list the affected files when known. Integration review receives the recorded worker reports, input and output commits, and command exit codes alongside the integrated diff and fresh checks. Worker descriptions are claims to check. Ralph never runs commands invented in a review.
+
+For small read-only test files named explicitly in approved check commands and covered by the worker's read permissions, Ralph can supply their committed contents before editing. This applies to up to ten matching test or spec files within an 8 KiB total. Binary files, symlinks and detected secrets are skipped. The review receipt identifies the input commit, file and Git blob. It establishes what was supplied to the model before work began.

@@ -409,6 +409,8 @@ export interface CriterionAssessment {
   explanation?: string;
 }
 
+export const FINDING_CATEGORIES = ["requirement", "integrity", "behavior", "evidence_gap", "polish"] as const;
+
 export interface CriticAssessment {
   criteria: CriterionAssessment[];
   hardGates: Array<{
@@ -417,6 +419,8 @@ export interface CriticAssessment {
     evidence: string[];
   }>;
   findings: Array<{
+    category: typeof FINDING_CATEGORIES[number];
+    paths: string[];
     severity: "low" | "medium" | "high" | "critical";
     summary: string;
     evidence: string[];

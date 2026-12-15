@@ -381,6 +381,13 @@ export async function recoverFailedNode(
       return { graph, requeued: true };
     } };
   }
+  if (failed.result && ["worker", "validate"].includes(node.kind)) {
+    for (const id of failed.result.evidenceIds) {
+      const record = await store.artifact(id) as { evaluation?: { verdict?: string } };
+      if (record?.evaluation?.verdict === "needs_operator")
+        return { waiting: node.nodeId + " · 추가 검토 후에도 필요한 근거를 확인하지 못했습니다. " + error, operator: true };
+    }
+  }
   const premise = await reassessPremise(store, plan, state, manager, signal, target);
   if (premise && premise.evidence.outcome !== "confirmed")
     return { waiting: `${node.nodeId}: ${premise.summary}`, operator: true };
@@ -470,14 +477,6 @@ export async function recoverFailedNode(
       (failed.result?.evidenceIds ?? []).map((id) => store.artifact(id)),
     );
     if (premise) knownEvidence.unshift(premise.evidence);
-    if (
-      knownEvidence.some(
-        (value) =>
-          (value as { evaluation?: { verdict?: string } } | null)?.evaluation
-            ?.verdict === "needs_operator",
-      )
-    )
-      return { waiting: `${node.nodeId}: ${error}` };
     const candidates = completedInputs(plan, state, node);
     const localReviewFiles =
       failed.failure?.stage === "review" ? reviewerFiles(plan) : [];
