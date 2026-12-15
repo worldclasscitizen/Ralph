@@ -1,3 +1,4 @@
+import { replaceParticipant } from "../graph/agreements.js";
 import {
   covered,
   matches,
@@ -639,6 +640,7 @@ export async function recoverFailedNode(
         };
         const proposal = {
           ...newRevision,
+          ...(graph.agreements ? { agreements: replaceParticipant(graph, node.nodeId, id) } : {}),
           nodes: graph.nodes.map((entry) => {
             if (entry.nodeId === node.nodeId) return worker;
             if (!entry.flow?.inputs.some((input) => input.from === node.nodeId)) return entry;

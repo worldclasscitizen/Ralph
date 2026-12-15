@@ -1,3 +1,4 @@
+import { agreementTerms } from "./agreements.js";
 import { compileGraph, descendants, type GraphEnvelope } from "./compiler.js";
 import { digest, type GraphRevision, type NodeState } from "./schema.js";
 import { RalphError } from "../util.js";
@@ -10,6 +11,8 @@ export function reviseGraph(
 ): GraphRevision {
   if (previous.revision >= envelope.budget.maxRevisions)
     throw new RalphError("Revision budget exhausted", "budget_exhausted", 10);
+  if (previous.agreements && !proposal.agreements)
+    throw new RalphError("A revision must preserve the agreements field", "invalid_graph", 4);
   const next = compileGraph(
     {
       ...proposal,
@@ -26,6 +29,7 @@ export function reviseGraph(
       g.edges.filter((e) => e.to === n.nodeId);
     if (
       !old ||
+      digest(agreementTerms(previous, n.nodeId)) !== digest(agreementTerms(next, n.nodeId)) ||
       digest({ ...old, generation: 0 }) !== digest({ ...n, generation: 0 }) ||
       digest(incoming(previous)) !== digest(incoming(next))
     )

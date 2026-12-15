@@ -1,6 +1,6 @@
 # Develop Ralph locally
 
-For the published package, start with the [README](README.md), [한국어 README](README.ko.md), or [setup guide](docs/getting-started.md). The [0.4.5 release notes](docs/releases/0.4.5.md) describe what ships today.
+For the published package, start with the [README](README.md), [한국어 README](README.ko.md), or [setup guide](docs/getting-started.md). The [0.4.6 release notes](docs/releases/0.4.6.md) describe what ships today.
 
 ## Build and try this checkout
 

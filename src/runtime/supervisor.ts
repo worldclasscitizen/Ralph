@@ -29,6 +29,7 @@ import { ProviderGateway } from "../gateway/gateway.js";
 import { routesFor } from "../gateway/routing.js";
 import { BudgetCounter } from "./budget.js";
 import { FINAL_CONFIRMATION, pendingCommands } from "./commands.js";
+import { agreementInstructions } from "../graph/agreements.js";
 import { applyDirection, directionConstraint } from "./direction.js";
 import { recoverFailedNode, recoveryCandidates, reviewerRepairAudit } from "./failure-recovery.js";
 import { executeResearch } from "./research.js";
@@ -609,7 +610,7 @@ export async function startRun(
           return { nodeId: n.nodeId, outcome: result.outcome, evidenceIds: result.evidenceIds };
         }),
       };
-      const directions = plan.graph.nodes.filter((n) => n.direction).map(directionConstraint);
+      const directions = [...plan.graph.nodes.filter((n) => n.direction).map(directionConstraint), ...agreementInstructions(plan.graph)];
       const reviewContract = directions.length
         ? { ...plan.contract, constraints: [...plan.contract.constraints, ...directions] }
         : plan.contract;
