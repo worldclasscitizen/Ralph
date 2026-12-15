@@ -25,7 +25,7 @@
 
 ### 1. Install Ralph
 
-With Node.js 22 or later, install the CLI and check the version. The published release documented here is **0.4.3**.
+With Node.js 22 or later, install the CLI and check the version. The published release documented here is **0.4.4**.
 
 ```bash
 npm install -g @worldclasscitizen/ralph
@@ -105,7 +105,7 @@ This Figma design guided the activity timeline in the current source checkout.
 
 ## Providers and model catalog
 
-**Bundled in Ralph 0.4.3 · Signed catalog v0.1 · 2026-12-01 (UTC).** The table shows example models in that snapshot. Connection type, account access, and the models you enable determine what Ralph can run.
+**Bundled in Ralph 0.4.4 · Signed catalog v0.1 · 2026-12-01 (UTC).** The table shows example models in that snapshot. Connection type, account access, and the models you enable determine what Ralph can run.
 
 | Provider | Connections | Example catalog models |
 | --- | --- | --- |
@@ -123,7 +123,7 @@ Run `ralph catalog status` to see the active catalog version and whether the rem
 <!-- provider-verification:start -->
 | Connection / model | Support | Verified environment |
 |---|---|---|
-| codex-builtin / gpt-6.2-sol | verified | codex-cli 0.174.0 · darwin · v26.7.0 · 2026-12-10 |
+| codex-builtin / gpt-6.2-sol | verified | codex-cli 0.177.4 · darwin · v26.7.0 · 2026-12-15 |
 | Claude Code, Gemini CLI | compatible | Protocol tests; no current live verification |
 | OpenAI, Anthropic, Gemini, DeepSeek, GLM APIs | compatible | Protocol tests; no current live verification |
 | Gemini subscription (Antigravity) | compatible | Gemini models via the CLI; no packaged verification |
@@ -132,7 +132,7 @@ Run `ralph catalog status` to see the active catalog version and whether the rem
 
 </details>
 
-[Full catalog and connection setup](./docs/providers/index.md) · [0.4.3 live execution evidence](./docs/project/evidence/live-functional.json)
+[Full catalog and connection setup](./docs/providers/index.md) · [0.4.4 live execution evidence](./docs/project/evidence/live-functional.json)
 
 ## Using Ralph in an AI app or terminal
 
@@ -143,7 +143,7 @@ Run `ralph catalog status` to see the active catalog version and whether the rem
 
 ## Releases and development
 
-- **Published package.** See what shipped in [Ralph 0.4.3](./docs/releases/0.4.3.md).
+- **Published package.** See what shipped in [Ralph 0.4.4](./docs/releases/0.4.4.md).
 - **Todo v3 benchmark.** Run the browser and usability checks from a source checkout with its development dependencies. [Benchmark guide](./docs/reliability/benchmarks.md)
 
 [Build and test from source](./START_HERE.md) · [Documentation index](./docs/README.md)

@@ -25,7 +25,7 @@ For an opt-in Arena comparison, use the same custom suite with and without `--ar
 
 ## Todo app
 
-Ralph 0.4.3 includes Todo v3 and uses it for the `todo` alias. Build the source checkout with its development dependencies to run the Chromium checks and retain the app, dashboard session, and design evidence.
+Ralph 0.4.4 includes Todo v3 and uses it for the `todo` alias. Build the source checkout with its development dependencies to run the Chromium checks and retain the app, dashboard session, and design evidence.
 
 ```bash
 output=$(mktemp -d "$HOME/Downloads/Ralph Todo Benchmark-XXXXXX")

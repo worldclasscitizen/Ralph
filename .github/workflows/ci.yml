@@ -19,6 +19,12 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 24
+      - name: Check next release version against the PR base
+        if: github.event_name == 'pull_request' && github.base_ref == 'main'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          APPROVED_RALPH_VERSION: ${{ vars.APPROVED_RALPH_VERSION }}
+        run: node scripts/check-version.mjs "$BASE_SHA"
       - run: npm ci
       - run: npm run build
       - run: mkdir -p .release/package && npm pack --ignore-scripts --pack-destination .release/package
