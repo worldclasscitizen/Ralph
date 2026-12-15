@@ -1,3 +1,4 @@
+import { checkAgreements } from "./agreements.js";
 import { isAbsolute } from "node:path";
 import { RalphError } from "../util.js";
 import { BASELINE_NODE, CONVENTION_NODE } from "../playbooks.js";
@@ -252,6 +253,7 @@ export function compileGraph(
       );
   }
   for (const node of graph.nodes) verifyFlow(graph, node, envelope);
+  checkAgreements(graph);
   topological(graph);
   const writers = graph.nodes.filter((n) => n.kind === "worker");
   if (writers.length < (envelope.minWorkers ?? 0))
@@ -360,7 +362,9 @@ export function compileGraphProposal(
   task: Omit<Parameters<typeof singleGraph>[1], "inputArtifacts">,
   envelope: GraphEnvelope,
 ): GraphRevision {
-  const { workers, orderDependencies } = validateGraphProposal(input);
+  const { workers, orderDependencies, agreements } = validateGraphProposal(input);
+  if (workers.length > 1 && !agreements)
+    throw new RalphError("Review the shared interfaces and provide agreements (use [] for independent workers)", "invalid_graph", 4);
   const runtime = singleGraph(runId, { ...task, inputArtifacts: [] });
   const workerIds = new Set(workers.map((node) => node.nodeId));
   if ([BASELINE_NODE, CONVENTION_NODE, ...runtime.nodes.slice(1).map((node) => node.nodeId)]
@@ -371,6 +375,7 @@ export function compileGraphProposal(
     [from + ":" + to, { from, to, kind: "order" as const }]));
   return compileGraph({
     ...runtime,
+    agreements: agreements ?? [],
     nodes: [
       ...workers.map((node) => ({ ...node, kind: "worker", generation: 0, inputArtifacts: [] })),
       ...runtime.nodes.slice(1),

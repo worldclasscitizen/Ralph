@@ -72,6 +72,13 @@ export const NodeSchema = Type.Object(
   object,
 );
 export type NodeSpec = Static<typeof NodeSchema>;
+const term = Type.String({ minLength: 1, maxLength: 500, pattern: "\\S" });
+const agreement = Type.Object({
+  producer: id, consumer: id, operation: term, input: term, success: term,
+  failure: term, onFailure: term, invariants: Type.Array(term, { minItems: 1, maxItems: 12 }),
+}, object);
+export type WorkerAgreement = Static<typeof agreement>;
+const agreements = Type.Array(agreement, { maxItems: 128 });
 export const GraphSchema = Type.Object(
   {
     schemaVersion: Type.Literal(1),
@@ -82,6 +89,7 @@ export const GraphSchema = Type.Object(
       ["initial", "expansion", "repair", "steering"].map((x) => Type.Literal(x)),
     ),
     nodes: Type.Array(NodeSchema),
+    agreements: Type.Optional(agreements),
     edges: Type.Array(
       Type.Object(
         {
@@ -101,12 +109,14 @@ const proposedWorker = Type.Required(Type.Pick(NodeSchema, [
     "acceptanceCriteria", "requiredCapabilities", "verifierIds", "flow", "budget",
 ], object));
 export const GraphProposalSchema = Type.Object({
+  agreements: Type.Optional(agreements),
   workers: Type.Array(Type.Object({ ...proposedWorker.properties, prerequisites: Type.Optional(prerequisites) }, object), { minItems: 1 }),
   orderDependencies: Type.Array(Type.Object({ from: id, to: id }, object)),
 }, object);
 // Structured-output transports require every object property, while older proposals may omit prerequisites.
 export const GraphProposalOutputSchema = Type.Object({
   ...GraphProposalSchema.properties,
+  agreements,
   workers: Type.Array(Type.Object({ ...proposedWorker.properties, prerequisites }, object), { minItems: 1 }),
 }, object);
 export type GraphProposal = Static<typeof GraphProposalSchema>;

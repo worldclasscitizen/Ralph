@@ -1,3 +1,4 @@
+import { agreementInstructions } from "../graph/agreements.js";
 import { directionConstraint } from "../runtime/direction.js";
 import { saveLoopCheckpoint, loadLoopCheckpoint, loadReviewCheckpoint, saveReviewCheckpoint, type ReviewCheckpoint } from "./state.js";
 import { ConnectionLimits } from "../gateway/limits.js";
@@ -108,6 +109,7 @@ export async function runRalphLoop(context: {
     if (missing.length) throw new RalphError(summary, "prerequisite_unavailable", 10);
   }
   const contract = workerContract(plan.contract, node, input.root);
+  contract.constraints = [...contract.constraints, ...agreementInstructions(plan.graph, node.nodeId)];
   if (plan.arena)
     contract.constraints = [...contract.constraints, "승인된 설계안에서 이 작업 범위에 해당하는 부분: " + plan.arena.design];
   if (plan.designPlan && (node.taskType === "frontend_visual" || node.nodeId === "repair"))

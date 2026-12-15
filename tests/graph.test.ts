@@ -16,6 +16,7 @@ import {
 } from "../src/graph/compiler.js";
 import { reviseGraph } from "../src/graph/revisions.js";
 import { RunStore } from "../src/storage/run-store.js";
+import { agreementInstructions, replaceParticipant } from "../src/graph/agreements.js";
 import { graphPlannerPrompt } from "../src/prompts.js";
 import { validateContract } from "../src/contracts.js";
 import { schedule } from "../src/graph/scheduler.js";
@@ -44,6 +45,11 @@ function graph(): GraphRevision {
     budget: { maxIterations: 6 },
   });
 }
+const rule = {
+  producer: "work", consumer: "test", operation: "publish record", input: "id and name",
+  success: "saved record", failure: "conflict", onFailure: "retain original and ask for a new name",
+  invariants: ["a name occurs at most once"],
+};
 describe("graph compiler", () => {
   it("explains artifact and verifier semantics and still rejects the observed invalid model graphs", () => {
     const contract = validateContract({ taskType: "backend_core", goal: "Implement code", acceptanceCriteria: ["Checks pass"] }, "/fixture");
@@ -72,9 +78,13 @@ describe("graph compiler", () => {
       flow: { inputs: [], outputs: ["src/a.ts"], resources: [] } };
     const consumer = { ...source, nodeId: "test", title: "Verify store", writePaths: ["src/test.ts"],
       flow: { inputs: [{ from: nodeId, path: "src/a.ts" }], outputs: [], resources: [] } };
-    const proposal = { workers: [source, consumer], orderDependencies: [
+    const proposal = { workers: [source, consumer], agreements: [rule], orderDependencies: [
       { from: nodeId, to: "test" }, { from: nodeId, to: "test" },
     ] };
+    for (const agreements of [[], [rule, rule], [{ ...rule, consumer: "missing" }],
+      [{ ...rule, failure: rule.success }], [{ ...rule, onFailure: "  " }], [{ ...rule, invariants: [] }]]) {
+      expect(() => compileGraphProposal({ ...proposal, agreements }, "reviewed", task, envelope)).toThrow();
+    }
     const compiled = compileGraphProposal(proposal, "reviewed", task, envelope);
     expect(compiled).toMatchObject({ runId: "reviewed", revision: 1, reason: "initial" });
     expect(compiled.nodes.map((node) => [node.kind, node.generation])).toEqual([
@@ -86,6 +96,33 @@ describe("graph compiler", () => {
     expect(() => compileGraphProposal({
       ...proposal, workers: [{ ...source, writePaths: ["README.md"] }, consumer],
     }, "reviewed", task, envelope)).toThrow(/outside approval/);
+  });
+  it("keeps behavior agreements parallel and rechecks both participants when terms change", () => {
+    const { nodeId, kind, generation, inputArtifacts, ...task } = graph().nodes[0]!;
+    const producer = { ...task, nodeId, title: "Produce", flow: { inputs: [], outputs: [], resources: [] } };
+    const consumer = { ...structuredClone(producer), nodeId: "test", title: "Consume", writePaths: ["src/view.ts"] };
+    const unrelated = { ...structuredClone(producer), nodeId: "other", title: "Other", writePaths: ["src/doc.ts"] };
+    const proposal = { workers: [producer, consumer, unrelated], agreements: [rule], orderDependencies: [] };
+    expect(() => compileGraphProposal({ ...proposal, agreements: undefined }, "shared", task, envelope)).toThrow(/shared interfaces/);
+    expect(compileGraphProposal({ ...proposal, agreements: [] }, "independent", task, envelope).agreements).toEqual([]);
+    const g = compileGraphProposal(proposal, "shared", task, envelope);
+    expect(g.edges.every(e => !["test", "work", "other"].includes(e.to))).toBe(true);
+    expect(agreementInstructions(g, "work")).toEqual(agreementInstructions(g, "test"));
+    expect(agreementInstructions(g, "repair")).toEqual(agreementInstructions(g));
+    expect(agreementInstructions(g, "other")).toEqual([]);
+    expect(agreementInstructions(g, "test")[0]).toContain(rule.onFailure);
+    expect(replaceParticipant(g, "work", "recover-1")![0]).toMatchObject({producer: "recover-1", consumer: "test"});
+    expect(replaceParticipant(g, "test", "recover-2")![0]).toMatchObject({producer: "work", consumer: "recover-2"});
+    const next = reviseGraph(g, { ...g, agreements: [{ ...rule, failure: "conflict or invalid" }] }, {}, envelope);
+    expect(next.nodes.slice(0, 3).map(n => n.generation)).toEqual([1, 1, 0]);
+    expect(() => reviseGraph(g, { ...g, agreements: undefined }, {}, envelope)).toThrow(/agreements/);
+    const shared = structuredClone(g);
+    shared.nodes[0]!.flow!.resources.push({id:"report", access:"write"});
+    shared.nodes[1]!.flow!.resources.push({id:"report", access:"read"});
+    expect(() => compileGraph({ ...shared, agreements: [] }, envelope)).toThrow(/Missing behavior/);
+    expect(compileGraph(shared, envelope).agreements).toEqual([rule]);
+    shared.nodes[1]!.flow!.resources[0]!.access = "write";
+    expect(compileGraph(shared, envelope).agreements).toEqual([rule]);
   });
   it("rejects invalid references, cycles, duplicate IDs and unverified writes", () => {
     const g = graph();

@@ -25,7 +25,7 @@ try {
           title: worker.nodeId === "left" ? "Implement sum" : "Normalize labels",
           flow: { inputs: [], outputs: worker.writePaths, resources: [] },
         }));
-      text = JSON.stringify({ workers, orderDependencies: [] });
+      text = JSON.stringify({ workers, agreements: [], orderDependencies: [] });
     }
     else if (request.role === "worker") {
       for (const file of request.writePaths ?? Object.keys(solutions)) if (solutions[file]) await writeFile(join(request.projectRoot, file), solutions[file]);

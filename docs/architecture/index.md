@@ -1,6 +1,6 @@
 # Graph execution architecture
 
-Ralph executes the dependency graph locally. Each worker runs its own improvement loop, and the run supervisor is the sole writer of execution state. This guide describes the Ralph 0.4.5 runtime.
+Ralph executes the dependency graph locally. Each worker runs its own improvement loop, and the run supervisor is the sole writer of execution state. This guide describes the Ralph 0.4.6 runtime.
 
 ## Contracts and identities
 
@@ -25,6 +25,8 @@ Task playbooks give the planner, workers, and reviewers evidence requirements fo
 ## Compilation and scheduling
 
 `compileGraph` rejects duplicate IDs, unknown references, cycles, unapproved paths, traversal, unavailable declared capabilities, unknown verification commands, and workers disconnected from final integration/validation. The compiler builds each node’s inputs before the node runs.
+
+When workers implement opposite sides of an interface, the planner defines a shared operation with its input, success result, failure signal, caller response and invariants. Ralph rejects missing rules for declared file handoffs or conflicting shared resources, unknown participants, duplicate operations and identical success and failure signals. The planner must identify implicit interactions that cannot be inferred from file paths. Both workers and the final reviewer receive the same terms. A shared interface does not create an ordering edge. Changing a rule invalidates both participants and their dependents. Older approved graphs without the field remain readable.
 
 The planner returns a structured proposal for worker jobs. Ralph builds the integration and verification nodes and records whether each proposal passed its graph checks. Workers can declare output files, which producer supplies each input, and shared resources. The compiler validates the file paths and inserts artifact dependencies for explicit file handoffs. New proposals with overlapping writers require approved ordering through an artifact dependency. Legacy graphs retain the automatic dependency behavior. The scheduler keeps nodes that conflict over a declared shared resource from running together. A producer must provide its declared output before the consumer can use it.
 
