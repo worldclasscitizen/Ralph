@@ -1,0 +1,329 @@
+{
+  "schemaVersion": 2,
+  "kind": "end_to_end",
+  "subject": {
+    "version": "0.4.5",
+    "sourceCommit": "3cc7f1e1851aea8b6c6a1a24a5c5a7a3988d7137",
+    "sourceTree": "4f138c98fe89934331ad52aeff19fd2bcfb82570",
+    "runtimeDigest": "42e1ea12690cd95165cee635e1c3d32dc23af5d435a4726fef531af767a1e886",
+    "dependencyDigest": "6db1a9a1148fc8cc96ca46de52dd4688cdc9dd3c9337a4ec74dad1563bbadd15",
+    "testDigest": "75dbd134a7c8397863942d423e4deab805f1c98c3d999564b19c8b59fc2e025e"
+  },
+  "checkedAt": "2026-12-15T13:33:06.872Z",
+  "runner": {
+    "platform": "darwin",
+    "node": "v26.7.0"
+  },
+  "status": "pass",
+  "checks": [
+    {
+      "name": "generated_contract_and_dag",
+      "passed": true
+    },
+    {
+      "name": "exact_plan_approval",
+      "passed": true
+    },
+    {
+      "name": "isolated_scoped_workers",
+      "passed": true
+    },
+    {
+      "name": "behavior_and_independent_review",
+      "passed": true
+    },
+    {
+      "name": "integration_and_final_validation",
+      "passed": true
+    },
+    {
+      "name": "branch_delivery_completed",
+      "passed": true
+    },
+    {
+      "name": "external_oracle_and_frozen_tests",
+      "passed": true
+    },
+    {
+      "name": "persistent_live_allowance",
+      "passed": true
+    }
+  ],
+  "details": {
+    "mode": "live",
+    "subject": {
+      "version": "0.4.5",
+      "sourceCommit": "3cc7f1e1851aea8b6c6a1a24a5c5a7a3988d7137",
+      "sourceTree": "4f138c98fe89934331ad52aeff19fd2bcfb82570",
+      "runtimeDigest": "42e1ea12690cd95165cee635e1c3d32dc23af5d435a4726fef531af767a1e886",
+      "dependencyDigest": "6db1a9a1148fc8cc96ca46de52dd4688cdc9dd3c9337a4ec74dad1563bbadd15",
+      "testDigest": "75dbd134a7c8397863942d423e4deab805f1c98c3d999564b19c8b59fc2e025e"
+    },
+    "model": "gpt-6.2-sol",
+    "cliVersion": "codex-cli 0.177.4",
+    "passed": true,
+    "status": "completed",
+    "runId": "run-0b65375a-b983-46b0-92a8-17cdf9681903",
+    "resultHead": "ccaba3ff140c0e7852bdcb6d83292420f80e2223",
+    "workerCount": 2,
+    "nodes": [
+      {
+        "nodeId": "sum-non-negative",
+        "kind": "worker",
+        "iteration": 1,
+        "inputHead": "80e6468495997b935bf6879415a379312b10176b",
+        "outputHead": "550c0bf6237637aafc7027d1c2a581777ed91529",
+        "evidenceIds": [
+          "0cacccbcae4cef749ed85cf1680e5e7aded9c542dc614324263a2634d2210bfc"
+        ]
+      },
+      {
+        "nodeId": "normalize-label",
+        "kind": "worker",
+        "iteration": 1,
+        "inputHead": "396cc61786304ff1ff68fa2b63f6244a31caab65",
+        "outputHead": "98c25dea9c51d39afb0698fd4c7ac535fc5c575d",
+        "evidenceIds": [
+          "983b182d5d79ed8edf7161b931e5fca1a61a8a98906723b149be8aa0d107fa4a"
+        ]
+      },
+      {
+        "nodeId": "integrate",
+        "kind": "integrate",
+        "iteration": 0,
+        "inputHead": "0409491b66240bdec07f6c33f10271bb6eeb192d",
+        "outputHead": "103a521cdd815241be6f6f5a0ccf2dfe6250097a",
+        "evidenceIds": []
+      },
+      {
+        "nodeId": "validate",
+        "kind": "validate",
+        "iteration": 0,
+        "inputHead": "0409491b66240bdec07f6c33f10271bb6eeb192d",
+        "outputHead": "103a521cdd815241be6f6f5a0ccf2dfe6250097a",
+        "evidenceIds": [
+          "31c5e89831103db72cbf3ac1bd47ce313251c44d63537d834082b626e0a342b0"
+        ]
+      }
+    ],
+    "invocationRoles": [
+      {
+        "nodeId": "contract-planner",
+        "role": "contractPlanner"
+      },
+      {
+        "nodeId": "contract-critic",
+        "role": "critic"
+      },
+      {
+        "nodeId": "graph-planner",
+        "role": "contractPlanner"
+      },
+      {
+        "nodeId": "sum-non-negative",
+        "role": "worker"
+      },
+      {
+        "nodeId": "normalize-label",
+        "role": "worker"
+      },
+      {
+        "nodeId": "sum-non-negative",
+        "role": "critic"
+      },
+      {
+        "nodeId": "normalize-label",
+        "role": "critic"
+      },
+      {
+        "nodeId": "normalize-label",
+        "role": "adjudicator"
+      },
+      {
+        "nodeId": "validate",
+        "role": "critic"
+      }
+    ],
+    "eventCount": 211,
+    "calls": 9,
+    "durationMs": 229876,
+    "injectedContract": false,
+    "injectedGraph": false,
+    "allowance": {
+      "schemaVersion": 2,
+      "releaseId": "ralph-0.4.5",
+      "maxCalls": null,
+      "maxActiveMs": 1800000,
+      "apiSpendUsd": 0,
+      "calls": 13,
+      "activeMs": 243681,
+      "pending": null,
+      "attempts": [
+        {
+          "attemptId": "d70e42c4-acc6-4465-8189-41678de45589",
+          "purpose": "conformance/probe",
+          "durationMs": 4868,
+          "outcome": "returned",
+          "usage": {
+            "inputTokens": 18048,
+            "outputTokens": 16,
+            "cachedTokens": 12928,
+            "reasoningTokens": 0,
+            "totalTokens": 18064
+          }
+        },
+        {
+          "attemptId": "df360d55-00ff-4fa1-a3b0-0ac794143d78",
+          "purpose": "conformance/worker",
+          "durationMs": 8589,
+          "outcome": "returned",
+          "usage": {
+            "inputTokens": 37127,
+            "outputTokens": 125,
+            "cachedTokens": 31390,
+            "reasoningTokens": 0,
+            "totalTokens": 37252
+          }
+        },
+        {
+          "attemptId": "19148727-10cb-4455-9df2-1ecc05309f4d",
+          "purpose": "conformance/isolated",
+          "durationMs": 5399,
+          "outcome": "returned",
+          "usage": {
+            "inputTokens": 18049,
+            "outputTokens": 12,
+            "cachedTokens": 12928,
+            "reasoningTokens": 0,
+            "totalTokens": 18061
+          }
+        },
+        {
+          "attemptId": "2ff8f4ef-15ed-4382-a9b4-ef13e966e190",
+          "purpose": "conformance/cancel",
+          "durationMs": 244,
+          "outcome": "failed",
+          "usage": null
+        },
+        {
+          "attemptId": "013502e8-7c0d-48fb-ac59-cc4a9471cf8a",
+          "purpose": "functional/contract-planner/contractPlanner",
+          "durationMs": 20795,
+          "outcome": "returned",
+          "usage": {
+            "inputTokens": 43030,
+            "outputTokens": 736,
+            "cachedTokens": 34032,
+            "reasoningTokens": 0,
+            "totalTokens": 43766
+          }
+        },
+        {
+          "attemptId": "802c3556-92b6-45f0-a805-203aa647c9d6",
+          "purpose": "functional/contract-critic/critic",
+          "durationMs": 15214,
+          "outcome": "returned",
+          "usage": {
+            "inputTokens": 63550,
+            "outputTokens": 378,
+            "cachedTokens": 53958,
+            "reasoningTokens": 0,
+            "totalTokens": 63928
+          }
+        },
+        {
+          "attemptId": "351f92b1-8177-4089-a4d0-638004258ca4",
+          "purpose": "functional/graph-planner/contractPlanner",
+          "durationMs": 25320,
+          "outcome": "returned",
+          "usage": {
+            "inputTokens": 43144,
+            "outputTokens": 884,
+            "cachedTokens": 20830,
+            "reasoningTokens": 0,
+            "totalTokens": 44028
+          }
+        },
+        {
+          "attemptId": "68a93183-4bec-4cfa-8bf2-f4860659ea68",
+          "purpose": "functional/sum-non-negative/worker",
+          "durationMs": 25313,
+          "outcome": "returned",
+          "usage": {
+            "inputTokens": 82569,
+            "outputTokens": 758,
+            "cachedTokens": 74121,
+            "reasoningTokens": 0,
+            "totalTokens": 83327
+          }
+        },
+        {
+          "attemptId": "1d7bf978-21a7-4fed-9911-0bb928837b2e",
+          "purpose": "functional/normalize-label/worker",
+          "durationMs": 23230,
+          "outcome": "returned",
+          "usage": {
+            "inputTokens": 82371,
+            "outputTokens": 666,
+            "cachedTokens": 74051,
+            "reasoningTokens": 20,
+            "totalTokens": 83037
+          }
+        },
+        {
+          "attemptId": "145200a5-a8c8-474d-aec3-5ed0e3246f45",
+          "purpose": "functional/sum-non-negative/critic",
+          "durationMs": 24401,
+          "outcome": "returned",
+          "usage": {
+            "inputTokens": 23354,
+            "outputTokens": 912,
+            "cachedTokens": 0,
+            "reasoningTokens": 0,
+            "totalTokens": 24266
+          }
+        },
+        {
+          "attemptId": "4b3f598e-c8d1-49a9-beba-a2e5a6e8b1fe",
+          "purpose": "functional/normalize-label/critic",
+          "durationMs": 28057,
+          "outcome": "returned",
+          "usage": {
+            "inputTokens": 23300,
+            "outputTokens": 1162,
+            "cachedTokens": 0,
+            "reasoningTokens": 0,
+            "totalTokens": 24462
+          }
+        },
+        {
+          "attemptId": "7cdd71ef-9644-40b6-aa52-303c5172151a",
+          "purpose": "functional/normalize-label/adjudicator",
+          "durationMs": 30335,
+          "outcome": "returned",
+          "usage": {
+            "inputTokens": 23301,
+            "outputTokens": 1249,
+            "cachedTokens": 0,
+            "reasoningTokens": 0,
+            "totalTokens": 24550
+          }
+        },
+        {
+          "attemptId": "0c6a572f-6c66-4456-be5e-6440124de87e",
+          "purpose": "functional/validate/critic",
+          "durationMs": 31916,
+          "outcome": "returned",
+          "usage": {
+            "inputTokens": 23773,
+            "outputTokens": 1306,
+            "cachedTokens": 0,
+            "reasoningTokens": 0,
+            "totalTokens": 25079
+          }
+        }
+      ]
+    },
+    "scope": "Recorded platform, Node and model, fresh Codex CLI sessions through the metered generic-process bridge. Natural-language contract and DAG, independent worktrees, scoped behavior checks, independent assessments and external oracle. Single connection concurrency remains one."
+  }
+}
