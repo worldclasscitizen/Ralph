@@ -286,7 +286,7 @@ export async function runRalphLoop(context: {
     const reviewRoutes = benchmark ? todoCrossReviewRoutes(plan.config, [execution])
       : independent.length && !critic.hardPin ? independent : critic.routes;
     const readAssessment = await assessmentReader(contract.taskType, undefined, benchmark);
-    const askReviewer = async (role: "critic" | "adjudicator", routes: RouteEntry[], hardPin: boolean) => {
+    const askReviewer = async (role: "critic" | "adjudicator", routes: RouteEntry[], hardPin: boolean, prior?: CriticAssessment) => {
       if (rechecking) await gateway.waitForReviewRoute(hardPin ? routes.slice(0, 1) : routes, signal);
       const prompt = await criticPrompt(contract, role === "critic" ? "post" : "adjudication", {
         head: prepared.head,
@@ -295,6 +295,11 @@ export async function runRalphLoop(context: {
         verifier: verifier.summary,
         scope,
         execution,
+        workerReport: prepared.summary.slice(0, 1200),
+        ...(prior ? { recheck: {
+          findings: prior.findings,
+          hardGates: prior.hardGates.filter((gate) => gate.status === "unknown"),
+        } } : {}),
         todoBenchmark: benchmark,
       });
       try {
@@ -336,7 +341,7 @@ export async function runRalphLoop(context: {
         await saveReviewCheckpoint(store, node, prepared);
       }
       const r = routesFor(plan.config, contract, "adjudicator");
-      review = await askReviewer("adjudicator", benchmark ? reviewRoutes : r.routes, r.hardPin);
+      review = await askReviewer("adjudicator", benchmark ? reviewRoutes : r.routes, r.hardPin, review.assessment);
       evaluation = await evaluateAssessment(contract.taskType, review.assessment, evaluationOptions);
     }
     const { assessment, reviewer } = review;

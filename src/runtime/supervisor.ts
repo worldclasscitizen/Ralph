@@ -1,3 +1,4 @@
+import { reviewIntegration, workerReviewEvidence } from "./review-evidence.js";
 import { recoverOwner } from "./recovery.js";
 import { ConnectionLimits } from "../gateway/limits.js";
 import { access, readFile, unlink } from "node:fs/promises";
@@ -603,65 +604,65 @@ export async function startRun(
         nodeId: node.nodeId,
         inputHead: plan.baseHead,
         dependencies: [{ nodeId: parent.nodeId, outcome: parent.outcome, evidenceIds: parent.evidenceIds }],
-        completedWorkers: plan.graph.nodes.filter((n) => n.kind === "worker").map((n) => {
-          // The compiler connects every worker to this final fan-in, and the
-          // scheduler requires completed dependencies before dispatching it.
-          const result = current.nodes[n.nodeId]!.result!;
-          return { nodeId: n.nodeId, outcome: result.outcome, evidenceIds: result.evidenceIds };
-        }),
+        completedWorkers: await Promise.all(plan.graph.nodes.filter((n) => n.kind === "worker")
+          .map((n) => workerReviewEvidence(store, current.nodes[n.nodeId]!.result!))),
       };
       const directions = [...plan.graph.nodes.filter((n) => n.direction).map(directionConstraint), ...agreementInstructions(plan.graph)];
       const reviewContract = directions.length
         ? { ...plan.contract, constraints: [...plan.contract.constraints, ...directions] }
         : plan.contract;
-      const { assessment, evaluation } = await (async () => {
+      const reviewed = await (async () => {
         const readAssessment = await assessmentReader(plan.contract.taskType, plan.contract.playbook);
-        const { routes, hardPin } = routesFor(plan.config, plan.contract, "critic");
-        const reviewRoutes = plan.config.benchmarkRouting === "todo"
-          ? todoCrossReviewRoutes(plan.config, implementedRoutes(plan.graph, current))
-          : routes;
-        await gateway.waitForReviewRoute(hardPin ? reviewRoutes.slice(0, 1) : reviewRoutes, signal);
-        const review = await gateway.invoke(
-          reviewRoutes,
-          {
-            runId: plan.runId,
-            nodeId: node.nodeId,
-            generation: node.generation,
-            role: "critic",
-            ...(reviewContract.playbook ? { playbook: { id: reviewContract.playbook, phase: "review" } } : {}),
-            projectRoot: workspace,
-            outputSchema: readAssessment.schema,
-            evidenceOnly: true,
-            ...(verification.images ? { imagePaths: verification.images } : {}),
-            prompt: (await criticPrompt(reviewContract, "post", {
-              head: await gitHead(workspace),
-              status: await gitStatus(workspace),
-              diff,
-              verifier: verification.summary,
-              scope,
-            })) + "\n" + conventionGuidance(plan.conventions?.independent ? undefined : plan.conventions),
-          },
-          signal,
-          readAssessment,
-          hardPin,
-        );
-        const assessment = readAssessment(review.result.text);
-        const evaluation = await evaluateAssessment(plan.contract.taskType, assessment, {
-          workerOk: true,
-          verifierOk: verification.ok,
-          playbook: plan.contract.playbook,
+        return reviewIntegration(async (recheck) => {
+          const role = recheck ? "adjudicator" : "critic";
+          const { routes, hardPin } = routesFor(plan.config, plan.contract, role);
+          const reviewRoutes = plan.config.benchmarkRouting === "todo"
+            ? todoCrossReviewRoutes(plan.config, implementedRoutes(plan.graph, current))
+            : routes;
+          await gateway.waitForReviewRoute(hardPin ? reviewRoutes.slice(0, 1) : reviewRoutes, signal);
+          const review = await gateway.invoke(
+            reviewRoutes,
+            {
+              runId: plan.runId,
+              nodeId: node.nodeId,
+              generation: node.generation,
+              role,
+              ...(reviewContract.playbook ? { playbook: { id: reviewContract.playbook, phase: "review" } } : {}),
+              projectRoot: workspace,
+              outputSchema: readAssessment.schema,
+              evidenceOnly: true,
+              ...(verification.images ? { imagePaths: verification.images } : {}),
+              prompt: (await criticPrompt(reviewContract, recheck ? "adjudication" : "post", {
+                recheck,
+                head: await gitHead(workspace),
+                status: await gitStatus(workspace),
+                diff,
+                verifier: verification.summary,
+                scope,
+              })) + "\n" + conventionGuidance(plan.conventions?.independent ? undefined : plan.conventions),
+            },
+            signal,
+            readAssessment,
+            hardPin,
+          );
+          const assessment = readAssessment(review.result.text);
+          const evaluation = await evaluateAssessment(plan.contract.taskType, assessment, {
+            workerOk: true,
+            verifierOk: verification.ok,
+            playbook: plan.contract.playbook,
+          });
+          return { assessment, evaluation };
         });
-        return { assessment, evaluation };
       })().catch((error) => {
         throw new NodeExecutionError("review", error);
       });
       await verifyHead();
+      const { evaluation } = reviewed;
       const artifactId = await store.putArtifact({
         scope,
         reproduction: { input: verificationInput, head: parent.outputHead, environment, conditions, files },
         verifier: result,
-        assessment,
-        evaluation,
+        ...reviewed,
         diff,
       });
       await store.append(

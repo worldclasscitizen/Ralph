@@ -118,6 +118,15 @@ it("executes the real graph loop in isolated workspaces and delivers once", asyn
   expect(workerEvidence.execution).toMatchObject({ exitCode: 0, connectionId: "mock:process", modelId: "mock-1" });
   const finalEvidence = await store.artifact(state.nodes[validation.nodeId]!.result!.evidenceIds[0]!) as any;
   expect(finalEvidence.scope).toMatchObject({ stage: "integration", completedWorkers: [{ nodeId: worker.nodeId, outcome: "completed", evidenceIds: state.nodes[worker.nodeId]!.result!.evidenceIds }] });
+  const completed = finalEvidence.scope.completedWorkers[0];
+  expect(completed).toMatchObject({
+    inputHead: workerEvidence.inputHead, outputHead: state.nodes[worker.nodeId]!.result!.outputHead,
+    reports: [{
+      ok: true, id: completed.evidenceIds[0], report: workerEvidence.summary,
+      checks: workerEvidence.verifier.commands.map(({ command, exitCode }: any) => ({ command, exitCode })),
+    }],
+  });
+  expect(completed.reports[0].checks[0]).not.toHaveProperty("stdout");
   expect(finalEvidence.verifier.commands.map((c: any) => c.command)).toEqual(expect.arrayContaining(plan.envelope.verifierIds));
   expect(
     (await readFile(join(root, "ralph-smoke.txt"), "utf8")).replaceAll(
@@ -1273,3 +1282,38 @@ it.each(["repair", "dependency"] as const)(
     }
   },
 );
+
+it.each([true, false])("rechecks missing integration evidence once without rewriting the implementation (resolved %s)", async (resolved) => {
+  const { root, contract } = await fixture();
+  const plan = approvePlan(await planRun(root, contract.goal, { contract, mode: "single" }));
+  const invoke = ProviderGateway.prototype.invoke;
+  const roles: string[] = [];
+  const provider = vi.spyOn(ProviderGateway.prototype, "invoke").mockImplementation(async function (this: ProviderGateway, ...args) {
+    const request = args[1];
+    const response = await invoke.apply(this, args);
+    if (request.nodeId !== "validate") return response;
+    roles.push(request.role);
+    if (request.role === "adjudicator") {
+      expect(request.prompt).toContain("no logged proof");
+      if (resolved) return response;
+    }
+    const report = JSON.parse(response.result.text);
+    report.findings = [{ category: "evidence_gap", severity: "medium", paths: [], summary: "no logged proof", evidence: ["missing record"] }];
+    response.result.text = JSON.stringify(report);
+    return response;
+  });
+  try {
+    const state = await startRun(plan);
+    expect(state.status, state.message).toBe(resolved ? "completed" : "awaiting_input");
+    expect(roles).toEqual(["critic", "adjudicator"]);
+    expect(state.nodes.repair).toBeUndefined();
+    expect(state.nodes.work?.iteration).toBe(1);
+    const store = await storeFor(root, plan.runId);
+    expect(await store.artifact(state.nodes.validate!.result!.evidenceIds[0]!)).toMatchObject({
+      initialReview: { evaluation: { verdict: "needs_operator" } },
+      evaluation: { verdict: resolved ? "pass" : "needs_operator" },
+    });
+  } finally {
+    provider.mockRestore();
+  }
+});

@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { CriticAssessment, EvaluationResult, TaskType } from "./types.js";
+import { FINDING_CATEGORIES, type CriticAssessment, type EvaluationResult, type TaskType } from "./types.js";
 import { PLAYBOOKS, type PlaybookId } from "./playbooks.js";
 import { parseJsonObject } from "./util.js";
 import { Type } from "@sinclair/typebox";
@@ -77,21 +77,26 @@ export async function evaluateAssessment(
   }
   if (!options.workerOk) hardGateFailures.push("worker_execution_failed");
   if (!options.verifierOk) hardGateFailures.push("deterministic_verifier_failed");
-  const blockingFinding = assessment.findings.some((finding) => finding.severity === "critical");
+  for (const finding of assessment.findings) {
+    if (finding.category === "evidence_gap") hardGateUnknown.push("finding:evidence_gap");
+    else if (finding.category && finding.category !== "polish") hardGateFailures.push("finding:" + finding.category);
+    else if (finding.severity === "critical") hardGateFailures.push("finding:critical");
+  }
   const threshold = options.threshold ?? 85;
   let verdict: EvaluationResult["verdict"] = "retry";
   let reason = `점수 ${score.toFixed(1)}점으로 통과선 ${threshold}점에 미달했습니다.`;
-  if (hardGateUnknown.length) {
+  if (hardGateFailures.length) {
+    const defect = assessment.findings.find((item) => hardGateFailures.includes("finding:" + item.category) || item.severity === "critical");
+    reason = defect ? "필수 수정 사항이 있습니다. " + defect.summary :
+      "필수 검사를 통과하지 못했습니다. " + hardGateFailures.join(", ");
+  } else if (hardGateUnknown.length) {
     verdict = "needs_operator";
-    reason = `Hard Gate 근거가 확인되지 않았습니다: ${hardGateUnknown.join(", ")}`;
-  } else if (hardGateFailures.length || blockingFinding) {
-    verdict = "retry";
-    reason = `해결되지 않은 Hard Gate 또는 치명적 finding이 있습니다: ${hardGateFailures.join(", ") || "critical finding"}`;
+    reason = "확인이 필요한 근거가 남았습니다. " + (assessment.findings.find((item) => item.category === "evidence_gap")?.summary ?? hardGateUnknown.join(", "));
   } else if (score >= threshold) {
     verdict = "pass";
     reason = `모든 Hard Gate와 결정적 검증을 통과했고 점수 ${score.toFixed(1)}점입니다.`;
   }
-  return { score: Number(score.toFixed(1)), verdict, hardGateFailures: [...new Set(hardGateFailures)], hardGateUnknown, criterionScores, reason };
+  return { score: Number(score.toFixed(1)), verdict, hardGateFailures: [...new Set(hardGateFailures)], hardGateUnknown: [...new Set(hardGateUnknown)], criterionScores, reason };
 }
 
 export function validateAssessment(value: unknown): value is CriticAssessment {
@@ -101,7 +106,9 @@ export function validateAssessment(value: unknown): value is CriticAssessment {
   const evidence = (items: unknown): items is string[] => Array.isArray(items) && items.length > 0 && items.every((item) => typeof item === "string" && item.trim().length > 0);
   return input.criteria.every((item) => item && typeof item.id === "string" && ["absent", "partial", "verified", "complete"].includes(item.level) && evidence(item.evidence))
     && input.hardGates.every((item) => item && typeof item.id === "string" && ["pass", "fail", "unknown"].includes(item.status) && evidence(item.evidence))
-    && input.findings.every((item) => item && ["low", "medium", "high", "critical"].includes(item.severity) && typeof item.summary === "string" && item.summary.trim().length > 0 && evidence(item.evidence));
+    && input.findings.every((item) => item && FINDING_CATEGORIES.includes(item.category)
+      && Array.isArray(item.paths) && item.paths.every((path) => typeof path === "string" && path.trim().length > 0)
+      && ["low", "medium", "high", "critical"].includes(item.severity) && typeof item.summary === "string" && item.summary.trim().length > 0 && evidence(item.evidence));
 }
 
 export function readAssessment(text: string): CriticAssessment {
@@ -149,6 +156,8 @@ export async function assessmentReader(task: TaskType, playbook?: PlaybookId, de
     criteria: Type.Object(Object.fromEntries(criteria.map((id) => [id, score])), object),
     hardGates: Type.Object(Object.fromEntries(gates.map((id) => [id, gate])), object),
     findings: Type.Array(Type.Object({
+      category: literals([...FINDING_CATEGORIES]),
+      paths: Type.Array(Type.String()),
       severity: literals(["low", "medium", "high", "critical"]),
       summary: Type.String(), evidence,
     }, object)),
@@ -157,6 +166,6 @@ export async function assessmentReader(task: TaskType, playbook?: PlaybookId, de
 }
 
 export function needsBoundaryAdjudication(result: EvaluationResult): boolean {
-  if (result.hardGateUnknown.length > 0) return true;
-  return result.hardGateFailures.length === 0 && result.score >= 80 && result.score <= 90;
+  if (result.hardGateFailures.length) return false;
+  return result.hardGateUnknown.length > 0 || (result.score >= 80 && result.score <= 90);
 }
