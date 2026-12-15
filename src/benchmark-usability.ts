@@ -97,8 +97,8 @@ export async function openTodoUsability(
   if (options.beforeRepair && entries.length !== 1) throw new Error("복구 전후 비교에는 실행 ID 하나가 필요합니다.");
   if (entries.length === 2 && entries[0]!.id === entries[1]!.id) throw new Error("비교할 다른 실행을 지정해 주세요.");
   const previewInputs = await Promise.all(entries.map(async (result, index) => {
-    if (!/^bench-[a-z0-9-]+$/.test(result.id) || !/^ralph-todo-app-v[23]$/.test(result.suite))
-      throw new Error("Todo v2 또는 v3의 실행이 필요합니다.");
+    if (!/^bench-[a-z0-9-]+$/.test(result.id) || !/^ralph-todo-app-v[234]$/.test(result.suite))
+      throw new Error("Todo v2, v3 또는 v4의 실행이 필요합니다.");
     const observation = result.observations.find((item) => item.caseId === "todo-app" && item.repetition === repetition);
     const root = observation?.projectRoot;
     if (observation?.ralphStatus !== "pass" || !root)

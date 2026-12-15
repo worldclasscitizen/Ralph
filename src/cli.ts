@@ -1159,7 +1159,7 @@ async function commandBenchmark(args: string[]): Promise<void> {
     const keep = takeOption(args, "--keep");
     const caseId = takeOption(args, "--case");
     const repetitions = Number(takeOption(args, "--repetitions") ??
-      (suite && ["todo", "todo-v1", "todo-v2", "todo-v3"].includes(suite) ? 1 : 5));
+      (suite && ["todo", "todo-v1", "todo-v2", "todo-v3", "todo-v4"].includes(suite) ? 1 : 5));
     if (!Number.isInteger(repetitions) || repetitions < 1 || repetitions > 20)
       throw new RalphError(
         "--repetitions는 1~20 정수여야 합니다.",

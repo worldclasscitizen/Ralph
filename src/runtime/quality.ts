@@ -4,7 +4,8 @@ import type { TaskContract } from "../types.js";
 import { BASELINE_NODE } from "../playbooks.js";
 import { RalphError } from "../util.js";
 import type { RunStore } from "../storage/run-store.js";
-import { mkdtemp } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdtemp, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { runCommand } from "../util.js";
@@ -13,10 +14,11 @@ import { hashProjectFile } from "./prerequisites.js";
 
 type CommandResult = VerifierResult["commands"][number];
 const TODO_BROWSER = fileURLToPath(new URL("../../assets/benchmarks/todo-browser-check.mjs", import.meta.url));
+export const TODO_BROWSER_V4 = fileURLToPath(new URL("../../assets/benchmarks/todo-browser-v4.mjs", import.meta.url));
 export const TODO_BROWSER_V3 = fileURLToPath(new URL("../../assets/benchmarks/todo-browser-scenarios.mjs", import.meta.url));
 
-export async function preflightTodoBrowser(version?: 3) {
-  const script = version === 3 ? TODO_BROWSER_V3 : TODO_BROWSER;
+export async function preflightTodoBrowser(version?: 3 | 4) {
+  const script = version === 4 ? TODO_BROWSER_V4 : version === 3 ? TODO_BROWSER_V3 : TODO_BROWSER;
   const result = await runCommand(process.execPath, [script, "--preflight"], { timeoutMs: 15_000 });
   if (result.exitCode !== 0) throw new RalphError(
     "The Todo benchmark needs Playwright and Chromium available to Ralph. Use the Ralph source checkout with its development dependencies and run npx playwright install chromium.",
@@ -25,14 +27,16 @@ export async function preflightTodoBrowser(version?: 3) {
   return result.stdout.trim() || undefined;
 }
 
-export async function verifyTodoBrowser(store: RunStore, root: string, head: string, signal: AbortSignal, version?: 2 | 3) {
+export async function verifyTodoBrowser(store: RunStore, root: string, head: string, signal: AbortSignal, version?: 2 | 3 | 4) {
   const output = await mkdtemp(join(store.directory, "browser-evidence-"));
-  const script = version === 3 ? TODO_BROWSER_V3 : TODO_BROWSER;
-  const result = await runCommand(process.execPath, [script, root, output, ...(version === 2 ? ["--v2"] : [])],
+  const script = version === 4 ? TODO_BROWSER_V4 : version === 3 ? TODO_BROWSER_V3 : TODO_BROWSER;
+  const result = await runCommand(process.execPath, [script, root, output, ...(version === 4 ? ["--design-captures"] : version === 2 ? ["--v2"] : [])],
     { cwd: root, signal, timeoutMs: 45_000 });
   const report = result.stdout.trim() || result.stderr.trim();
+  const images = version === 4 && result.exitCode === 0
+    ? await verifiedFrames(output, report) : undefined;
   return {
-    ok: result.exitCode === 0,
+    ok: result.exitCode === 0, images,
     summary: `Todo integrated Chromium verification (exit ${result.exitCode}, commit ${head}):\n${report}\nEvidence directory: ${output}`,
   };
 }
@@ -94,4 +98,20 @@ export async function comparePlaybookProof(store: RunStore, contract: TaskContra
     (proof.direction === "lower" ? changed >= baseline : changed <= baseline))
     throw new RalphError("같은 측정 명령에서 요청한 방향의 성능 개선이 확인되지 않았습니다.", "playbook_evidence_missing", 10);
   return "같은 명령으로 측정한 변경 전후 값: " + baseline + " → " + changed;
+}
+
+// Restrict image inputs to the expected frames from the controlled browser runner.
+export async function verifiedFrames(directory: string, report: string) {
+  const expected = new Set(["desktop-empty", "desktop-populated", "desktop-edit", "desktop-completed",
+    "desktop-undo", "mobile-invalid", "mobile-corrected", "mobile-long-title", "mobile-full-title"].map(s => s + ".png"));
+  const images: string[] = [];
+  for (const { file, sha256 } of JSON.parse(report).screenshots) {
+    if (!expected.delete(file)) throw new Error("Unexpected or duplicate browser evidence");
+    const path = join(directory, file);
+    if (createHash("sha256").update(await readFile(path)).digest("hex") !== sha256)
+      throw new Error("Browser evidence changed");
+    images.push(path);
+  }
+  if (expected.size) throw new Error("Missing browser evidence");
+  return images;
 }

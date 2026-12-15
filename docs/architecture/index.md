@@ -1,6 +1,6 @@
 # Graph execution architecture
 
-Ralph executes the dependency graph locally. Each worker runs its own improvement loop, and the run supervisor is the sole writer of execution state. This guide describes the Ralph 0.4.4 runtime.
+Ralph executes the dependency graph locally. Each worker runs its own improvement loop, and the run supervisor is the sole writer of execution state. This guide describes the Ralph 0.4.5 runtime.
 
 ## Contracts and identities
 

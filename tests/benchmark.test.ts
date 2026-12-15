@@ -177,12 +177,16 @@ it("retains one private versioned text record per benchmark after deleting its a
   }
 });
 
-it("keeps the original Todo briefs and selects v3 with the todo alias", async () => {
+it("keeps the original Todo briefs and selects v4 with the todo alias", async () => {
   const original = await loadBenchmarkSuite(resolveSuitePath("todo-v1"));
   const current = await loadBenchmarkSuite(resolveSuitePath("todo-v2"));
-  const v3 = await loadBenchmarkSuite(resolveSuitePath("todo"));
+  const v3 = await loadBenchmarkSuite(resolveSuitePath("todo-v3"));
+  const v4 = await loadBenchmarkSuite(resolveSuitePath("todo"));
   expect(current.name).toBe("ralph-todo-app-v2");
-  expect(resolveSuitePath("todo")).toBe(resolveSuitePath("todo-v3"));
+  expect(resolveSuitePath("todo")).toBe(resolveSuitePath("todo-v4"));
+  expect(v4.name).toBe("ralph-todo-app-v4");
+  expect(v4.cases[0]?.seedFiles["AGENTS.md"]).toContain("conflicting undo");
+  expect(v3.cases[0]?.seedFiles["AGENTS.md"]).not.toContain("conflicting undo");
   expect(v3.name).toBe("ralph-todo-app-v3");
   expect(v3.cases[0]?.acceptanceCriteria.join(" ")).toMatch(/320 CSS px.*전체 제목 보기/);
   expect(original.cases[0]?.request).toContain("인디고 포인트");
@@ -227,7 +231,7 @@ it("requires a captured v3 screen for each visual finding", () => {
     .toThrow(/화면 근거/);
 });
 
-it("uses five matching Todo v3 runs for a speed and cost recommendation", () => {
+it.each(["v3", "v4"])("uses five matching Todo %s runs for a speed and cost recommendation", (version) => {
   const run = (id: string, count: number, durationMs: number, estimatedCostUsd: number): BenchmarkResult => {
     const observations = Array.from({ length: count }, (_, index) => ({
       caseId: "todo-app", repetition: index + 1, qualifiedSuccess: true, ralphStatus: "pass", hiddenVerifierPassed: true,
@@ -235,7 +239,7 @@ it("uses five matching Todo v3 runs for a speed and cost recommendation", () => 
       modelCalls: 3, pricedCalls: 3, costBasis: "reference" as const,
     }));
     return {
-      schemaVersion: 1, id, suite: "ralph-todo-app-v3", startedAt: "", endedAt: "", repetitions: count,
+      schemaVersion: 1, id, suite: "ralph-todo-app-" + version, startedAt: "", endedAt: "", repetitions: count,
       conditions: { workloadHash: "v3", settingsHash: "same", lowDifficultyCases: [] },
       observations, summary: summarizeBenchmark(observations),
     };
@@ -314,4 +318,27 @@ it("does not treat absent token measurements as a Pareto improvement", () => {
   expect(
     compareBenchmarkResults(baseline, candidate).tokenMeanDelta,
   ).toBeNull();
+});
+
+it("binds v4 proof to the exact nine files and rejects missing or changed captures", async () => {
+  const root = await mkdtemp(join(tmpdir(), "ralph-v4-proof-"));
+  const { createHash } = await import("node:crypto");
+  try {
+    const screenshots = [];
+    for (const state of ["desktop-empty", "desktop-populated", "desktop-edit", "desktop-completed",
+      "desktop-undo", "mobile-invalid", "mobile-corrected", "mobile-long-title", "mobile-full-title"]) {
+      const file = state + ".png";
+      await writeFile(join(root, file), state);
+      screenshots.push({ file, sha256: createHash("sha256").update(state).digest("hex") });
+    }
+    const parse = (items: unknown[]) => quality.verifiedFrames(root, JSON.stringify({ screenshots: items }));
+    expect(await parse(screenshots)).toHaveLength(9);
+    await expect(parse(screenshots.slice(1))).rejects.toThrow(/Missing/);
+    await expect(parse([...screenshots, screenshots[0]])).rejects.toThrow(/duplicate/);
+    await expect(parse([{ file: "../escape" }])).rejects.toThrow(/Unexpected/);
+    await writeFile(join(root, screenshots[0]!.file), "changed");
+    await expect(parse(screenshots)).rejects.toThrow(/changed/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });

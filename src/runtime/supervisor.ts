@@ -555,7 +555,7 @@ export async function startRun(
       const conditions = plan.contract.playbookProof ? await proofConditions(workspace, plan.contract) : undefined;
       const environment = conditions?.environment ?? verificationEnvironment();
       const files = await verificationFiles(workspace, plan.contract.requiredArtifacts);
-      let result: VerifierResult | undefined;
+      let result: (VerifierResult & { images?: string[] }) | undefined;
       try {
         const receipt = JSON.parse(await readFile(verificationReceipt, "utf8"));
         const evidence = await store.artifact(receipt.artifactId) as { input: string; result: VerifierResult; environment?: typeof environment; conditions?: typeof conditions; files?: typeof files };
@@ -581,6 +581,7 @@ export async function startRun(
         if (result.ok && plan.config.benchmarkRouting === "todo") {
           const browser = await verifyTodoBrowser(store, workspace, parent.outputHead!, signal, plan.config.todoBenchmarkVersion);
           result.ok = browser.ok;
+          if (browser.images) result.images = browser.images;
           result.summary += "\n" + browser.summary;
         }
         await verifyHead();
@@ -630,6 +631,7 @@ export async function startRun(
             projectRoot: workspace,
             outputSchema: readAssessment.schema,
             evidenceOnly: true,
+            ...(verification.images ? { imagePaths: verification.images } : {}),
             prompt: (await criticPrompt(reviewContract, "post", {
               head: await gitHead(workspace),
               status: await gitStatus(workspace),

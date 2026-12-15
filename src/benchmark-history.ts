@@ -51,7 +51,7 @@ export async function writeBenchmarkHistory(result: BenchmarkResult, checkoutRoo
     `- 전체 소요 시간 ${duration(Date.parse(result.endedAt) - Date.parse(result.startedAt))}`,
     `- 통과 ${successes}/${result.observations.length}회`,
     ...(result.progress ? [`- 마지막 기록 단계 ${stageLabels[result.progress.stage]} · ${result.progress.updatedAt}`] : []),
-    ...(version === "v3" && !result.progress ? [`- 사람 평가 기록은 [usability](usability/)에서 확인`] : []),
+    ...((version === "v3" || version === "v4") && !result.progress ? [`- 사람 평가 기록은 [usability](usability/)에서 확인`] : []),
     ...(result.arena ? ["- T2·T3 과제에서 Arena 사용"] : []),
     ...(result.conditions ? [`- 비교 조건 ${result.conditions.settingsHash}`, `- 비교 과제 ${result.conditions.workloadHash}`] : []),
     ...(result.summary.firstPlanPassRate !== undefined
@@ -79,7 +79,7 @@ export async function writeBenchmarkHistory(result: BenchmarkResult, checkoutRoo
   for (const { caseId, repetition, design } of result.observations) {
     if (design) lines.push("", `- 디자인 ${tableCell(caseId)} ${repetition}회차: ${design.score === undefined
       ? "미채점 (" + design.status + ")" : design.score + "/100 · " + design.modelId} · ${design.rubricVersion}`);
-    if (version === "v3" && design?.usage) lines.push(`- UI 평가 사용량 ${design.usage.totalTokens ?? "미집계"} 토큰`);
+    if ((version === "v3" || version === "v4") && design?.usage) lines.push(`- UI 평가 사용량 ${design.usage.totalTokens ?? "미집계"} 토큰`);
   }
   for (const { caseId, repetition, failure, timingsMs, routes } of result.observations) {
     if (failure) lines.push("", `- ${caseId} ${repetition}회차 · ${stageLabels[failure.stage]} · ${tableCell(failure.reason)}`);
