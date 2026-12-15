@@ -3,13 +3,13 @@
   "kind": "provider",
   "subject": {
     "version": "0.4.8",
-    "sourceCommit": "60677f30a36e4cad02ccdb4f06dae2dd02d51c5a",
-    "sourceTree": "904f0817aae0ae1698da271d42d9db78d1000578",
-    "runtimeDigest": "4d384761fdc375a7b3e2887f9f27e61e35f79f74da6da78fd945241c548325d8",
+    "sourceCommit": "abf49bd8e943052599a5b254fa10c7ec967e8c0e",
+    "sourceTree": "a9ecb06d741a03f8dcfd344997a064bebe202d6c",
+    "runtimeDigest": "c4990aea35af55597dadc43dc9258fa2240c4b557e4f56eab6ceb0b11416e924",
     "dependencyDigest": "f072dcdb005f313308060e15212d47460c05cf40f87f8b20678dab18baffa627",
     "testDigest": "7119499850b6d1621c6bc517e971018a931e0987dc65af1cbeb8f8b96cdeb921"
   },
-  "checkedAt": "2026-12-15T16:28:39.840Z",
+  "checkedAt": "2026-12-15T16:34:23.806Z",
   "runner": {
     "platform": "darwin",
     "node": "v26.7.0"
@@ -41,44 +41,44 @@
       {
         "name": "structured_output",
         "status": "pass",
-        "durationMs": 5416,
+        "durationMs": 4717,
         "usage": {
-          "inputTokens": 18050,
+          "inputTokens": 18048,
           "outputTokens": 16,
           "cachedTokens": 12928,
           "reasoningTokens": 0,
-          "totalTokens": 18066
+          "totalTokens": 18064
         }
       },
       {
         "name": "file_change_and_deterministic_verification",
         "status": "pass",
-        "durationMs": 8417,
+        "durationMs": 9609,
         "usage": {
-          "inputTokens": 37115,
-          "outputTokens": 99,
-          "cachedTokens": 31398,
+          "inputTokens": 37130,
+          "outputTokens": 124,
+          "cachedTokens": 31410,
           "reasoningTokens": 0,
-          "totalTokens": 37214
+          "totalTokens": 37254
         },
         "artifact": "conformance.txt"
       },
       {
         "name": "fresh_request_isolation",
         "status": "pass",
-        "durationMs": 5214,
+        "durationMs": 4958,
         "usage": {
-          "inputTokens": 18051,
+          "inputTokens": 18049,
           "outputTokens": 12,
-          "cachedTokens": 12928,
+          "cachedTokens": 16256,
           "reasoningTokens": 0,
-          "totalTokens": 18063
+          "totalTokens": 18061
         }
       },
       {
         "name": "cancel_and_await_close",
         "status": "pass",
-        "durationMs": 260,
+        "durationMs": 261,
         "confirmed": "adapter returned after subprocess close"
       }
     ],
