@@ -1,3 +1,4 @@
+import { frozenTestContext } from "../runtime/review-evidence.js";
 import { agreementInstructions } from "../graph/agreements.js";
 import { directionConstraint } from "../runtime/direction.js";
 import { saveLoopCheckpoint, loadLoopCheckpoint, loadReviewCheckpoint, saveReviewCheckpoint, type ReviewCheckpoint } from "./state.js";
@@ -223,6 +224,8 @@ export async function runRalphLoop(context: {
         },
         plan.graph.revision,
       );
+      const tests = await frozenTestContext(input.root, input.inputHead, plan.envelope.verifierIds,
+        node.readPaths, plan.envelope.writePaths, plan.envelope.exclude);
       const outcome = await gateway.invoke(
         routing.routes,
         {
@@ -235,12 +238,12 @@ export async function runRalphLoop(context: {
           projectRoot: input.root,
           prompt: workerPrompt(
             contract,
-            `Task-specific acceptance: ${JSON.stringify(node.acceptanceCriteria)}${context.repairPaths ? `\nAllowed repair files: ${JSON.stringify(context.repairPaths)}` : ""}\n${conventions}\nPrevious verified observations:\n${memory}`,
+            `Task-specific acceptance: ${JSON.stringify(node.acceptanceCriteria)}${context.repairPaths ? `\nAllowed repair files: ${JSON.stringify(context.repairPaths)}` : ""}\n${conventions}\nPrevious verified observations:\n${memory}${tests.prompt}`,
             await gitHead(input.root),
           ),
           compactPrompt: workerPrompt(
             contract,
-            `Preserve every contract requirement. Detailed earlier logs are omitted after context overflow. Inspect the current workspace before acting. Input digest: ${input.inputDigest}. Prior evidence IDs: ${(lastResult?.evidenceIds ?? context.dependencies.flatMap((d) => d.evidenceIds)).join(", ")}.`,
+            `Preserve every contract requirement. Detailed earlier logs are omitted after context overflow. Inspect the current workspace before acting. Input digest: ${input.inputDigest}. Prior evidence IDs: ${(lastResult?.evidenceIds ?? context.dependencies.flatMap((d) => d.evidenceIds)).join(", ")}.${tests.prompt}`,
             await gitHead(input.root),
           ),
           writePaths: editable.writePaths,
@@ -270,6 +273,7 @@ export async function runRalphLoop(context: {
           provider: outcome.route.provider,
         },
         summary: redact(outcome.result.text),
+        testsProvidedBeforeWork: tests.receipts,
         verifierId: await store.putArtifact(verifier),
         environment,
         files,
@@ -293,7 +297,7 @@ export async function runRalphLoop(context: {
         status: await gitStatus(input.root),
         diff,
         verifier: verifier.summary,
-        scope,
+        scope: { ...scope, testsProvidedBeforeWork: prepared.testsProvidedBeforeWork },
         execution,
         workerReport: prepared.summary.slice(0, 1200),
         ...(prior ? { recheck: {
@@ -369,6 +373,7 @@ export async function runRalphLoop(context: {
       scope,
       execution,
       summary: prepared.summary,
+      testsProvidedBeforeWork: prepared.testsProvidedBeforeWork,
       verifier,
       assessment,
       evaluation,

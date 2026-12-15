@@ -1317,3 +1317,38 @@ it.each([true, false])("rechecks missing integration evidence once without rewri
     provider.mockRestore();
   }
 });
+
+it("supplies only small approved tracked tests before edits and retains receipts without test content", async () => {
+  const { root, config, contract } = await fixture();
+  const test = "input.test.mjs";
+  const files = [test, "private.test.mjs", "large.spec.ts", "secret.test.ts", "untracked.test.mjs"];
+  await Promise.all(files.map((path, i) => writeFile(join(root, path),
+    ["// public assertion", "private", "x".repeat(10000), "token=secret-value", "untracked"][i]!)));
+  await git(root, ["add", ...files.slice(0, -1)]);
+  await git(root, ["commit", "-m", "Freeze test cases"]);
+  const { frozenTestContext } = await import("../src/runtime/review-evidence.js");
+  const head = await git(root, ["rev-parse", "HEAD"]);
+  const commands = files.map((path) => "node --test " + path);
+  const context = await frozenTestContext(root, head, commands, files.filter((_, i) => i !== 1), [], []);
+  expect(context.receipts).toEqual([{ path: test, blob: await git(root, ["rev-parse", head + ":" + test]), inputHead: head }]);
+  expect((await frozenTestContext(root, head, commands, [test], [test], [])).receipts).toEqual([]);
+  await rm(join(root, files[4]!));
+  config.verifierCommands.push(commands[0]!);
+  const updated = validateContract({ ...contract, verifierCommands: config.verifierCommands }, root);
+  const plan = approvePlan(await planRun(root, contract.goal, { contract: updated, mode: "single", config }));
+  const call = ProviderGateway.prototype.invoke;
+  const spy = vi.spyOn(ProviderGateway.prototype, "invoke").mockImplementation(async function (this: ProviderGateway, ...args) {
+    if (args[1].role === "worker") {
+      expect(args[1].prompt).toContain("public assertion");
+      expect(args[1].compactPrompt).toContain("public assertion");
+    }
+    return call.apply(this, args);
+  });
+  const state = await startRun(plan).finally(() => spy.mockRestore());
+  expect(state.status, state.message).toBe("completed");
+  const store = await storeFor(root, plan.runId);
+  const evidence = await store.artifact(state.nodes.validate!.result!.evidenceIds[0]!) as any;
+  const reports = evidence.scope.completedWorkers[0].reports;
+  expect(reports[0].testsProvidedBeforeWork).toEqual([{ ...context.receipts[0], inputHead: state.nodes.work!.result!.inputHead }]);
+  expect(JSON.stringify(reports)).not.toContain("public assertion");
+});
