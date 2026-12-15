@@ -1,3 +1,4 @@
+import { eligibleRepairs, issueSummary, type ValidationEvidence } from "./repair-scope.js";
 import { replaceParticipant } from "../graph/agreements.js";
 import {
   covered,
@@ -129,7 +130,7 @@ function parseDecision(text: string): Decision {
 function finalRepair(
   plan: ExecutionPlan,
   instruction: string,
-  writePaths = plan.envelope.writePaths,
+  writePaths: string[],
 ): GraphRevision {
   const graph = plan.graph;
   const original = graph.nodes.filter(
@@ -381,9 +382,11 @@ export async function recoverFailedNode(
       return { graph, requeued: true };
     } };
   }
+  let validation: ValidationEvidence | undefined;
   if (failed.result && ["worker", "validate"].includes(node.kind)) {
     for (const id of failed.result.evidenceIds) {
-      const record = await store.artifact(id) as { evaluation?: { verdict?: string } };
+      const record = await store.artifact(id) as ValidationEvidence;
+      if (node.kind === "validate" && record?.evaluation && record.verifier && record.assessment) validation = record;
       if (record?.evaluation?.verdict === "needs_operator")
         return { waiting: node.nodeId + " · 추가 검토 후에도 필요한 근거를 확인하지 못했습니다. " + error, operator: true };
     }
@@ -413,28 +416,58 @@ export async function recoverFailedNode(
     plan.conventions?.independent && workersDone &&
     integration && state.nodes[integration.nodeId]?.status === "completed"
     ? integratedHead : undefined;
-  if (
-    workersDone &&
-    ["integrate", "validate"].includes(node.kind) &&
-    failed.status === "failed" &&
-    failed.result?.outputHead
-  ) {
-    return proposeRecovery(
-      store,
-      plan,
-      target,
-      finalRepair(
-        plan,
-        `Repair final integration: ${redact(error).slice(0, 1000)}`,
-      ),
-      {
-        action: "repair",
-        diagnosis: redact(error).slice(0, 1000),
-        workerId: "repair",
-        inputHead: failed.result.outputHead,
-      },
-      ["repair"],
-    );
+  const repairHead = workersDone && ["integrate", "validate"].includes(node.kind) &&
+    failed.status === "failed" ? failed.result?.outputHead : undefined;
+  const issue = validation && issueSummary(validation);
+  const candidatesForRepair = repairHead
+    ? await eligibleRepairs(manager.projectRoot, plan, repairHead, reviewerFiles(plan)) : undefined;
+  const previousAttempts: Array<{ signature: string; paths: string[]; instruction: string }> = [];
+  if (repairHead && issue) {
+    for (const event of await store.readAfter()) {
+      if (event.type !== "graph.revised") continue;
+      if (event.payload.graph.reason !== "repair") {
+        previousAttempts.length = 0;
+        continue;
+      }
+      const recovery = event.payload.recovery;
+      if (recovery?.nodeId !== node.nodeId || !recovery.evidenceId) continue;
+      const past = await store.artifact(recovery.evidenceId) as typeof previousAttempts[number];
+      if (past.signature === issue.signature) previousAttempts.push({
+        signature: past.signature, paths: past.paths, instruction: past.instruction,
+      });
+    }
+  }
+  const scopedRepair = async (requested: string[], diagnosis: string, instruction: string): Promise<RecoveryResult> => {
+    const denied = { waiting: node.nodeId + " · 승인된 변경 파일을 특정할 수 없어 자동 수정을 멈췄습니다.", operator: true as const };
+    if (!repairHead || !candidatesForRepair || !requested.length || requested.length > 12 ||
+        !requested.every((path) => candidatesForRepair.has(path))) return denied;
+    let paths: string[];
+    try {
+      paths = repairPaths(plan, target, requested);
+    } catch {
+      return denied;
+    }
+    if (previousAttempts.some((attempt) => attempt.instruction === instruction &&
+        paths.length === attempt.paths.length && paths.every((path) => attempt.paths.includes(path))))
+      return { waiting: node.nodeId + " · 이미 실패한 수정 방법이 반복되어 중단했습니다.", operator: true };
+    const evidenceId = await store.putArtifact({
+      nodeId: node.nodeId, diagnosis, paths, instruction, signature: issue?.signature,
+      originalEvidence: failed.result!.evidenceIds,
+    });
+    return proposeRecovery(store, plan, target, finalRepair(plan, instruction, paths), {
+      action: "repair", diagnosis, workerId: "repair", inputHead: repairHead, evidenceId,
+    }, ["repair"]);
+  };
+  if (repairHead && !previousAttempts.length && issue?.paths.length) {
+    const instruction = redact(issue.problems.map((item) => item.summary).join(" · ")).slice(0, 1000);
+    return scopedRepair(issue.paths, instruction, instruction);
+  }
+  if (repairHead && node.kind === "integrate") {
+    const conflict = await store.artifact(failed.result!.evidenceIds[0]!) as { errors?: Array<{ nodeId: string }> };
+    const writers = graph.nodes.filter((entry) => entry.kind === "worker" &&
+      conflict.errors?.some((item) => item.nodeId === entry.nodeId));
+    const affected = [...candidatesForRepair!].filter((file) => writers.some((entry) => covered(file, entry.writePaths)));
+    if (affected.length) return scopedRepair(affected, "Git 병합 충돌", "충돌한 작업의 변경 파일에서 병합 충돌을 해결하세요.");
   }
 
   if (mayRetry(target)) {
@@ -494,6 +527,10 @@ export async function recoverFailedNode(
       },
       failure: failed.failure,
       message: error,
+      ...(repairHead ? {
+        actualChecks: issue?.checks, defects: issue?.problems, previousAttempts,
+        eligibleChanges: [...candidatesForRepair!].slice(0, 100),
+      } : {}),
       evidence: knownEvidence,
       availableDependencies: candidates.map((entry) => ({
         id: entry.nodeId,
@@ -511,6 +548,7 @@ export async function recoverFailedNode(
       "Use dependency only when the failed worker is missing an input from a listed completed worker. Give the producer IDs.",
       "Use pause for external adapters, missing permission, ambiguous side effects or insufficient evidence.",
       "If the evidence shows repeated failures, identify the assumption common to the attempts. Propose a repair only when already recorded observations support the next approach.",
+      ...(repairHead ? ["Choose only exact changed files in eligibleChanges. If the checker or its environment failed, pause. For repeated failures explain why a different repair will work."] : []),
       redact(JSON.stringify(details)).slice(0, 18000),
     ].join("\n");
     const workspace = await manager.prepare(
@@ -619,6 +657,7 @@ export async function recoverFailedNode(
     if (decision.action === "repair" && decision.instruction?.trim()) {
       const paths = repairPaths(plan, target, decision.paths ?? []);
       const instruction = redact(decision.instruction.trim());
+      if (repairHead) return scopedRepair(paths, diagnosis, instruction);
       // Store the enforced paths separately from the model's proposed instructions.
       const artifactId = await store.putArtifact({
         nodeId: node.nodeId,
@@ -703,7 +742,7 @@ export async function recoverFailedNode(
           store,
           plan,
           target,
-          finalRepair(plan, `복구 · ${node.goal}`),
+          finalRepair(plan, `복구 · ${node.goal}`, paths),
           {
             action: "repair",
             diagnosis,
