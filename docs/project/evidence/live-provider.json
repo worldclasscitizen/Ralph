@@ -2,14 +2,14 @@
   "schemaVersion": 1,
   "kind": "provider",
   "subject": {
-    "version": "0.4.4",
-    "sourceCommit": "ce0ce907348e05007250d63924b21d11633eb495",
-    "sourceTree": "d2095d19dd4b0a50a537f32cfadb97333a320599",
-    "runtimeDigest": "fc6bcbbce1055e28330355e7be320623b78cd529d03079016a150de849167a9c",
-    "dependencyDigest": "ae68fbd1d9ad8e487cee6b3cf9e3d66c14509014f8cddf60eaedf3e0826cb51f",
+    "version": "0.4.5",
+    "sourceCommit": "7b74cf50632dbf1dabd72124a777ce93e635d84a",
+    "sourceTree": "a1491779403952135652399efeccaa1b420f6572",
+    "runtimeDigest": "42e1ea12690cd95165cee635e1c3d32dc23af5d435a4726fef531af767a1e886",
+    "dependencyDigest": "6db1a9a1148fc8cc96ca46de52dd4688cdc9dd3c9337a4ec74dad1563bbadd15",
     "testDigest": "75dbd134a7c8397863942d423e4deab805f1c98c3d999564b19c8b59fc2e025e"
   },
-  "checkedAt": "2026-12-15T12:40:44.966Z",
+  "checkedAt": "2026-12-15T13:29:15.453Z",
   "runner": {
     "platform": "darwin",
     "node": "v26.7.0"
@@ -41,7 +41,7 @@
       {
         "name": "structured_output",
         "status": "pass",
-        "durationMs": 5266,
+        "durationMs": 4891,
         "usage": {
           "inputTokens": 18048,
           "outputTokens": 16,
@@ -53,20 +53,20 @@
       {
         "name": "file_change_and_deterministic_verification",
         "status": "pass",
-        "durationMs": 10733,
+        "durationMs": 8610,
         "usage": {
-          "inputTokens": 37103,
-          "outputTokens": 103,
+          "inputTokens": 37127,
+          "outputTokens": 125,
           "cachedTokens": 31390,
           "reasoningTokens": 0,
-          "totalTokens": 37206
+          "totalTokens": 37252
         },
         "artifact": "conformance.txt"
       },
       {
         "name": "fresh_request_isolation",
         "status": "pass",
-        "durationMs": 5318,
+        "durationMs": 5414,
         "usage": {
           "inputTokens": 18049,
           "outputTokens": 12,
