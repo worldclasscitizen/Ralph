@@ -1,3 +1,4 @@
+import { frameDigest, reusableEvidence, requireRunnableChecks, runBrowserChecks, type IntegratedResult } from "./verification-retry.js";
 import { reviewIntegration, workerReviewEvidence } from "./review-evidence.js";
 import { recoverOwner } from "./recovery.js";
 import { ConnectionLimits } from "../gateway/limits.js";
@@ -46,7 +47,7 @@ import {
 } from "../workspace/manager.js";
 import { deliverResult } from "../workspace/integration.js";
 import { runRalphLoop } from "../loop/runner.js";
-import { runVerifier, verificationEnvironment, type VerifierResult } from "../verifier.js";
+import { runVerifier, verificationEnvironment } from "../verifier.js";
 import { gitHead, gitStatus } from "../git.js";
 import { classifyRisk } from "../policy.js";
 import { criticPrompt } from "../prompts.js";
@@ -557,14 +558,14 @@ export async function startRun(
       const conditions = plan.contract.playbookProof ? await proofConditions(workspace, plan.contract) : undefined;
       const environment = conditions?.environment ?? verificationEnvironment();
       const files = await verificationFiles(workspace, plan.contract.requiredArtifacts);
-      let result: (VerifierResult & { images?: string[] }) | undefined;
+      let result: IntegratedResult | undefined;
       try {
         const receipt = JSON.parse(await readFile(verificationReceipt, "utf8"));
-        const evidence = await store.artifact(receipt.artifactId) as { input: string; result: VerifierResult; environment?: typeof environment; conditions?: typeof conditions; files?: typeof files };
+        const evidence = await store.artifact(receipt.artifactId) as { input: string; result: IntegratedResult; environment?: typeof environment; conditions?: typeof conditions; files?: typeof files };
         if (evidence.input !== verificationInput || (await gitStatus(workspace)).trim())
           throw new RalphError("Integrated verification input changed", "input_changed", 10);
         if (files && evidence.files && digest({ environment: evidence.environment, conditions: evidence.conditions, files: evidence.files }) ===
-            digest({ environment, conditions, files })) {
+            digest({ environment, conditions, files }) && await reusableEvidence(evidence.result)) {
           result = evidence.result;
           await store.append({ type: "evidence.saved", payload: {
             nodeId: node.nodeId, artifactId: receipt.artifactId, summary: "같은 통합 결과와 실행 환경의 자동 검사 기록을 재사용합니다.",
@@ -577,17 +578,33 @@ export async function startRun(
         result = await runVerifier(workspace, plan.config, plan.envelope.verifierIds, plan.contract.requiredArtifacts, {
           riskTier: classifyRisk(plan.contract), contract: plan.contract, signal, baseHead: plan.baseHead,
         });
+        await requireRunnableChecks(store, node.nodeId, plan.graph.revision, result);
         if (conditions) await assertProofInputsUnchanged(workspace, plan.contract, conditions);
         const playbookProof = await comparePlaybookProof(store, plan.contract, result, conditions);
         if (playbookProof) result.summary += "\n" + playbookProof;
         if (result.ok && plan.config.benchmarkRouting === "todo") {
-          const browser = await verifyTodoBrowser(store, workspace, parent.outputHead!, signal, plan.config.todoBenchmarkVersion);
+          const browser = await runBrowserChecks(
+            () => verifyTodoBrowser(store, workspace, parent.outputHead!, signal, plan.config.todoBenchmarkVersion),
+            async (message) => {
+              await store.recordEvidence(node.nodeId, plan.graph.revision, "브라우저 검사 도구에서 결과를 받지 못했습니다.", { message });
+              await verifyHead();
+              const observed = await verificationFiles(workspace, plan.contract.requiredArtifacts);
+              if (!files || !observed || (await gitStatus(workspace)).trim() ||
+                  digest({ environment, files }) !== digest({ environment: verificationEnvironment(), files: observed }))
+                throw new RalphError("Browser check inputs changed", "input_changed", 10);
+              if (conditions) await assertProofInputsUnchanged(workspace, plan.contract, conditions);
+            }, signal);
           result.ok = browser.ok;
-          if (browser.images) result.images = browser.images;
+          if (!browser.ok) result.exitCode = 1;
+          result.failedChecks = browser.failedChecks;
+          if (browser.images) {
+            result.images = browser.images;
+            result.imageDigest = await frameDigest(browser.images);
+          }
           result.summary += "\n" + browser.summary;
         }
         await verifyHead();
-        if (files && !(await gitStatus(workspace)).trim()) {
+        if (result.ok && files && !(await gitStatus(workspace)).trim()) {
           const artifactId = await store.putArtifact({ input: verificationInput, environment, conditions, files, result });
           await durableWrite(verificationReceipt, JSON.stringify({ artifactId }));
         }

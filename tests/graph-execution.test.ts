@@ -440,13 +440,13 @@ it("projects local acceptance while preserving global requirements for final ass
   expect(handoff).toContain("아직 끝나지 않았다는 이유로 감점하지 마세요");
 });
 
-it.each(["validation", "merge"])(
+it.each(["validation", "merge", "reported", "outside", "recurring"])(
   "executes fan-out and repairs %s failure while keeping original generations",
   async (failure) => {
     const { root, config } = await fixture();
     const checkLeft = `node -e "require('fs').accessSync('left.txt')"`;
     const checkRight = `node -e "require('fs').accessSync('right.txt')"`;
-    const checkCombined = `node -e "if(require('fs').readFileSync('left.txt','utf8').trim()!=='ok')process.exit(1)"`;
+    const checkCombined = failure === "recurring" ? "node --version" : `node -e "if(require('fs').readFileSync('left.txt','utf8').trim()!=='ok')process.exit(1)"`;
     config.verifierCommands = [
       checkLeft,
       checkRight,
@@ -515,12 +515,52 @@ it.each(["validation", "merge"])(
         }
         return input;
       });
+    const invoke = ProviderGateway.prototype.invoke;
+    let diagnoses = 0;
+    let reviews = 0;
+    let repairWrites = 0;
+    const agent = vi.spyOn(ProviderGateway.prototype, "invoke").mockImplementation(async function (this: ProviderGateway, ...args) {
+      const request = args[1];
+      if (request.role === "worker" && request.nodeId === "repair") {
+        repairWrites++;
+        expect(request.writePaths).toEqual(["left.txt"]);
+      }
+      if (request.role === "contractPlanner") {
+        diagnoses++;
+        expect(request.prompt).toContain("eligibleChanges");
+        if (failure === "recurring") {
+          expect(request.prompt).toContain('"previousAttempts":[{"signature"');
+          return { route: args[0][0]!, result: { exitCode: 0, text: JSON.stringify({
+            action: "repair", paths: ["left.txt"], diagnosis: "Same failed assumption", instruction: "Incorrect left value.",
+          }) } };
+        }
+      }
+      const response = await invoke.apply(this, args);
+      if (request.role === "critic" && request.nodeId === "validate" &&
+          ["reported", "outside", "recurring"].includes(failure) && (++reviews === 1 || failure === "recurring")) {
+        const report = JSON.parse(response.result.text);
+        report.findings = [{ category: "behavior", paths: [failure === "outside" ? "../left.txt" : "left.txt"],
+          severity: "low", summary: "Incorrect left value.", evidence: ["Expected ok"] }];
+        response.result.text = JSON.stringify(report);
+      }
+      return response;
+    });
     let result;
     try {
       result = await startRun(approvePlan(plan));
     } finally {
       spy.mockRestore();
+      agent.mockRestore();
     }
+    if (failure === "outside" || failure === "recurring") {
+      expect(result.status, result.message).toBe("awaiting_input");
+      expect(diagnoses).toBe(failure === "outside" ? 0 : 1);
+      expect(repairWrites).toBe(failure === "outside" ? 0 : 1);
+      expect(await git(root, ["rev-parse", "HEAD"])).toBe(plan.baseHead);
+      return;
+    }
+    expect(repairWrites).toBe(1);
+    expect(diagnoses).toBe(failure === "validation" ? 1 : 0);
     expect(result.message).toBeUndefined();
     expect(result.status).toBe("completed");
     expect(result.revision).toBe(2);
@@ -1066,8 +1106,12 @@ it("reruns worker verification when a Git-ignored input changes during a review 
   }
 });
 
-it.each([{ ok: true, provider: "openai" }, { ok: false, provider: "deepseek" }] as const)(
-  "requires integrated Todo browser evidence with only $provider (browser passed: $ok)", async ({ ok, provider }) => {
+it.each([
+  { ok: true, provider: "openai", interrupted: false },
+  { ok: true, provider: "openai", interrupted: true },
+  { ok: false, provider: "deepseek", interrupted: false },
+] as const)(
+  "requires integrated Todo browser evidence with only $provider (browser passed: $ok, interrupted: $interrupted)", async ({ ok, provider, interrupted }) => {
   const { root, config, contract: base } = await fixture();
   // Simulate a single connection through the mock process transport.
   config.benchmarkRouting = "todo";
@@ -1084,12 +1128,18 @@ it.each([{ ok: true, provider: "openai" }, { ok: false, provider: "deepseek" }] 
     contract, config, mode: "single", budget: { ...DEFAULT_BUDGET, maxRepairs: 0 },
   }));
   const summary = ok ? "Browser verified the integrated result" : "Browser detected a regression";
-  const browser = vi.spyOn(qualityModule, "verifyTodoBrowser").mockResolvedValue({ ok, summary });
+  const browser = vi.spyOn(qualityModule, "verifyTodoBrowser").mockResolvedValue({
+    ok, summary, ...(ok ? { images: [join(root, "README.md")] } : { failedChecks: ["submit"] }),
+  });
+  if (interrupted) browser.mockRejectedValueOnce(new RalphError("missing report", "browser_evidence_unavailable", 10));
+  const verifyCount = vi.spyOn(verifierModule, "runVerifier");
   try {
     const state = await startRun(plan);
     expect(state.status, state.message).toBe(ok ? "completed" : "failed");
     expect(state.nodes[CONVENTION_NODE]?.status).toBe("completed");
     const integrated = state.nodes.integrate!.result!;
+    expect(browser).toHaveBeenCalledTimes(interrupted ? 2 : 1);
+    expect(verifyCount.mock.calls.filter(([dir]) => dir === integrated.workspace)).toHaveLength(1);
     expect(browser).toHaveBeenCalledWith(expect.anything(), integrated.workspace, integrated.outputHead, expect.any(AbortSignal), undefined);
     const final = state.nodes.validate!.result!;
     const store = await storeFor(root, plan.runId);
@@ -1107,6 +1157,7 @@ it.each([{ ok: true, provider: "openai" }, { ok: false, provider: "deepseek" }] 
     }
   } finally {
     browser.mockRestore();
+    verifyCount.mockRestore();
   }
 }, 30_000);
 
@@ -1351,4 +1402,21 @@ it("supplies only small approved tracked tests before edits and retains receipts
   const reports = evidence.scope.completedWorkers[0].reports;
   expect(reports[0].testsProvidedBeforeWork).toEqual([{ ...context.receipts[0], inputHead: state.nodes.work!.result!.inputHead }]);
   expect(JSON.stringify(reports)).not.toContain("public assertion");
+});
+
+it("admits a syntax-checked product file and protects approved verifiers, exclusions and unrelated paths", async () => {
+  const { root, contract } = await fixture();
+  const { eligibleRepairs } = await import("../src/runtime/repair-scope.js");
+  const plan = await planRun(root, contract.goal, { contract, mode: "single" });
+  for (const name of ["product.mjs", "verify.mjs", "private.mjs", "frozen.mjs", "adapter.mjs", "unapproved.txt"])
+    await writeFile(join(root, name), "export const value = 1;\n");
+  await git(root, ["add", "."]);
+  await git(root, ["commit", "-m", "Changes from independent workers"]);
+  const checked = {
+    ...plan, envelope: { ...plan.envelope, verifierIds: ["node --check product.mjs", "node ./verify.mjs"],
+      writePaths: ["*.mjs"], exclude: ["private.mjs"] },
+    config: { ...plan.config, verification: { frozenInvariants: ["frozen.mjs"] } },
+  };
+  expect(await eligibleRepairs(root, checked, await git(root, ["rev-parse", "HEAD"]), ["adapter.mjs"]))
+    .toEqual(new Set(["product.mjs"]));
 });

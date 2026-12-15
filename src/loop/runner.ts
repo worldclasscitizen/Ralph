@@ -1,3 +1,4 @@
+import { requireRunnableChecks } from "../runtime/verification-retry.js";
 import { frozenTestContext } from "../runtime/review-evidence.js";
 import { agreementInstructions } from "../graph/agreements.js";
 import { directionConstraint } from "../runtime/direction.js";
@@ -199,7 +200,7 @@ export async function runRalphLoop(context: {
       await checkReviewTree(prepared.head, prepared.tree);
       await markVerifying();
       const files = await verifyFiles();
-      if (files && prepared.files && prepared.environment &&
+      if (files && prepared.files && prepared.environment && (await store.artifact(prepared.verifierId) as VerifierResult).ok &&
           digest({ environment: prepared.environment, files: prepared.files }) === digest({ environment, files })) {
         await store.append({ type: "evidence.saved", payload: {
           nodeId: node.nodeId, artifactId: prepared.verifierId, summary: "같은 작업 결과와 실행 환경의 자동 검사 기록을 재사용합니다.",
@@ -281,6 +282,7 @@ export async function runRalphLoop(context: {
       await saveReviewCheckpoint(store, node, prepared);
     }
     const verifier = await store.artifact(prepared.verifierId) as VerifierResult;
+    await requireRunnableChecks(store, node.nodeId, plan.graph.revision, verifier);
     const verifiedTree = prepared.tree;
     const execution = prepared.execution;
     const diff = await git(input.root, ["diff", "--binary", input.inputHead, "--"]);
@@ -359,8 +361,11 @@ export async function runRalphLoop(context: {
         command: c.command,
         exitCode: c.exitCode,
       })),
-      gates: verifier.gates,
-      findings: assessment.findings,
+      gates: verifier.gates.filter((gate) => gate.status === "fail").map((gate) => gate.id).sort(),
+      failures: [...evaluation.hardGateFailures].sort(),
+      findings: assessment.findings.map((item) =>
+        item.category && item.paths?.length ? [item.category, ...item.paths.slice().sort()].join(":") : item.summary,
+      ).sort(),
     });
     const evidence = {
       schemaVersion: 2,
