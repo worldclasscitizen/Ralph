@@ -3,13 +3,13 @@
   "kind": "provider",
   "subject": {
     "version": "0.4.8",
-    "sourceCommit": "9124586b64e7a3060a66ada8b8b8577d89f3a532",
-    "sourceTree": "dba54aa06e6a4d12b1cd2d6624fa32117d09984c",
-    "runtimeDigest": "fbd8fc5733e47867c14af424ad3aa19c8bd18dc0a9a60e295ba7c687b55cc813",
+    "sourceCommit": "aa59d6fb28d6f9ea65d3da04e996d15d90148fb3",
+    "sourceTree": "e145494cd70fed9588c9ac855caf7a68626d7af0",
+    "runtimeDigest": "726918c5ebc48a4331b2dddb9653c507e6a0a4b6c5a754fc4dd4c01e7ed671df",
     "dependencyDigest": "f072dcdb005f313308060e15212d47460c05cf40f87f8b20678dab18baffa627",
     "testDigest": "7119499850b6d1621c6bc517e971018a931e0987dc65af1cbeb8f8b96cdeb921"
   },
-  "checkedAt": "2026-12-15T16:40:34.531Z",
+  "checkedAt": "2026-12-15T16:46:20.613Z",
   "runner": {
     "platform": "darwin",
     "node": "v26.7.0"
@@ -41,38 +41,38 @@
       {
         "name": "structured_output",
         "status": "pass",
-        "durationMs": 5270,
+        "durationMs": 4485,
         "usage": {
-          "inputTokens": 18048,
+          "inputTokens": 18052,
           "outputTokens": 16,
-          "cachedTokens": 12928,
+          "cachedTokens": 16256,
           "reasoningTokens": 0,
-          "totalTokens": 18064
+          "totalTokens": 18068
         }
       },
       {
         "name": "file_change_and_deterministic_verification",
         "status": "pass",
-        "durationMs": 7923,
+        "durationMs": 8570,
         "usage": {
-          "inputTokens": 37096,
-          "outputTokens": 93,
-          "cachedTokens": 31390,
+          "inputTokens": 37134,
+          "outputTokens": 100,
+          "cachedTokens": 31406,
           "reasoningTokens": 0,
-          "totalTokens": 37189
+          "totalTokens": 37234
         },
         "artifact": "conformance.txt"
       },
       {
         "name": "fresh_request_isolation",
         "status": "pass",
-        "durationMs": 4673,
+        "durationMs": 4188,
         "usage": {
-          "inputTokens": 18049,
+          "inputTokens": 18053,
           "outputTokens": 12,
           "cachedTokens": 12928,
           "reasoningTokens": 0,
-          "totalTokens": 18061
+          "totalTokens": 18065
         }
       },
       {
