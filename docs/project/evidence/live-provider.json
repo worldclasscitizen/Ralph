@@ -3,13 +3,13 @@
   "kind": "provider",
   "subject": {
     "version": "0.4.8",
-    "sourceCommit": "abf49bd8e943052599a5b254fa10c7ec967e8c0e",
-    "sourceTree": "a9ecb06d741a03f8dcfd344997a064bebe202d6c",
-    "runtimeDigest": "c4990aea35af55597dadc43dc9258fa2240c4b557e4f56eab6ceb0b11416e924",
+    "sourceCommit": "9124586b64e7a3060a66ada8b8b8577d89f3a532",
+    "sourceTree": "dba54aa06e6a4d12b1cd2d6624fa32117d09984c",
+    "runtimeDigest": "fbd8fc5733e47867c14af424ad3aa19c8bd18dc0a9a60e295ba7c687b55cc813",
     "dependencyDigest": "f072dcdb005f313308060e15212d47460c05cf40f87f8b20678dab18baffa627",
     "testDigest": "7119499850b6d1621c6bc517e971018a931e0987dc65af1cbeb8f8b96cdeb921"
   },
-  "checkedAt": "2026-12-15T16:34:23.806Z",
+  "checkedAt": "2026-12-15T16:40:34.531Z",
   "runner": {
     "platform": "darwin",
     "node": "v26.7.0"
@@ -41,7 +41,7 @@
       {
         "name": "structured_output",
         "status": "pass",
-        "durationMs": 4717,
+        "durationMs": 5270,
         "usage": {
           "inputTokens": 18048,
           "outputTokens": 16,
@@ -53,24 +53,24 @@
       {
         "name": "file_change_and_deterministic_verification",
         "status": "pass",
-        "durationMs": 9609,
+        "durationMs": 7923,
         "usage": {
-          "inputTokens": 37130,
-          "outputTokens": 124,
-          "cachedTokens": 31410,
+          "inputTokens": 37096,
+          "outputTokens": 93,
+          "cachedTokens": 31390,
           "reasoningTokens": 0,
-          "totalTokens": 37254
+          "totalTokens": 37189
         },
         "artifact": "conformance.txt"
       },
       {
         "name": "fresh_request_isolation",
         "status": "pass",
-        "durationMs": 4958,
+        "durationMs": 4673,
         "usage": {
           "inputTokens": 18049,
           "outputTokens": 12,
-          "cachedTokens": 16256,
+          "cachedTokens": 12928,
           "reasoningTokens": 0,
           "totalTokens": 18061
         }
@@ -78,7 +78,7 @@
       {
         "name": "cancel_and_await_close",
         "status": "pass",
-        "durationMs": 261,
+        "durationMs": 259,
         "confirmed": "adapter returned after subprocess close"
       }
     ],
