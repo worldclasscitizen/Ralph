@@ -227,6 +227,10 @@ export async function runRalphLoop(context: {
       );
       const tests = await frozenTestContext(input.root, input.inputHead, plan.envelope.verifierIds,
         node.readPaths, plan.envelope.writePaths, plan.envelope.exclude);
+      const inputReceipt = tests.receipts.length ? await store.recordEvidence(
+        node.nodeId, plan.graph.revision, "작업자 호출 전에 읽기 전용 테스트 파일을 읽어 입력에 포함했습니다.",
+        { generation: node.generation, iteration, tests: tests.receipts },
+      ) : undefined;
       const outcome = await gateway.invoke(
         routing.routes,
         {
@@ -274,7 +278,7 @@ export async function runRalphLoop(context: {
           provider: outcome.route.provider,
         },
         summary: redact(outcome.result.text),
-        testsProvidedBeforeWork: tests.receipts,
+        testsProvidedBeforeWork: tests.receipts, inputReceipt,
         verifierId: await store.putArtifact(verifier),
         environment,
         files,
@@ -299,7 +303,7 @@ export async function runRalphLoop(context: {
         status: await gitStatus(input.root),
         diff,
         verifier: verifier.summary,
-        scope: { ...scope, testsProvidedBeforeWork: prepared.testsProvidedBeforeWork },
+        scope: { ...scope, testsProvidedBeforeWork: prepared.testsProvidedBeforeWork, inputReceipt: prepared.inputReceipt },
         execution,
         workerReport: prepared.summary.slice(0, 1200),
         ...(prior ? { recheck: {
@@ -378,7 +382,7 @@ export async function runRalphLoop(context: {
       scope,
       execution,
       summary: prepared.summary,
-      testsProvidedBeforeWork: prepared.testsProvidedBeforeWork,
+      testsProvidedBeforeWork: prepared.testsProvidedBeforeWork, inputReceipt: prepared.inputReceipt,
       verifier,
       assessment,
       evaluation,

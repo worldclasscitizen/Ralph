@@ -28,6 +28,7 @@ export interface ReviewCheckpoint {
   execution: { exitCode: number; connectionId: string; modelId: string; provider: string };
   summary: string;
   verifierId: string;
+  inputReceipt?: string;
   testsProvidedBeforeWork?: Array<{ path: string; inputHead: string; blob: string }>;
   environment?: ReturnType<typeof import("../verifier.js").verificationEnvironment>;
   files?: Awaited<ReturnType<typeof import("../runtime/prerequisites.js").verificationFiles>>;

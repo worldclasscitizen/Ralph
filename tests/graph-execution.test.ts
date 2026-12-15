@@ -1402,6 +1402,14 @@ it("supplies only small approved tracked tests before edits and retains receipts
   const reports = evidence.scope.completedWorkers[0].reports;
   expect(reports[0].testsProvidedBeforeWork).toEqual([{ ...context.receipts[0], inputHead: state.nodes.work!.result!.inputHead }]);
   expect(JSON.stringify(reports)).not.toContain("public assertion");
+  const receipt = reports[0].inputReceipt;
+  const events = await store.readAfter();
+  const read = events.findIndex((e) => e.type === "evidence.saved" && e.payload.artifactId === receipt);
+  const invoked = events.findIndex((e) => e.type === "invocation.started" && e.payload.role === "worker");
+  expect(read).toBeGreaterThanOrEqual(0);
+  expect(read).toBeLessThan(invoked);
+  expect(await store.artifact(receipt)).toMatchObject({ tests: reports[0].testsProvidedBeforeWork });
+  expect(state.nodes.work!.result!.evidenceIds).not.toContain(receipt);
 });
 
 it("admits a syntax-checked product file and protects approved verifiers, exclusions and unrelated paths", async () => {
