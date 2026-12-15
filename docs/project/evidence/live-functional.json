@@ -2,14 +2,14 @@
   "schemaVersion": 2,
   "kind": "end_to_end",
   "subject": {
-    "version": "0.4.7",
-    "sourceCommit": "57ceb7469b8ddc5ce1520ebf77e37d8c17a6a6d4",
-    "sourceTree": "aacd2e011fc134722f031d7a44d9abbeaa7320e6",
-    "runtimeDigest": "f256cb2cb23efe0a806d57849ca3a144963586fa94c55e0999509ec6ce11d8b1",
-    "dependencyDigest": "77e1f597e4c7356412e4d31b82b963c837fb5f66cbe1a75f33d741b9cdf37048",
+    "version": "0.4.8",
+    "sourceCommit": "342b5420429908901032b475ccecb111f9d019a7",
+    "sourceTree": "eb6640231c2290880e1e973c4bd7d03d622fe33c",
+    "runtimeDigest": "726918c5ebc48a4331b2dddb9653c507e6a0a4b6c5a754fc4dd4c01e7ed671df",
+    "dependencyDigest": "f072dcdb005f313308060e15212d47460c05cf40f87f8b20678dab18baffa627",
     "testDigest": "7119499850b6d1621c6bc517e971018a931e0987dc65af1cbeb8f8b96cdeb921"
   },
-  "checkedAt": "2026-12-15T15:58:06.154Z",
+  "checkedAt": "2026-12-15T16:50:18.431Z",
   "runner": {
     "platform": "darwin",
     "node": "v26.7.0"
@@ -52,57 +52,57 @@
   "details": {
     "mode": "live",
     "subject": {
-      "version": "0.4.7",
-      "sourceCommit": "57ceb7469b8ddc5ce1520ebf77e37d8c17a6a6d4",
-      "sourceTree": "aacd2e011fc134722f031d7a44d9abbeaa7320e6",
-      "runtimeDigest": "f256cb2cb23efe0a806d57849ca3a144963586fa94c55e0999509ec6ce11d8b1",
-      "dependencyDigest": "77e1f597e4c7356412e4d31b82b963c837fb5f66cbe1a75f33d741b9cdf37048",
+      "version": "0.4.8",
+      "sourceCommit": "342b5420429908901032b475ccecb111f9d019a7",
+      "sourceTree": "eb6640231c2290880e1e973c4bd7d03d622fe33c",
+      "runtimeDigest": "726918c5ebc48a4331b2dddb9653c507e6a0a4b6c5a754fc4dd4c01e7ed671df",
+      "dependencyDigest": "f072dcdb005f313308060e15212d47460c05cf40f87f8b20678dab18baffa627",
       "testDigest": "7119499850b6d1621c6bc517e971018a931e0987dc65af1cbeb8f8b96cdeb921"
     },
     "model": "gpt-6.2-sol",
     "cliVersion": "codex-cli 0.177.4",
     "passed": true,
     "status": "completed",
-    "runId": "run-0ee89605-4262-4a75-82c0-906d887eb4c4",
-    "resultHead": "32498e063d1dfee0f525f9da5b661ab46f69304f",
+    "runId": "run-8b9d763d-4b3b-4bc9-96a6-e756f98518f0",
+    "resultHead": "a772e3704125dc6fc55cdfaefde7706821ad1582",
     "workerCount": 2,
     "nodes": [
       {
-        "nodeId": "left-sum",
+        "nodeId": "left-utility",
         "kind": "worker",
         "iteration": 1,
-        "inputHead": "05aff50ea2771c561492bf952b4976ff7f0f00c0",
-        "outputHead": "927e86df3d8de30c7f4ac461abb3d909079d4e10",
+        "inputHead": "32fafc1f0c7c51dc2930b7c9ca801e67e921a8b6",
+        "outputHead": "1d352115ccdda3bf9bd610ac0d13a2eb9f10ec7c",
         "evidenceIds": [
-          "6584eb6effa0d693eee33afafa56a3f2039f77132f3276e93333c126d3195640"
+          "09d27ca59b7bcf9c5a64707ff3d8edc3a3eb018ab6418e0da1874af8e788c6b9"
         ]
       },
       {
-        "nodeId": "right-label",
+        "nodeId": "right-utility",
         "kind": "worker",
         "iteration": 1,
-        "inputHead": "912406d32d7c92e070781148c61477d932e160c1",
-        "outputHead": "e204eb0e69fc4fb746aec84c5f39579c3833b051",
+        "inputHead": "ce0c536450229af4bc689562ef9da617fe5f6bda",
+        "outputHead": "f82a8587cbcf813246bd8701c9e0c477e201ae4c",
         "evidenceIds": [
-          "b3536761da6cd94dcb7ebc4d5410d6b7c2b1f3852e08c8d5f106fdf47555cac6"
+          "c79a24efeb3c5b3eba0f023dbc516b2e93d7d10eba23bbd6a842df5a4c283100"
         ]
       },
       {
         "nodeId": "integrate",
         "kind": "integrate",
         "iteration": 0,
-        "inputHead": "a8a29c686c8aeb58baf0a42b046d7ae64a7e16f5",
-        "outputHead": "c63c9063301f5f329e0bfc13ad7961941a28c60e",
+        "inputHead": "1451a05afb7b193a61f309bdcbd85f9e486eedc1",
+        "outputHead": "e61bc57ff04c8b0d09ca435bbc7dc2fb57b68ab1",
         "evidenceIds": []
       },
       {
         "nodeId": "validate",
         "kind": "validate",
         "iteration": 0,
-        "inputHead": "a8a29c686c8aeb58baf0a42b046d7ae64a7e16f5",
-        "outputHead": "c63c9063301f5f329e0bfc13ad7961941a28c60e",
+        "inputHead": "1451a05afb7b193a61f309bdcbd85f9e486eedc1",
+        "outputHead": "e61bc57ff04c8b0d09ca435bbc7dc2fb57b68ab1",
         "evidenceIds": [
-          "8990fa7800b029f22df3fb8da1ee97e1b0b92e486ee1b14de2af702fc6e2dc31"
+          "7f38b6e9a2bf6a4cd7791fd5753016f1e58f2d519fec212c4117f831cf7cc573"
         ]
       }
     ],
@@ -120,208 +120,212 @@
         "role": "contractPlanner"
       },
       {
-        "nodeId": "left-sum",
+        "nodeId": "left-utility",
         "role": "worker"
       },
       {
-        "nodeId": "right-label",
+        "nodeId": "right-utility",
         "role": "worker"
       },
       {
-        "nodeId": "left-sum",
+        "nodeId": "left-utility",
         "role": "critic"
       },
       {
-        "nodeId": "right-label",
+        "nodeId": "right-utility",
         "role": "critic"
+      },
+      {
+        "nodeId": "left-utility",
+        "role": "adjudicator"
       },
       {
         "nodeId": "validate",
         "role": "critic"
       }
     ],
-    "eventCount": 181,
-    "calls": 8,
-    "durationMs": 192488,
+    "eventCount": 231,
+    "calls": 9,
+    "durationMs": 236450,
     "injectedContract": false,
     "injectedGraph": false,
     "allowance": {
       "schemaVersion": 2,
-      "releaseId": "ralph-0.4.7",
+      "releaseId": "ralph-0.4.8",
       "maxCalls": null,
       "maxActiveMs": 1800000,
       "apiSpendUsd": 0,
-      "calls": 25,
-      "activeMs": 451606,
+      "calls": 50,
+      "activeMs": 940755,
       "pending": null,
       "attempts": [
         {
-          "attemptId": "eae4cc4e-3363-4daf-9303-45e6d55be5c2",
+          "attemptId": "cf0380b1-065c-41e0-82af-e8916f0c650e",
           "purpose": "conformance/probe",
-          "durationMs": 5080,
+          "durationMs": 5391,
           "outcome": "returned",
           "usage": {
-            "inputTokens": 18048,
+            "inputTokens": 18050,
             "outputTokens": 16,
             "cachedTokens": 12928,
             "reasoningTokens": 0,
-            "totalTokens": 18064
+            "totalTokens": 18066
           }
         },
         {
-          "attemptId": "668aa3b3-1bca-4acd-9a9f-e667f4e80a5f",
+          "attemptId": "94ff06b8-0c41-4313-bcb1-b3ad62d51196",
           "purpose": "conformance/worker",
-          "durationMs": 7510,
+          "durationMs": 8399,
           "outcome": "returned",
           "usage": {
-            "inputTokens": 37103,
-            "outputTokens": 102,
-            "cachedTokens": 31390,
+            "inputTokens": 37115,
+            "outputTokens": 99,
+            "cachedTokens": 31398,
             "reasoningTokens": 0,
-            "totalTokens": 37205
+            "totalTokens": 37214
           }
         },
         {
-          "attemptId": "5c72867e-6eab-4f45-9f05-f12bcecf04d9",
+          "attemptId": "e80e3a63-838b-43aa-9a14-9c6485bad518",
           "purpose": "conformance/isolated",
-          "durationMs": 5142,
+          "durationMs": 5207,
           "outcome": "returned",
           "usage": {
-            "inputTokens": 18069,
+            "inputTokens": 18051,
             "outputTokens": 12,
             "cachedTokens": 12928,
             "reasoningTokens": 0,
-            "totalTokens": 18081
+            "totalTokens": 18063
           }
         },
         {
-          "attemptId": "92e15e8c-5f95-475c-9470-12af7f077287",
+          "attemptId": "5d2d0c40-f29c-4d94-b746-bbefd1107e2b",
           "purpose": "conformance/cancel",
-          "durationMs": 254,
+          "durationMs": 255,
           "outcome": "failed",
           "usage": null
         },
         {
-          "attemptId": "6949fa49-daa2-427a-a5d2-675611b729c6",
+          "attemptId": "28514c21-89a8-4ceb-bf52-4684e0b91498",
           "purpose": "functional/contract-planner/contractPlanner",
-          "durationMs": 16057,
+          "durationMs": 15675,
           "outcome": "returned",
           "usage": {
             "inputTokens": 21104,
-            "outputTokens": 596,
-            "cachedTokens": 12928,
+            "outputTokens": 563,
+            "cachedTokens": 17792,
             "reasoningTokens": 0,
-            "totalTokens": 21700
+            "totalTokens": 21667
           }
         },
         {
-          "attemptId": "cbd489a7-a30a-403f-bec6-877d0e9cdec3",
+          "attemptId": "60af61de-6019-4792-ad9e-f0a29a3ee5b6",
           "purpose": "functional/contract-critic/critic",
-          "durationMs": 14218,
+          "durationMs": 14800,
           "outcome": "returned",
           "usage": {
-            "inputTokens": 61821,
-            "outputTokens": 332,
-            "cachedTokens": 53056,
-            "reasoningTokens": 16,
-            "totalTokens": 62153
+            "inputTokens": 63550,
+            "outputTokens": 335,
+            "cachedTokens": 53914,
+            "reasoningTokens": 0,
+            "totalTokens": 63885
           }
         },
         {
-          "attemptId": "587c3a50-3a27-45b3-8d15-b65363c6ea88",
+          "attemptId": "28cc4845-1ac2-4a44-b63a-06f307a4c670",
           "purpose": "functional/graph-planner/contractPlanner",
-          "durationMs": 23198,
+          "durationMs": 21603,
           "outcome": "returned",
           "usage": {
-            "inputTokens": 44448,
-            "outputTokens": 842,
-            "cachedTokens": 21481,
+            "inputTokens": 44310,
+            "outputTokens": 768,
+            "cachedTokens": 21454,
             "reasoningTokens": 0,
-            "totalTokens": 45290
+            "totalTokens": 45078
           }
         },
         {
-          "attemptId": "1b1ce22a-da5b-426c-8ce3-758a581b638e",
-          "purpose": "functional/left-sum/worker",
-          "durationMs": 25274,
-          "outcome": "returned",
-          "usage": {
-            "inputTokens": 85417,
-            "outputTokens": 732,
-            "cachedTokens": 76148,
-            "reasoningTokens": 0,
-            "totalTokens": 86149
-          }
-        },
-        {
-          "attemptId": "9862b91c-d37d-46ba-abdc-243ab84fbb88",
+          "attemptId": "14c2c3e9-e0c6-416f-be12-bf322d8cdd87",
           "purpose": "functional/right-label/worker",
-          "durationMs": 26647,
+          "durationMs": 24824,
           "outcome": "returned",
           "usage": {
-            "inputTokens": 85156,
-            "outputTokens": 735,
-            "cachedTokens": 75843,
-            "reasoningTokens": 15,
-            "totalTokens": 85891
-          }
-        },
-        {
-          "attemptId": "d61808fc-0590-4290-8db4-0e713d0846d7",
-          "purpose": "functional/left-sum/critic",
-          "durationMs": 30430,
-          "outcome": "returned",
-          "usage": {
-            "inputTokens": 23809,
-            "outputTokens": 1310,
-            "cachedTokens": 0,
+            "inputTokens": 85607,
+            "outputTokens": 650,
+            "cachedTokens": 76242,
             "reasoningTokens": 0,
-            "totalTokens": 25119
+            "totalTokens": 86257
           }
         },
         {
-          "attemptId": "fcfac5b8-9825-487b-a985-570b0a04df89",
+          "attemptId": "2ebef6f5-7834-45e3-ac5a-9867be7cec12",
+          "purpose": "functional/left-sum/worker",
+          "durationMs": 22152,
+          "outcome": "returned",
+          "usage": {
+            "inputTokens": 82637,
+            "outputTokens": 524,
+            "cachedTokens": 74254,
+            "reasoningTokens": 0,
+            "totalTokens": 83161
+          }
+        },
+        {
+          "attemptId": "1b71e332-24c5-40ec-b883-1b4498d71854",
           "purpose": "functional/right-label/critic",
-          "durationMs": 29515,
+          "durationMs": 31845,
           "outcome": "returned",
           "usage": {
-            "inputTokens": 23804,
-            "outputTokens": 1230,
+            "inputTokens": 23821,
+            "outputTokens": 1312,
             "cachedTokens": 0,
             "reasoningTokens": 0,
-            "totalTokens": 25034
+            "totalTokens": 25133
           }
         },
         {
-          "attemptId": "e7f2adb2-487f-4913-b96c-e1f87d31b01d",
-          "purpose": "functional/left-sum/adjudicator",
-          "durationMs": 30414,
+          "attemptId": "49ef709a-4929-44af-9e44-0585ec0af595",
+          "purpose": "functional/left-sum/critic",
+          "durationMs": 31596,
           "outcome": "returned",
           "usage": {
-            "inputTokens": 23955,
-            "outputTokens": 1271,
+            "inputTokens": 23749,
+            "outputTokens": 1341,
             "cachedTokens": 0,
             "reasoningTokens": 0,
-            "totalTokens": 25226
+            "totalTokens": 25090
           }
         },
         {
-          "attemptId": "3cfb95cb-cb1b-4829-a3e4-3cf7b93fb133",
+          "attemptId": "8c5f0c3e-adc8-42a3-bde4-03b034addc12",
           "purpose": "functional/right-label/adjudicator",
-          "durationMs": 30090,
+          "durationMs": 26835,
           "outcome": "returned",
           "usage": {
-            "inputTokens": 23924,
-            "outputTokens": 1254,
+            "inputTokens": 23954,
+            "outputTokens": 1138,
             "cachedTokens": 0,
             "reasoningTokens": 0,
-            "totalTokens": 25178
+            "totalTokens": 25092
           }
         },
         {
-          "attemptId": "39392078-0831-4bce-85c4-aeb25ed9c814",
+          "attemptId": "6a0a0e51-dc5b-4a21-98a0-0bb9fd9f83b3",
+          "purpose": "functional/left-sum/adjudicator",
+          "durationMs": 28231,
+          "outcome": "returned",
+          "usage": {
+            "inputTokens": 23897,
+            "outputTokens": 1203,
+            "cachedTokens": 0,
+            "reasoningTokens": 0,
+            "totalTokens": 25100
+          }
+        },
+        {
+          "attemptId": "8f4e8d59-e876-4fce-8f79-91d922b778c4",
           "purpose": "conformance/probe",
-          "durationMs": 4545,
+          "durationMs": 4701,
           "outcome": "returned",
           "usage": {
             "inputTokens": 18048,
@@ -332,22 +336,172 @@
           }
         },
         {
-          "attemptId": "03e0d4ca-c47b-4923-b35b-874bd38bb086",
+          "attemptId": "8f43a517-92f5-4948-9f99-0a4898f6211a",
           "purpose": "conformance/worker",
-          "durationMs": 9292,
+          "durationMs": 9585,
           "outcome": "returned",
           "usage": {
-            "inputTokens": 37122,
-            "outputTokens": 157,
-            "cachedTokens": 31390,
+            "inputTokens": 37130,
+            "outputTokens": 124,
+            "cachedTokens": 31410,
             "reasoningTokens": 0,
-            "totalTokens": 37279
+            "totalTokens": 37254
           }
         },
         {
-          "attemptId": "26a1ec9e-6f6f-4998-894b-cebdc8510108",
+          "attemptId": "c4179bea-f7df-47e7-af4e-51d434793cbc",
           "purpose": "conformance/isolated",
-          "durationMs": 5547,
+          "durationMs": 4955,
+          "outcome": "returned",
+          "usage": {
+            "inputTokens": 18049,
+            "outputTokens": 12,
+            "cachedTokens": 16256,
+            "reasoningTokens": 0,
+            "totalTokens": 18061
+          }
+        },
+        {
+          "attemptId": "2790e7c4-2aad-4b97-a7e0-162a12b3cf3a",
+          "purpose": "conformance/cancel",
+          "durationMs": 256,
+          "outcome": "failed",
+          "usage": null
+        },
+        {
+          "attemptId": "b8780242-049a-40f0-b87a-4a5603297b36",
+          "purpose": "functional/contract-planner/contractPlanner",
+          "durationMs": 14950,
+          "outcome": "returned",
+          "usage": {
+            "inputTokens": 21104,
+            "outputTokens": 525,
+            "cachedTokens": 12928,
+            "reasoningTokens": 0,
+            "totalTokens": 21629
+          }
+        },
+        {
+          "attemptId": "5f804e57-6a31-4222-853d-bcd85531ab34",
+          "purpose": "functional/contract-critic/critic",
+          "durationMs": 15693,
+          "outcome": "returned",
+          "usage": {
+            "inputTokens": 63675,
+            "outputTokens": 353,
+            "cachedTokens": 53939,
+            "reasoningTokens": 0,
+            "totalTokens": 64028
+          }
+        },
+        {
+          "attemptId": "4c92eec2-8403-40d8-94d6-036965db6cdd",
+          "purpose": "functional/graph-planner/contractPlanner",
+          "durationMs": 24035,
+          "outcome": "returned",
+          "usage": {
+            "inputTokens": 44307,
+            "outputTokens": 903,
+            "cachedTokens": 21429,
+            "reasoningTokens": 0,
+            "totalTokens": 45210
+          }
+        },
+        {
+          "attemptId": "ad87217c-ba44-491f-9511-8111be5e38fd",
+          "purpose": "functional/left-utility/worker",
+          "durationMs": 26165,
+          "outcome": "returned",
+          "usage": {
+            "inputTokens": 85963,
+            "outputTokens": 812,
+            "cachedTokens": 76419,
+            "reasoningTokens": 0,
+            "totalTokens": 86775
+          }
+        },
+        {
+          "attemptId": "8d9f10b8-e04a-440c-8f8a-1887601b0e7f",
+          "purpose": "functional/right-utility/worker",
+          "durationMs": 23825,
+          "outcome": "returned",
+          "usage": {
+            "inputTokens": 82570,
+            "outputTokens": 683,
+            "cachedTokens": 74164,
+            "reasoningTokens": 0,
+            "totalTokens": 83253
+          }
+        },
+        {
+          "attemptId": "5656906d-ea7b-4353-8863-34155facb81c",
+          "purpose": "functional/left-utility/critic",
+          "durationMs": 37781,
+          "outcome": "returned",
+          "usage": {
+            "inputTokens": 24136,
+            "outputTokens": 1617,
+            "cachedTokens": 0,
+            "reasoningTokens": 34,
+            "totalTokens": 25753
+          }
+        },
+        {
+          "attemptId": "d7337771-8db3-4090-8861-e2b43cdf6607",
+          "purpose": "functional/right-utility/critic",
+          "durationMs": 31840,
+          "outcome": "returned",
+          "usage": {
+            "inputTokens": 24063,
+            "outputTokens": 1371,
+            "cachedTokens": 0,
+            "reasoningTokens": 0,
+            "totalTokens": 25434
+          }
+        },
+        {
+          "attemptId": "ff8e26f6-8125-43b8-a143-1be75f7bd7df",
+          "purpose": "functional/left-utility/adjudicator",
+          "durationMs": 36090,
+          "outcome": "returned",
+          "usage": {
+            "inputTokens": 24310,
+            "outputTokens": 1560,
+            "cachedTokens": 0,
+            "reasoningTokens": 0,
+            "totalTokens": 25870
+          }
+        },
+        {
+          "attemptId": "aa110829-f69e-4a66-8bb5-961e7367c954",
+          "purpose": "conformance/probe",
+          "durationMs": 5256,
+          "outcome": "returned",
+          "usage": {
+            "inputTokens": 18048,
+            "outputTokens": 16,
+            "cachedTokens": 12928,
+            "reasoningTokens": 0,
+            "totalTokens": 18064
+          }
+        },
+        {
+          "attemptId": "73477449-30e4-455e-8494-39e360a75ee2",
+          "purpose": "conformance/worker",
+          "durationMs": 7905,
+          "outcome": "returned",
+          "usage": {
+            "inputTokens": 37096,
+            "outputTokens": 93,
+            "cachedTokens": 31390,
+            "reasoningTokens": 0,
+            "totalTokens": 37189
+          }
+        },
+        {
+          "attemptId": "49ddbc58-654c-4aba-9e76-f874ab1dc5c7",
+          "purpose": "conformance/isolated",
+          "durationMs": 4665,
           "outcome": "returned",
           "usage": {
             "inputTokens": 18049,
@@ -358,114 +512,277 @@
           }
         },
         {
-          "attemptId": "4b53e0ca-0065-4346-a8ed-4281426909f5",
+          "attemptId": "4d43ae84-c011-47a1-aabb-76e8e862b32d",
           "purpose": "conformance/cancel",
-          "durationMs": 255,
+          "durationMs": 252,
           "outcome": "failed",
           "usage": null
         },
         {
-          "attemptId": "d3b9fcbd-bd5a-4156-81bc-24d7c1045760",
+          "attemptId": "e36bf915-c469-4a31-803e-08b3dace285a",
           "purpose": "functional/contract-planner/contractPlanner",
-          "durationMs": 14429,
+          "durationMs": 21900,
           "outcome": "returned",
           "usage": {
-            "inputTokens": 21107,
-            "outputTokens": 513,
+            "inputTokens": 42995,
+            "outputTokens": 816,
+            "cachedTokens": 34035,
+            "reasoningTokens": 0,
+            "totalTokens": 43811
+          }
+        },
+        {
+          "attemptId": "50c742f8-cdee-40ca-9429-8b95764f06a6",
+          "purpose": "functional/contract-critic/critic",
+          "durationMs": 12042,
+          "outcome": "returned",
+          "usage": {
+            "inputTokens": 41486,
+            "outputTokens": 329,
+            "cachedTokens": 32697,
+            "reasoningTokens": 89,
+            "totalTokens": 41815
+          }
+        },
+        {
+          "attemptId": "45334871-417e-42b0-bd09-c7c19732044f",
+          "purpose": "functional/graph-planner/contractPlanner",
+          "durationMs": 24225,
+          "outcome": "returned",
+          "usage": {
+            "inputTokens": 43710,
+            "outputTokens": 857,
+            "cachedTokens": 21606,
+            "reasoningTokens": 0,
+            "totalTokens": 44567
+          }
+        },
+        {
+          "attemptId": "14e4acfe-53d5-4199-9f70-b0064be6701d",
+          "purpose": "functional/implement-left/worker",
+          "durationMs": 27430,
+          "outcome": "returned",
+          "usage": {
+            "inputTokens": 107885,
+            "outputTokens": 762,
+            "cachedTokens": 98306,
+            "reasoningTokens": 0,
+            "totalTokens": 108647
+          }
+        },
+        {
+          "attemptId": "a84d4d11-ce4f-4349-ba9f-da939dfac2c4",
+          "purpose": "functional/implement-right/worker",
+          "durationMs": 23060,
+          "outcome": "returned",
+          "usage": {
+            "inputTokens": 83071,
+            "outputTokens": 692,
+            "cachedTokens": 74515,
+            "reasoningTokens": 0,
+            "totalTokens": 83763
+          }
+        },
+        {
+          "attemptId": "788b98b2-6c18-4932-afa6-1ceb899b86f5",
+          "purpose": "functional/implement-left/critic",
+          "durationMs": 33420,
+          "outcome": "returned",
+          "usage": {
+            "inputTokens": 24175,
+            "outputTokens": 1457,
+            "cachedTokens": 17280,
+            "reasoningTokens": 0,
+            "totalTokens": 25632
+          }
+        },
+        {
+          "attemptId": "1cd4162e-f7d1-4042-ab2d-55a778c13f6a",
+          "purpose": "functional/implement-right/critic",
+          "durationMs": 29002,
+          "outcome": "returned",
+          "usage": {
+            "inputTokens": 24181,
+            "outputTokens": 1239,
+            "cachedTokens": 0,
+            "reasoningTokens": 0,
+            "totalTokens": 25420
+          }
+        },
+        {
+          "attemptId": "f509169e-91b1-472d-b26c-83f0beb926ec",
+          "purpose": "functional/implement-left/adjudicator",
+          "durationMs": 35689,
+          "outcome": "returned",
+          "usage": {
+            "inputTokens": 24356,
+            "outputTokens": 1542,
+            "cachedTokens": 0,
+            "reasoningTokens": 0,
+            "totalTokens": 25898
+          }
+        },
+        {
+          "attemptId": "1d0a2194-79e0-44d1-8585-ed7774fddddd",
+          "purpose": "conformance/probe",
+          "durationMs": 4470,
+          "outcome": "returned",
+          "usage": {
+            "inputTokens": 18052,
+            "outputTokens": 16,
+            "cachedTokens": 16256,
+            "reasoningTokens": 0,
+            "totalTokens": 18068
+          }
+        },
+        {
+          "attemptId": "681802b4-51bf-4c10-81ae-e0e1a4d8ed7d",
+          "purpose": "conformance/worker",
+          "durationMs": 8550,
+          "outcome": "returned",
+          "usage": {
+            "inputTokens": 37134,
+            "outputTokens": 100,
+            "cachedTokens": 31406,
+            "reasoningTokens": 0,
+            "totalTokens": 37234
+          }
+        },
+        {
+          "attemptId": "472bad19-c15e-47f8-8d11-5ecbff299f07",
+          "purpose": "conformance/isolated",
+          "durationMs": 4184,
+          "outcome": "returned",
+          "usage": {
+            "inputTokens": 18053,
+            "outputTokens": 12,
             "cachedTokens": 12928,
             "reasoningTokens": 0,
-            "totalTokens": 21620
+            "totalTokens": 18065
           }
         },
         {
-          "attemptId": "84f85718-60f7-42b5-b4c1-a919ec1929b1",
+          "attemptId": "f76f271f-becd-4280-b1f7-3527a99561c4",
+          "purpose": "conformance/cancel",
+          "durationMs": 254,
+          "outcome": "failed",
+          "usage": null
+        },
+        {
+          "attemptId": "be7330fa-1262-4869-933e-1c44b84153ce",
+          "purpose": "functional/contract-planner/contractPlanner",
+          "durationMs": 14525,
+          "outcome": "returned",
+          "usage": {
+            "inputTokens": 21104,
+            "outputTokens": 514,
+            "cachedTokens": 12928,
+            "reasoningTokens": 0,
+            "totalTokens": 21618
+          }
+        },
+        {
+          "attemptId": "33224721-0c0e-4e91-9ba4-abe96427f51b",
           "purpose": "functional/contract-critic/critic",
-          "durationMs": 15672,
+          "durationMs": 15007,
           "outcome": "returned",
           "usage": {
-            "inputTokens": 63563,
-            "outputTokens": 375,
-            "cachedTokens": 53875,
-            "reasoningTokens": 0,
-            "totalTokens": 63938
+            "inputTokens": 63619,
+            "outputTokens": 381,
+            "cachedTokens": 57321,
+            "reasoningTokens": 28,
+            "totalTokens": 64000
           }
         },
         {
-          "attemptId": "f19bc8b4-50c2-4eac-bb5c-9a3d945682f2",
+          "attemptId": "dd427645-83c7-4aec-aed3-e0f0824a1716",
           "purpose": "functional/graph-planner/contractPlanner",
-          "durationMs": 21962,
+          "durationMs": 20788,
           "outcome": "returned",
           "usage": {
-            "inputTokens": 43341,
-            "outputTokens": 749,
-            "cachedTokens": 21438,
+            "inputTokens": 43257,
+            "outputTokens": 720,
+            "cachedTokens": 21410,
             "reasoningTokens": 0,
-            "totalTokens": 44090
+            "totalTokens": 43977
           }
         },
         {
-          "attemptId": "079f0d7e-59d8-44c5-aba5-5404dcf370b1",
-          "purpose": "functional/left-sum/worker",
-          "durationMs": 23821,
+          "attemptId": "dbe2ae24-a0a4-4899-88ab-1a2f1b8e40c4",
+          "purpose": "functional/left-utility/worker",
+          "durationMs": 27255,
           "outcome": "returned",
           "usage": {
-            "inputTokens": 82646,
-            "outputTokens": 763,
-            "cachedTokens": 74308,
-            "reasoningTokens": 34,
-            "totalTokens": 83409
+            "inputTokens": 85536,
+            "outputTokens": 898,
+            "cachedTokens": 76084,
+            "reasoningTokens": 9,
+            "totalTokens": 86434
           }
         },
         {
-          "attemptId": "9d313036-0e4d-446f-bedf-5f0c3d80ef76",
-          "purpose": "functional/right-label/worker",
-          "durationMs": 23232,
+          "attemptId": "d814c32e-904b-4e50-81b8-43b8db19f542",
+          "purpose": "functional/right-utility/worker",
+          "durationMs": 25357,
           "outcome": "returned",
           "usage": {
-            "inputTokens": 85196,
-            "outputTokens": 638,
-            "cachedTokens": 75917,
+            "inputTokens": 82129,
+            "outputTokens": 758,
+            "cachedTokens": 73733,
+            "reasoningTokens": 30,
+            "totalTokens": 82887
+          }
+        },
+        {
+          "attemptId": "0f4702e7-4add-41b0-93cc-38bca8a6bacd",
+          "purpose": "functional/left-utility/critic",
+          "durationMs": 31867,
+          "outcome": "returned",
+          "usage": {
+            "inputTokens": 24093,
+            "outputTokens": 1367,
+            "cachedTokens": 17280,
             "reasoningTokens": 0,
-            "totalTokens": 85834
+            "totalTokens": 25460
           }
         },
         {
-          "attemptId": "3e91211e-1bcd-4fb6-aa09-2dc5a30bfdd9",
-          "purpose": "functional/left-sum/critic",
-          "durationMs": 26866,
+          "attemptId": "905ac062-3f7c-4357-a0c7-18f5ef2e4452",
+          "purpose": "functional/right-utility/critic",
+          "durationMs": 28480,
           "outcome": "returned",
           "usage": {
-            "inputTokens": 23871,
-            "outputTokens": 1109,
+            "inputTokens": 23991,
+            "outputTokens": 1209,
             "cachedTokens": 0,
             "reasoningTokens": 0,
-            "totalTokens": 24980
+            "totalTokens": 25200
           }
         },
         {
-          "attemptId": "a8be4c17-ab87-4632-a7b6-2afd6400394e",
-          "purpose": "functional/right-label/critic",
-          "durationMs": 27274,
+          "attemptId": "0d8e1c49-02e0-455b-8f47-4460c2adc084",
+          "purpose": "functional/left-utility/adjudicator",
+          "durationMs": 32821,
           "outcome": "returned",
           "usage": {
-            "inputTokens": 23721,
-            "outputTokens": 1148,
+            "inputTokens": 24137,
+            "outputTokens": 1444,
             "cachedTokens": 0,
-            "reasoningTokens": 0,
-            "totalTokens": 24869
+            "reasoningTokens": 33,
+            "totalTokens": 25581
           }
         },
         {
-          "attemptId": "2d726a18-8b0b-4c9c-ae38-6f6a425f2ec4",
+          "attemptId": "7cfbc253-c248-42f0-9151-e0ee2debfb63",
           "purpose": "functional/validate/critic",
-          "durationMs": 34882,
+          "durationMs": 35662,
           "outcome": "returned",
           "usage": {
-            "inputTokens": 24858,
-            "outputTokens": 1524,
+            "inputTokens": 25333,
+            "outputTokens": 1535,
             "cachedTokens": 0,
             "reasoningTokens": 68,
-            "totalTokens": 26382
+            "totalTokens": 26868
           }
         }
       ]
